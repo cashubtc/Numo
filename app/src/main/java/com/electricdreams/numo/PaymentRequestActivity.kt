@@ -40,6 +40,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.CircularProgressIndicatorSpec
 import com.google.android.material.progressindicator.IndeterminateDrawable
 import com.stripe.stripeterminal.external.models.PaymentIntent
+import com.stripe.stripeterminal.external.models.PaymentIntentStatus
 import com.stripe.stripeterminal.external.models.TerminalErrorCode
 import com.stripe.stripeterminal.external.models.TerminalException
 import androidx.lifecycle.lifecycleScope
@@ -169,7 +170,7 @@ class PaymentRequestActivity : AppCompatActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         if (grants[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
-            startCardPayment()
+            onCardActionClicked()
         } else {
             showCardIdle(getString(R.string.card_payment_status_location_required), showAction = true)
         }
@@ -337,7 +338,7 @@ class PaymentRequestActivity : AppCompatActivity() {
         cashuLogoCard = findViewById(R.id.cashu_logo_card)
         cardPayButton = findViewById(R.id.card_pay_button)
         cardMessageText = findViewById(R.id.card_message_text)
-        cardPayButton.setOnClickListener { startCardPayment() }
+        cardPayButton.setOnClickListener { onCardActionClicked() }
 
         // NFC Animation views
         nfcAnimationContainer = findViewById(R.id.nfc_animation_container)
@@ -1708,7 +1709,11 @@ class PaymentRequestActivity : AppCompatActivity() {
     private fun resumeCardPaymentReview() {
         setCardPaymentReviewRequired(true, persist = false)
         showCardIdle(getString(R.string.card_payment_status_unresolved), showAction = true)
-        startCardPayment()
+        checkSavedCardPayment()
+    }
+
+    private fun onCardActionClicked() {
+        if (cardPaymentReviewRequired) checkSavedCardPayment() else startCardPayment()
     }
 
     /**
@@ -1825,6 +1830,126 @@ class PaymentRequestActivity : AppCompatActivity() {
         }
     }
 
+    private fun clearCardPaymentIntent() {
+        val paymentId = pendingPaymentId ?: return
+        val cleared = PaymentsHistoryActivity.clearPendingCardPaymentAttempt(
+            context = this,
+            paymentId = paymentId,
+        )
+        if (!cleared) Log.w(TAG, "Could not clear discarded card payment attempt for $paymentId")
+    }
+
+    /**
+     * Persists the review flag before Stripe confirms a charge so a crash or process kill
+     * mid-charge keeps the sale pending and checks Stripe on reopen, then shows the confirming
+     * screen.
+     */
+    private fun onCardConfirming() {
+        setCardPaymentReviewRequired(true)
+        showCardConfirming()
+    }
+
+    /**
+     * Checks the status of an unfinished card attempt at Stripe without creating a new charge:
+     * succeeded settles the sale, failed discards the old PaymentIntent and restores checkout,
+     * and processing or unknown states keep checkout locked and refuse to charge again.
+     */
+    private fun checkSavedCardPayment() {
+        if (hasTerminalOutcome || cardJob?.isActive == true) return
+
+        val config = StripeCardSettings.getInstance(this).loadConfig() ?: run {
+            showCardIdle(getString(R.string.card_payment_status_not_configured), showAction = false)
+            return
+        }
+        val previous = savedCardPaymentReference() ?: run {
+            setCardPaymentReviewRequired(false)
+            showCardIdle("", showAction = true)
+            return
+        }
+
+        cardJob = StripeTerminalManager.paymentScope.launchPaymentOperation {
+            showCardBusy(R.string.card_payment_button_checking)
+            try {
+                val outcome = StripeTerminalManager.checkPreviousPayment(
+                    context = this@PaymentRequestActivity,
+                    config = config,
+                    previous = previous,
+                    onPaymentIntentCleared = ::clearCardPaymentIntent,
+                )
+                handlePreviousCardPaymentOutcome(outcome)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: StripeTerminalManager.CardPaymentException) {
+                Log.w(TAG, "Card payment status check failed: ${e.message}", e)
+                setCardPaymentReviewRequired(true)
+                when {
+                    e.reason == StripeTerminalManager.FailureReason.SIMULATION_REQUIRES_TEST_KEY ->
+                        showCardIdle(
+                            getString(R.string.card_payment_simulation_requires_test_key),
+                            showAction = false,
+                        )
+                    ContextCompat.checkSelfPermission(
+                        this@PaymentRequestActivity,
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                    ) != PackageManager.PERMISSION_GRANTED -> {
+                        showCardIdle(
+                            getString(R.string.card_payment_status_location_required),
+                            showAction = true,
+                        )
+                        locationPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                            )
+                        )
+                    }
+                    else -> showCardIdle(
+                        getString(R.string.card_payment_status_unresolved),
+                        showAction = true,
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Card payment status check error", e)
+                setCardPaymentReviewRequired(true)
+                showCardIdle(getString(R.string.card_payment_status_unresolved), showAction = true)
+            }
+        }
+    }
+
+    internal fun handlePreviousCardPaymentOutcome(
+        outcome: StripeTerminalManager.PreviousPaymentOutcome,
+    ) {
+        when (outcome) {
+            is StripeTerminalManager.PreviousPaymentOutcome.Paid -> {
+                val paymentIntent = outcome.paymentIntent
+                val chargedAmount = paymentIntent.currency?.let { currency ->
+                    CardAmountResolver.CardAmount(
+                        minorUnits = paymentIntent.amount,
+                        currency = currency,
+                    )
+                } ?: cardAmount
+                setCardPaymentReviewRequired(false)
+                onCardPaymentCharged(paymentIntent.id.orEmpty(), chargedAmount)
+            }
+            StripeTerminalManager.PreviousPaymentOutcome.FailedAndDiscarded -> {
+                setCardPaymentReviewRequired(false)
+                showCardIdle(
+                    getString(R.string.card_payment_status_not_charged),
+                    showAction = true,
+                )
+            }
+            is StripeTerminalManager.PreviousPaymentOutcome.Processing -> {
+                setCardPaymentReviewRequired(true)
+                val messageRes = if (outcome.paymentIntent.status == PaymentIntentStatus.PROCESSING) {
+                    R.string.card_payment_status_processing
+                } else {
+                    R.string.card_payment_status_unresolved
+                }
+                showCardIdle(getString(messageRes), showAction = true)
+            }
+        }
+    }
+
     private fun startCardPayment() {
         if (hasTerminalOutcome || cardJob?.isActive == true) return
 
@@ -1868,8 +1993,9 @@ class PaymentRequestActivity : AppCompatActivity() {
                     },
                     previous = savedCardPaymentReference(),
                     onPaymentIntent = ::persistCardPaymentIntent,
+                    onPaymentIntentCleared = ::clearCardPaymentIntent,
                     onCollectionStarting = ::onCardCollectionStarting,
-                    onCharging = ::showCardConfirming,
+                    onCharging = ::onCardConfirming,
                 )
                 val chargedAmount = CardAmountResolver.CardAmount(
                     minorUnits = paymentIntent.amount,
@@ -1899,6 +2025,8 @@ class PaymentRequestActivity : AppCompatActivity() {
                     )
                     StripeTerminalManager.FailureReason.OTHER -> showCardIdle(
                         when {
+                            e.isUnresolved && e.paymentIntent?.status == PaymentIntentStatus.PROCESSING ->
+                                getString(R.string.card_payment_status_processing)
                             e.isUnresolved -> getString(R.string.card_payment_status_unresolved)
                             e.isCancellation -> getString(R.string.card_payment_status_cancelled)
                             else -> getString(R.string.card_payment_status_failed, e.message.orEmpty())
@@ -1924,14 +2052,15 @@ class PaymentRequestActivity : AppCompatActivity() {
      * connects the reader and prepares the PaymentIntent, then park a neutral cover underneath
      * Stripe once its Tap to Pay Activity takes foreground.
      */
-    private fun showCardBusy() {
+    @JvmOverloads
+    private fun showCardBusy(labelRes: Int = R.string.card_payment_button_preparing) {
         isCardCollecting = true
         isCardTapScreenLaunched = false
         NdefHostCardEmulationService.getInstance()?.clearPaymentRequest()
         cardMessageText.text = ""
         cardPayButton.isEnabled = false
         cardPayButton.alpha = 1f
-        cardPayButton.text = getString(R.string.card_payment_button_preparing)
+        cardPayButton.text = getString(labelRes)
         cardPayButton.icon = IndeterminateDrawable.createCircularDrawable(
             cardPayButton.context,
             CircularProgressIndicatorSpec(

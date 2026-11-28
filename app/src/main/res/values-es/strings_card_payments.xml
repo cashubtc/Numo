@@ -16,6 +16,8 @@
     <string name="card_payment_status_confirming">Confirmando el pago…</string>
     <string name="card_payment_status_cancelled">Pago con tarjeta cancelado</string>
     <string name="card_payment_status_failed">Error en el pago con tarjeta: %1$s</string>
+    <string name="card_payment_status_not_charged">El pago con tarjeta anterior no se realizó.</string>
+    <string name="card_payment_status_processing">El pago con tarjeta todavía se está procesando. Toca el botón para comprobar de nuevo; la tarjeta no se cobrará dos veces.</string>
     <string name="card_payment_status_unresolved">No se pudo confirmar el pago con tarjeta. Toca el botón para comprobar su estado; la tarjeta no se cobrará dos veces.</string>
     <string name="card_payment_status_amount_too_small">%1$s está por debajo del pago mínimo con tarjeta de Stripe. Cobra esta venta con bitcoin.</string>
     <string name="card_payment_status_currency_not_supported">Tu cuenta de Stripe no puede aceptar pagos con tarjeta en %1$s. Configura la moneda de Numo con la moneda de tu cuenta de Stripe.</string>
@@ -26,6 +28,7 @@
     <string name="card_payment_status_not_configured">Los pagos con tarjeta no están configurados</string>
     <string name="card_payment_button">Pagar con tarjeta</string>
     <string name="card_payment_button_preparing">Iniciando lector de tarjetas…</string>
+    <string name="card_payment_button_checking">Comprobando pago con tarjeta…</string>
     <string name="card_payment_action_check">Comprobar pago con tarjeta</string>
     <string name="transaction_detail_payment_type_card_value">Tarjeta (Stripe)</string>
     <string name="developer_settings_simulate_stripe_reader">Simular el lector de tarjetas de Stripe</string>

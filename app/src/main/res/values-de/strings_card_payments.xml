@@ -16,6 +16,8 @@
     <string name="card_payment_status_confirming">Zahlung wird bestätigt…</string>
     <string name="card_payment_status_cancelled">Kartenzahlung abgebrochen</string>
     <string name="card_payment_status_failed">Kartenzahlung fehlgeschlagen: %1$s</string>
+    <string name="card_payment_status_not_charged">Die vorherige Kartenzahlung wurde nicht durchgeführt.</string>
+    <string name="card_payment_status_processing">Die Kartenzahlung wird noch verarbeitet. Tippe auf die Schaltfläche, um erneut zu prüfen; die Karte wird nicht doppelt belastet.</string>
     <string name="card_payment_status_unresolved">Die Kartenzahlung konnte nicht bestätigt werden. Tippe auf die Schaltfläche, um den Status zu prüfen; die Karte wird nicht doppelt belastet.</string>
     <string name="card_payment_status_amount_too_small">%1$s liegt unter dem Mindestbetrag von Stripe für Kartenzahlungen. Nimm diesen Verkauf stattdessen mit Bitcoin an.</string>
     <string name="card_payment_status_currency_not_supported">Dein Stripe-Konto kann keine Kartenzahlungen in %1$s annehmen. Stelle die Währung in Numo auf die Währung deines Stripe-Kontos um.</string>
@@ -26,6 +28,7 @@
     <string name="card_payment_status_not_configured">Kartenzahlungen sind nicht eingerichtet</string>
     <string name="card_payment_button">Mit Karte bezahlen</string>
     <string name="card_payment_button_preparing">Kartenleser wird gestartet…</string>
+    <string name="card_payment_button_checking">Kartenzahlung wird geprüft…</string>
     <string name="card_payment_action_check">Kartenzahlung prüfen</string>
     <string name="transaction_detail_payment_type_card_value">Karte (Stripe)</string>
     <string name="developer_settings_simulate_stripe_reader">Stripe-Kartenleser simulieren</string>

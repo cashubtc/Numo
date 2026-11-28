@@ -16,6 +16,8 @@
     <string name="card_payment_status_confirming">支払いを確認中…</string>
     <string name="card_payment_status_cancelled">カード決済がキャンセルされました</string>
     <string name="card_payment_status_failed">カード決済に失敗しました: %1$s</string>
+    <string name="card_payment_status_not_charged">前回のカード決済は完了しませんでした。</string>
+    <string name="card_payment_status_processing">カード決済はまだ処理中です。ボタンをタップして再確認してください。二重に請求されることはありません。</string>
     <string name="card_payment_status_unresolved">カード決済を確認できませんでした。ボタンをタップして状態を確認してください。二重に請求されることはありません。</string>
     <string name="card_payment_status_amount_too_small">%1$s は Stripe のカード決済の最低金額を下回っています。この販売はビットコインで受け付けてください。</string>
     <string name="card_payment_status_currency_not_supported">お使いの Stripe アカウントでは %1$s でのカード決済を受け付けられません。Numo の通貨を Stripe アカウントの通貨に設定してください。</string>
@@ -26,6 +28,7 @@
     <string name="card_payment_status_not_configured">カード決済が設定されていません</string>
     <string name="card_payment_button">カードで支払う</string>
     <string name="card_payment_button_preparing">カードリーダーを起動中…</string>
+    <string name="card_payment_button_checking">カード決済を確認中…</string>
     <string name="card_payment_action_check">カード決済を確認</string>
     <string name="transaction_detail_payment_type_card_value">カード (Stripe)</string>
     <string name="developer_settings_simulate_stripe_reader">Stripe カードリーダーをシミュレート</string>

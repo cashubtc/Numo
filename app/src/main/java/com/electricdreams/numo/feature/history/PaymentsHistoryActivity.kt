@@ -592,7 +592,10 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
      *   in [PaymentHistoryEntry.lightningQuoteId] but have no lightningMintUrl/nostrNprofile;
      *   without an active BTCPay connection these can never settle)
      *
-     * Card attempts are exempt until their persisted PaymentIntent has been checked at Stripe.
+     * A card attempt expires like any other sale unless it requires review
+     * ([PaymentHistoryEntry.cardPaymentReviewRequired]). Numo sets that flag before Stripe
+     * confirms a charge and clears it once the attempt settles or is discarded, so only
+     * attempts whose outcome could not be confirmed stay pending until checked at Stripe.
      */
     private fun expireStaleBtcPayEntries() {
         val appContext = applicationContext
@@ -602,7 +605,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
 
         var modified = false
         history.forEachIndexed { index, entry ->
-            if (entry.isPending() && entry.cardPaymentClientSecret == null && (
+            if (entry.isPending() && !entry.cardPaymentReviewRequired && (
                 // Ark addresses can still receive funds after quote expiry.
                 // Keep their pending entries resumable so late payments can be claimed.
                 (entry.date.time < cutoff && entry.arkoorQuoteId == null) ||
@@ -766,7 +769,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                         existing.cardPaymentIntentId
                     },
                     cardPaymentClientSecret = existing.cardPaymentClientSecret,
-                    cardPaymentReviewRequired = existing.cardPaymentReviewRequired,
+                    cardPaymentReviewRequired = false,
                     cardAmountMinorUnits = cardAmountMinorUnits ?: existing.cardAmountMinorUnits,
                     cardCurrency = cardCurrency ?: existing.cardCurrency,
                     rawStatus = PaymentHistoryEntry.STATUS_COMPLETED,
@@ -809,6 +812,27 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
             history[index] = history[index].copy(
                 cardPaymentIntentId = paymentIntentId,
                 cardPaymentClientSecret = clientSecret,
+            )
+            return context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putString(KEY_HISTORY, Gson().toJson(history))
+                .commit()
+        }
+
+        /** Clears a discarded Stripe PaymentIntent so the sale starts fresh on the next card attempt. */
+        @JvmStatic
+        fun clearPendingCardPaymentAttempt(
+            context: Context,
+            paymentId: String,
+        ): Boolean {
+            val history = getPaymentHistory(context).toMutableList()
+            val index = history.indexOfFirst { it.id == paymentId && it.isPending() }
+            if (index < 0) return false
+
+            history[index] = history[index].copy(
+                cardPaymentIntentId = null,
+                cardPaymentClientSecret = null,
+                cardPaymentReviewRequired = false,
             )
             return context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .edit()
