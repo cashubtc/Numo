@@ -102,35 +102,65 @@ object StripeTerminalManager {
         else -> FailureReason.OTHER
     }
 
-    /** What a retry must do with an earlier PaymentIntent, based on its status at Stripe. */
+    /** What to do with an earlier PaymentIntent after checking its status at Stripe. */
     enum class RetryStep {
         /** The card was already charged; record the payment and charge nothing. */
         ALREADY_PAID,
 
-        /** The earlier intent was cancelled, so it can never be charged; start a new one. */
+        /** The earlier intent was already cancelled; discard it and start a fresh one. */
         NEW_INTENT,
 
-        /** Collect a card again on the same intent, e.g. after a decline. */
-        COLLECT,
+        /** The earlier intent was not charged; cancel and discard it, then start a fresh one. */
+        REPLACE,
 
-        /** A card was collected but not charged yet; only confirm it. */
-        CONFIRM,
-
-        /** The charge may still be in flight; do not touch the card. */
+        /** The charge may still be in flight or settling; refuse to charge again. */
         UNRESOLVED,
     }
 
-    /** Maps a PaymentIntent status to the safe next step. Unknown states never charge. */
+    /** Outcome of checking a saved PaymentIntent at Stripe without creating a new charge. */
+    sealed class PreviousPaymentOutcome {
+        /** The previous attempt charged the card; record it and show the success screen. */
+        data class Paid(val paymentIntent: PaymentIntent) : PreviousPaymentOutcome()
+
+        /** The previous attempt did not charge the card and has been discarded. */
+        object FailedAndDiscarded : PreviousPaymentOutcome()
+
+        /** The previous attempt is still processing or has an uncertain status; refuse to charge again. */
+        data class Processing(val paymentIntent: PaymentIntent) : PreviousPaymentOutcome()
+    }
+
+    /**
+     * Maps a retrieved PaymentIntent status to the safe next step.
+     *
+     * A saved PaymentIntent is never reused for another charge: succeeded intents settle the sale,
+     * uncharged intents are cancelled and discarded so a fresh intent can be created at the current
+     * amount and currency, and processing or unknown states refuse to charge again.
+     */
     fun retryStepFor(status: PaymentIntentStatus?): RetryStep = when (status) {
         PaymentIntentStatus.SUCCEEDED -> RetryStep.ALREADY_PAID
         PaymentIntentStatus.CANCELED -> RetryStep.NEW_INTENT
-        PaymentIntentStatus.REQUIRES_PAYMENT_METHOD -> RetryStep.COLLECT
-        PaymentIntentStatus.REQUIRES_CONFIRMATION -> RetryStep.CONFIRM
-        else -> RetryStep.UNRESOLVED
+        PaymentIntentStatus.REQUIRES_PAYMENT_METHOD,
+        PaymentIntentStatus.REQUIRES_CONFIRMATION,
+        -> RetryStep.REPLACE
+        PaymentIntentStatus.PROCESSING,
+        PaymentIntentStatus.REQUIRES_CAPTURE,
+        PaymentIntentStatus.REQUIRES_ACTION,
+        PaymentIntentStatus.REQUIRES_REAUTHORIZATION,
+        null,
+        -> RetryStep.UNRESOLVED
     }
 
-    internal fun isUnresolvedFailure(confirmationStarted: Boolean, retrievalPending: Boolean): Boolean =
-        confirmationStarted || retrievalPending
+    internal fun isUnresolvedFailure(
+        confirmationStarted: Boolean,
+        retrievalPending: Boolean,
+        errorCode: TerminalErrorCode? = null,
+        cancellingCollectedIntent: Boolean = false,
+    ): Boolean {
+        if (retrievalPending || cancellingCollectedIntent) return true
+        if (!confirmationStarted) return false
+        return errorCode != TerminalErrorCode.DECLINED_BY_STRIPE_API &&
+            errorCode != TerminalErrorCode.DECLINED_BY_READER
+    }
 
     private const val TAG = "StripeTerminalManager"
 
@@ -352,11 +382,45 @@ object StripeTerminalManager {
             .build()
 
     /**
+     * Checks the outcome of a saved PaymentIntent at Stripe without starting a new charge.
+     *
+     * - [PreviousPaymentOutcome.Paid]: the card was charged; record the sale and show success.
+     * - [PreviousPaymentOutcome.FailedAndDiscarded]: the intent did not charge the card; it has
+     *   been discarded (and cancelled at Stripe when required) and [onPaymentIntentCleared] ran.
+     * - [PreviousPaymentOutcome.Processing]: the charge is still processing or in an uncertain
+     *   state; callers must refuse to charge again.
+     *
+     * @throws CardPaymentException with [CardPaymentException.isUnresolved] = true if Stripe
+     *   cannot be reached or an unconfirmed intent with a collected card cannot be cancelled.
+     */
+    @MainThread
+    suspend fun checkPreviousPayment(
+        context: Context,
+        config: StripeCardConfig,
+        previous: CardPaymentReference,
+        onPaymentIntentCleared: () -> Unit = {},
+    ): PreviousPaymentOutcome {
+        val terminal = ensureInitialized(context)
+        return resolvePreviousPayment(
+            previous = previous,
+            retrieve = { secret -> retrievePaymentIntent(terminal, secret) },
+            isReaderConnected = { terminal.connectedReader != null },
+            connectReader = { ensureReaderConnected(context, config) },
+            cancel = { intent -> cancelPaymentIntent(terminal, intent) },
+            onPaymentIntentCleared = onPaymentIntentCleared,
+        )
+    }
+
+    /**
      * Charges [amount] with Stripe's Tap to Pay UI and returns the succeeded PaymentIntent.
      *
-     * Pass the persisted reference from a failed attempt as [previous]. Its status is fetched
-     * from Stripe first, and the same intent is reused, so a retry never charges the card twice.
+     * If a persisted reference from an earlier attempt is passed as [previous], its outcome is
+     * checked at Stripe first and it is never reused: a succeeded intent settles the sale, a
+     * processing or unknown intent refuses to charge again, and a failed or uncharged intent is
+     * cancelled and discarded before creating a brand-new PaymentIntent at [amount].
+     *
      * [onPaymentIntent] must persist each new intent before collection or confirmation starts.
+     * [onPaymentIntentCleared] clears the persisted intent once it is definitively discarded.
      * Collection can be cancelled by cancelling the calling coroutine until the card has been
      * read; after that [isCharging] is true and the caller must let the charge finish.
      * [onCharging] runs at that point, as Stripe's tap screen closes and the charge is confirmed.
@@ -371,48 +435,153 @@ object StripeTerminalManager {
         metadata: Map<String, String>,
         previous: CardPaymentReference? = null,
         onPaymentIntent: (PaymentIntent) -> Unit = {},
+        onPaymentIntentCleared: () -> Unit = {},
         onCollectionStarting: () -> Unit = {},
         onCharging: () -> Unit = {},
     ): PaymentIntent {
         val terminal = ensureInitialized(context)
         terminal.setTapToPayUxConfiguration(tapScreenStyle(context).toUxConfiguration())
+        return runCardPaymentAttempt(
+            previous = previous,
+            retrieve = { secret -> retrievePaymentIntent(terminal, secret) },
+            isReaderConnected = { terminal.connectedReader != null },
+            connectReader = null, // Caller connects the reader via ensureReaderConnected first.
+            cancel = { intent -> cancelPaymentIntent(terminal, intent) },
+            create = { createPaymentIntent(terminal, amount, description, metadata) },
+            collect = { intent -> collectPaymentMethod(terminal, intent) },
+            confirm = { intent -> confirmPaymentIntent(terminal, intent) },
+            onPaymentIntent = onPaymentIntent,
+            onPaymentIntentCleared = onPaymentIntentCleared,
+            onCollectionStarting = onCollectionStarting,
+            onCharging = onCharging,
+        )
+    }
+
+    internal suspend fun resolvePreviousPayment(
+        previous: CardPaymentReference,
+        retrieve: suspend (String) -> PaymentIntent,
+        isReaderConnected: () -> Boolean,
+        connectReader: (suspend () -> Unit)?,
+        cancel: suspend (PaymentIntent) -> PaymentIntent,
+        onPaymentIntentCleared: () -> Unit,
+    ): PreviousPaymentOutcome {
         var intent: PaymentIntent? = null
-        var retrievalPending = previous != null
-        var confirmationStarted = false
+        var retrievalPending = true
+        var cancellingCollectedIntent = false
         try {
-            var current = if (previous == null) {
-                createPaymentIntent(terminal, amount, description, metadata)
-            } else {
-                retrievePaymentIntent(terminal, previous.clientSecret)
-            }
+            val current = retrieve(previous.clientSecret)
             retrievalPending = false
             intent = current
-            onPaymentIntent(current)
-            val step = if (previous == null) RetryStep.COLLECT else retryStepFor(current.status)
-            Log.d(TAG, "Card payment ${current.id}: status=${current.status}, step=$step")
-            when (step) {
-                RetryStep.ALREADY_PAID -> return current
-                RetryStep.UNRESOLVED -> throw unresolved(current)
+            val step = retryStepFor(current.status)
+            Log.d(TAG, "Checked previous card payment ${current.id}: status=${current.status}, step=$step")
+            return when (step) {
+                RetryStep.ALREADY_PAID -> PreviousPaymentOutcome.Paid(current)
+                RetryStep.UNRESOLVED -> PreviousPaymentOutcome.Processing(current)
                 RetryStep.NEW_INTENT -> {
-                    current = createPaymentIntent(terminal, amount, description, metadata)
-                    intent = current
-                    onPaymentIntent(current)
-                    onCollectionStarting()
-                    current = collectPaymentMethod(terminal, current)
+                    onPaymentIntentCleared()
+                    PreviousPaymentOutcome.FailedAndDiscarded
                 }
-                RetryStep.COLLECT -> {
-                    onCollectionStarting()
-                    current = collectPaymentMethod(terminal, current)
+                RetryStep.REPLACE -> {
+                    if (current.status == PaymentIntentStatus.REQUIRES_CONFIRMATION) {
+                        // A card was already collected on this intent; require Stripe to cancel it
+                        // atomically before discarding so it can never be charged later.
+                        cancellingCollectedIntent = true
+                        try {
+                            if (!isReaderConnected() && connectReader != null) {
+                                connectReader()
+                            }
+                            cancel(current)
+                        } catch (e: CardPaymentException) {
+                            throw CardPaymentException(
+                                message = e.message ?: "Could not cancel unconfirmed card payment",
+                                isCancellation = false,
+                                cause = e,
+                                paymentIntent = current,
+                                isUnresolved = true,
+                                reason = e.reason,
+                            )
+                        }
+                        cancellingCollectedIntent = false
+                    } else if (isReaderConnected()) {
+                        // No card is attached (REQUIRES_PAYMENT_METHOD), so Stripe cannot charge
+                        // this intent unless Numo collects a card on it again. Cancel best-effort
+                        // when the reader is already connected to keep Stripe's dashboard tidy.
+                        try {
+                            cancel(current)
+                        } catch (e: TerminalException) {
+                            Log.w(
+                                TAG,
+                                "Best-effort cancel of uncharged intent ${current.id} failed: ${e.errorMessage}",
+                            )
+                        }
+                    }
+                    onPaymentIntentCleared()
+                    PreviousPaymentOutcome.FailedAndDiscarded
                 }
-                RetryStep.CONFIRM -> Unit
             }
+        } catch (e: TerminalException) {
+            throw CardPaymentException(
+                message = e.errorMessage,
+                isCancellation = false,
+                cause = e,
+                paymentIntent = e.paymentIntent ?: intent,
+                isUnresolved = isUnresolvedFailure(
+                    confirmationStarted = false,
+                    retrievalPending = retrievalPending,
+                    errorCode = e.errorCode,
+                    cancellingCollectedIntent = cancellingCollectedIntent,
+                ),
+                reason = failureReasonFor(e.apiError?.code, e.apiError?.param),
+            )
+        }
+    }
+
+    internal suspend fun runCardPaymentAttempt(
+        previous: CardPaymentReference?,
+        retrieve: suspend (String) -> PaymentIntent,
+        isReaderConnected: () -> Boolean,
+        connectReader: (suspend () -> Unit)?,
+        cancel: suspend (PaymentIntent) -> PaymentIntent,
+        create: suspend () -> PaymentIntent,
+        collect: suspend (PaymentIntent) -> PaymentIntent,
+        confirm: suspend (PaymentIntent) -> PaymentIntent,
+        onPaymentIntent: (PaymentIntent) -> Unit,
+        onPaymentIntentCleared: () -> Unit,
+        onCollectionStarting: () -> Unit,
+        onCharging: () -> Unit,
+    ): PaymentIntent {
+        if (previous != null) {
+            when (
+                val outcome = resolvePreviousPayment(
+                    previous = previous,
+                    retrieve = retrieve,
+                    isReaderConnected = isReaderConnected,
+                    connectReader = connectReader,
+                    cancel = cancel,
+                    onPaymentIntentCleared = onPaymentIntentCleared,
+                )
+            ) {
+                is PreviousPaymentOutcome.Paid -> return outcome.paymentIntent
+                is PreviousPaymentOutcome.Processing -> throw unresolved(outcome.paymentIntent)
+                PreviousPaymentOutcome.FailedAndDiscarded -> Unit
+            }
+        }
+
+        var intent: PaymentIntent? = null
+        var confirmationStarted = false
+        try {
+            var current = create()
+            intent = current
+            onPaymentIntent(current)
+            onCollectionStarting()
+            current = collect(current)
             intent = current
 
             confirmationStarted = true
             isCharging = true
             onCharging()
             val confirmed = try {
-                confirmPaymentIntent(terminal, current)
+                confirm(current)
             } finally {
                 isCharging = false
             }
@@ -422,12 +591,31 @@ object StripeTerminalManager {
         } catch (e: TerminalException) {
             val cancelled = e.errorCode == TerminalErrorCode.CANCELED ||
                 e.errorCode == TerminalErrorCode.CANCELED_BY_READER
+            val unresolved = isUnresolvedFailure(
+                confirmationStarted = confirmationStarted,
+                retrievalPending = false,
+                errorCode = e.errorCode,
+            )
+            val failedIntent = e.paymentIntent ?: intent
+            if (!unresolved && failedIntent != null) {
+                if (isReaderConnected()) {
+                    try {
+                        cancel(failedIntent)
+                    } catch (cancelError: TerminalException) {
+                        Log.w(
+                            TAG,
+                            "Best-effort cancel of failed intent ${failedIntent.id} failed: ${cancelError.errorMessage}",
+                        )
+                    }
+                }
+                onPaymentIntentCleared()
+            }
             throw CardPaymentException(
                 message = e.errorMessage,
                 isCancellation = cancelled,
                 cause = e,
-                paymentIntent = e.paymentIntent ?: intent,
-                isUnresolved = isUnresolvedFailure(confirmationStarted, retrievalPending),
+                paymentIntent = failedIntent,
+                isUnresolved = unresolved,
                 reason = failureReasonFor(e.apiError?.code, e.apiError?.param),
             )
         }
@@ -462,6 +650,14 @@ object StripeTerminalManager {
         clientSecret: String,
     ): PaymentIntent = suspendCancellableCoroutine { continuation ->
         terminal.retrievePaymentIntent(clientSecret, continuation.asPaymentIntentCallback())
+    }
+
+    /** Cancels an uncharged PaymentIntent so it can never be charged later. */
+    private suspend fun cancelPaymentIntent(
+        terminal: Terminal,
+        intent: PaymentIntent,
+    ): PaymentIntent = suspendCancellableCoroutine { continuation ->
+        terminal.cancelPaymentIntent(intent, continuation.asPaymentIntentCallback())
     }
 
     /** Shows Stripe's tap screen and reads a card. Cancelling the coroutine cancels it. */

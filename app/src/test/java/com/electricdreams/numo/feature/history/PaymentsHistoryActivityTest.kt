@@ -606,7 +606,84 @@ class PaymentsHistoryActivityTest {
     }
 
     @Test
-    fun `old card attempts stay pending until stripe status is checked`() {
+    fun `clearPendingCardPaymentAttempt removes saved intent and review flag`() {
+        val id = PaymentsHistoryActivity.addPendingPayment(
+            context, 1_000L, "sat", 1_000L, 50_000.0, null, "1,000 sat",
+        )
+        assertTrue(
+            PaymentsHistoryActivity.updatePendingWithCardPaymentAttempt(
+                context, id, "pi_discard", "pi_discard_secret_test",
+            )
+        )
+        assertTrue(PaymentsHistoryActivity.updatePendingCardPaymentReview(context, id, true))
+
+        assertTrue(PaymentsHistoryActivity.clearPendingCardPaymentAttempt(context, id))
+
+        val cleared = PaymentsHistoryActivity.getPaymentEntryById(context, id)
+        assertTrue(cleared?.isPending() == true)
+        assertNull(cleared?.cardPaymentIntentId)
+        assertNull(cleared?.cardPaymentClientSecret)
+        assertFalse(cleared?.cardPaymentReviewRequired == true)
+
+        PaymentsHistoryActivity.completePendingPayment(
+            context = context,
+            paymentId = id,
+            token = "",
+            paymentType = PaymentHistoryEntry.TYPE_CARD,
+            mintUrl = null,
+            paymentRequest = "pi_paid",
+        )
+        assertFalse(PaymentsHistoryActivity.clearPendingCardPaymentAttempt(context, id))
+    }
+
+    @Test
+    fun `completePendingPayment clears card review flag`() {
+        val id = PaymentsHistoryActivity.addPendingPayment(
+            context, 1_000L, "sat", 1_000L, 50_000.0, null, "1,000 sat",
+        )
+        assertTrue(
+            PaymentsHistoryActivity.updatePendingWithCardPaymentAttempt(
+                context, id, "pi_late", "pi_late_secret_test",
+            )
+        )
+        assertTrue(PaymentsHistoryActivity.updatePendingCardPaymentReview(context, id, true))
+
+        PaymentsHistoryActivity.completePendingPayment(
+            context = context,
+            paymentId = id,
+            token = "",
+            paymentType = PaymentHistoryEntry.TYPE_CARD,
+            mintUrl = null,
+            paymentRequest = "pi_late",
+        )
+
+        val completed = PaymentsHistoryActivity.getPaymentEntryById(context, id)
+        assertTrue(completed?.isCompleted() == true)
+        assertFalse(completed?.cardPaymentReviewRequired == true)
+    }
+
+    @Test
+    fun `old card attempts expire like other sales`() {
+        val entry = PaymentHistoryEntry(
+            token = "", amount = 330L, enteredAmount = 330L,
+            date = java.util.Date(System.currentTimeMillis() - 3 * 60 * 60 * 1000L),
+            rawStatus = PaymentHistoryEntry.STATUS_PENDING,
+            cardPaymentIntentId = "pi_cancelled",
+            cardPaymentClientSecret = "pi_cancelled_secret_test",
+        )
+        context.getSharedPreferences("PaymentHistory", Context.MODE_PRIVATE).edit()
+            .putString("history", com.google.gson.Gson().toJson(listOf(entry))).apply()
+
+        val controller = Robolectric.buildActivity(PaymentsHistoryActivity::class.java).setup()
+
+        val restored = PaymentsHistoryActivity.getPaymentHistory(context).single()
+        assertTrue(restored.isExpired())
+        assertEquals("pi_cancelled", restored.cardPaymentIntentId)
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun `old card attempts under review stay pending`() {
         val entry = PaymentHistoryEntry(
             token = "", amount = 330L, enteredAmount = 330L,
             date = java.util.Date(System.currentTimeMillis() - 3 * 60 * 60 * 1000L),

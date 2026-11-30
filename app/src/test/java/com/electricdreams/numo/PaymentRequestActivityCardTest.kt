@@ -16,10 +16,13 @@ import com.electricdreams.numo.payment.card.CardAmountResolver
 import com.electricdreams.numo.payment.card.StripeTerminalManager
 import com.electricdreams.numo.ui.animation.NfcPaymentAnimationView
 import com.google.android.material.button.MaterialButton
+import com.stripe.stripeterminal.external.models.PaymentIntent
+import com.stripe.stripeterminal.external.models.PaymentIntentStatus
 import kotlinx.coroutines.Job
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -351,6 +354,117 @@ class PaymentRequestActivityCardTest {
 
         assertFalse(collection.isCancelled)
         assertEquals(collection, ReflectionHelpers.getField<Job?>(activity, "cardJob"))
+    }
+
+    @Test
+    fun `confirming persists card review before Stripe charges the card`() {
+        val paymentId = addPendingPayment()
+        activity.window.setContentView(FrameLayout(activity).apply { id = R.id.payment_request_root })
+
+        call("onCardConfirming")
+
+        assertTrue(
+            PaymentsHistoryActivity.getPaymentEntryById(activity, paymentId)
+                ?.cardPaymentReviewRequired == true,
+        )
+    }
+
+    @Test
+    fun `previous paid card intent shows success and records exact charged amount`() {
+        val paymentId = addPendingPayment()
+        setReviewRequired(true)
+        val paid = mock<PaymentIntent>().also {
+            whenever(it.id).thenReturn("pi_recovered")
+            whenever(it.amount).thenReturn(1_499L)
+            whenever(it.currency).thenReturn("eur")
+            whenever(it.status).thenReturn(PaymentIntentStatus.SUCCEEDED)
+        }
+
+        activity.handlePreviousCardPaymentOutcome(StripeTerminalManager.PreviousPaymentOutcome.Paid(paid))
+
+        val entry = PaymentsHistoryActivity.getPaymentEntryById(activity, paymentId)
+        assertTrue(entry?.isCompleted() == true)
+        assertFalse(entry?.cardPaymentReviewRequired == true)
+        assertEquals(PaymentHistoryEntry.TYPE_CARD, entry?.paymentType)
+        assertEquals("pi_recovered", entry?.paymentRequest)
+        assertEquals(1_499L, entry?.cardAmountMinorUnits)
+        assertEquals("eur", entry?.cardCurrency)
+        assertEquals(Activity.RESULT_OK, shadowOf(activity).resultCode)
+    }
+
+    @Test
+    fun `previous failed card intent unlocks checkout and offers fresh card payment`() {
+        val paymentId = addPendingPayment()
+        val bitcoinViews = attachBitcoinViews()
+        setReviewRequired(true)
+
+        activity.handlePreviousCardPaymentOutcome(
+            StripeTerminalManager.PreviousPaymentOutcome.FailedAndDiscarded,
+        )
+
+        assertFalse(
+            PaymentsHistoryActivity.getPaymentEntryById(activity, paymentId)
+                ?.cardPaymentReviewRequired == true,
+        )
+        bitcoinViews.forEach { assertEquals(View.VISIBLE, it.visibility) }
+        assertEquals(activity.getString(R.string.card_payment_status_not_charged), cardMessage.text.toString())
+        assertEquals(activity.getString(R.string.card_payment_button), cardButton.text.toString())
+        assertTrue(cardButton.isEnabled)
+    }
+
+    @Test
+    fun `previous processing card intent keeps checkout locked and refuses to charge again`() {
+        val paymentId = addPendingPayment()
+        val bitcoinViews = attachBitcoinViews()
+        setReviewRequired(true)
+        val processing = mock<PaymentIntent>().also {
+            whenever(it.id).thenReturn("pi_processing")
+            whenever(it.status).thenReturn(PaymentIntentStatus.PROCESSING)
+        }
+
+        activity.handlePreviousCardPaymentOutcome(
+            StripeTerminalManager.PreviousPaymentOutcome.Processing(processing),
+        )
+
+        assertTrue(
+            PaymentsHistoryActivity.getPaymentEntryById(activity, paymentId)
+                ?.cardPaymentReviewRequired == true,
+        )
+        bitcoinViews.forEach { assertEquals(View.INVISIBLE, it.visibility) }
+        assertEquals(activity.getString(R.string.card_payment_status_processing), cardMessage.text.toString())
+        assertEquals(activity.getString(R.string.card_payment_action_check), cardButton.text.toString())
+        assertTrue(cardButton.isEnabled)
+    }
+
+    @Test
+    fun `clearing discarded card intent removes saved reference from pending payment`() {
+        val paymentId = addPendingPayment()
+        assertTrue(
+            PaymentsHistoryActivity.updatePendingWithCardPaymentAttempt(
+                context = activity,
+                paymentId = paymentId,
+                paymentIntentId = "pi_old",
+                clientSecret = "pi_old_secret",
+            )
+        )
+
+        call("clearCardPaymentIntent")
+
+        assertNull(call("savedCardPaymentReference"))
+    }
+
+    @Test
+    fun `checking an uncertain card outcome works without a loaded bitcoin price`() {
+        val bitcoinViews = attachBitcoinViews()
+        ReflectionHelpers.setField(activity, "formattedAmountString", "12,345 sats")
+        setReviewRequired(true)
+
+        call("onCardActionClicked")
+
+        // Reaches Stripe config check directly instead of stopping at "Card amount unavailable".
+        assertEquals(activity.getString(R.string.card_payment_status_not_configured), cardMessage.text.toString())
+        assertFalse(cardButton.isEnabled)
+        bitcoinViews.forEach { assertEquals(View.INVISIBLE, it.visibility) }
     }
 
     private fun addPendingPayment(): String {

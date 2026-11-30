@@ -159,6 +159,8 @@
     <string name="card_payment_status_confirming">Confirming payment…</string>
     <string name="card_payment_status_cancelled">Card payment cancelled</string>
     <string name="card_payment_status_failed">Card payment failed: %1$s</string>
+    <string name="card_payment_status_not_charged">Previous card payment did not go through.</string>
+    <string name="card_payment_status_processing">Card payment is still processing. Tap the button to check again; the card won\'t be charged twice.</string>
     <string name="card_payment_status_unresolved">Couldn\'t confirm the card payment. Tap the button to check its status; the card won\'t be charged twice.</string>
     <string name="card_payment_status_amount_too_small">%1$s is below Stripe\'s minimum card payment. Take this sale with bitcoin instead.</string>
     <string name="card_payment_status_currency_not_supported">Your Stripe account can\'t take card payments in %1$s. Set Numo\'s currency to your Stripe account\'s currency.</string>
@@ -169,6 +171,7 @@
     <string name="card_payment_status_not_configured">Card payments are not set up</string>
     <string name="card_payment_button">Pay with card</string>
     <string name="card_payment_button_preparing">Starting card reader…</string>
+    <string name="card_payment_button_checking">Checking card payment…</string>
     <string name="card_payment_action_check">Check card payment</string>
     <string name="transaction_detail_payment_type_card_value">Card (Stripe)</string>
     <string name="developer_settings_simulate_stripe_reader">Simulate Stripe card reader</string>
