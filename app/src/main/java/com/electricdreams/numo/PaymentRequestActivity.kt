@@ -79,6 +79,7 @@ import com.electricdreams.numo.payment.card.CardAmountResolver
 import com.electricdreams.numo.payment.card.StripeCardSettings
 import com.electricdreams.numo.payment.card.StripeTerminalManager
 import com.electricdreams.numo.ui.animation.NfcPaymentAnimationView
+import com.electricdreams.numo.ui.util.QrBrightnessBoost
 import com.electricdreams.numo.ui.util.QrCodeGenerator
 import com.electricdreams.numo.ui.util.isAnimationEnabled
 import com.electricdreams.numo.ui.util.shake
@@ -114,6 +115,7 @@ class PaymentRequestActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var closeButton: View
     private lateinit var shareButton: View
+    private val qrBrightness = QrBrightnessBoost(this)
     private lateinit var lightningLoadingSpinner: View
     private lateinit var unifiedLoadingSpinner: View
     private lateinit var cashuLoadingSpinner: View
@@ -1804,6 +1806,7 @@ class PaymentRequestActivity : AppCompatActivity() {
         findViewById<View>(R.id.qr_card)?.visibility = bitcoin
         findViewById<View>(R.id.instruction_text)?.visibility = bitcoin
         if (::shareButton.isInitialized) shareButton.visibility = bitcoin
+        refreshQrBrightness()
         if (locked) {
             NdefHostCardEmulationService.getInstance()?.clearPaymentRequest()
         } else if (!isCardCollecting && !hasTerminalOutcome) {
@@ -2920,6 +2923,7 @@ class PaymentRequestActivity : AppCompatActivity() {
 
     private fun clearHiddenOverlay() {
         nfcAnimationContainer.visibility = View.GONE
+        refreshQrBrightness()
         nfcAnimationContainer.alpha = 1f
         nfcAnimationView.reset()
         resetResultTextViews()
@@ -2934,6 +2938,7 @@ class PaymentRequestActivity : AppCompatActivity() {
     private fun revealOverlay(animated: Boolean, onShown: () -> Unit = {}) {
         nfcAnimationContainer.animate().cancel()
         nfcAnimationContainer.visibility = View.VISIBLE
+        refreshQrBrightness()
         if (!animated || !isAnimationEnabled()) {
             nfcAnimationContainer.alpha = 1f
             onShown()
@@ -3383,6 +3388,14 @@ class PaymentRequestActivity : AppCompatActivity() {
                 context = this,
                 entry = entry,
             ),
+        )
+    }
+
+    /** Full brightness only while a scannable QR is actually on screen. */
+    private fun refreshQrBrightness() {
+        if (!::nfcAnimationContainer.isInitialized) return
+        qrBrightness.setQrVisible(
+            nfcAnimationContainer.visibility != View.VISIBLE && !cardPaymentReviewRequired,
         )
     }
 
