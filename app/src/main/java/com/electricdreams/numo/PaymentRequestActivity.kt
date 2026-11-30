@@ -44,7 +44,6 @@ import com.stripe.stripeterminal.external.models.TerminalErrorCode
 import com.stripe.stripeterminal.external.models.TerminalException
 import androidx.lifecycle.lifecycleScope
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.TooltipCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.doOnLayout
 import androidx.core.view.WindowCompat
@@ -115,7 +114,6 @@ class PaymentRequestActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var closeButton: View
     private lateinit var shareButton: View
-    private lateinit var brightnessButton: ImageView
     private val qrBrightness = QrBrightnessBoost(this)
     private lateinit var lightningLoadingSpinner: View
     private lateinit var unifiedLoadingSpinner: View
@@ -334,7 +332,6 @@ class PaymentRequestActivity : AppCompatActivity() {
         statusText = findViewById(R.id.payment_status_text)
         closeButton = findViewById(R.id.close_button)
         shareButton = findViewById(R.id.share_button)
-        brightnessButton = findViewById(R.id.brightness_button)
         lightningLoadingSpinner = findViewById(R.id.lightning_loading_spinner)
         unifiedLoadingSpinner = findViewById(R.id.unified_loading_spinner)
         cashuLoadingSpinner = findViewById(R.id.cashu_loading_spinner)
@@ -447,18 +444,6 @@ class PaymentRequestActivity : AppCompatActivity() {
             } else {
                 Toast.makeText(this, R.string.payment_request_error_nothing_to_share, Toast.LENGTH_SHORT).show()
             }
-        }
-
-        updateBrightnessButton(QrBrightnessBoost.isEnabled(this))
-        brightnessButton.setOnClickListener {
-            val enabled = qrBrightness.toggle()
-            updateBrightnessButton(enabled)
-            Toast.makeText(
-                this,
-                if (enabled) R.string.payment_request_brightness_on_toast
-                else R.string.payment_request_brightness_off_toast,
-                Toast.LENGTH_SHORT,
-            ).show()
         }
 
         // Create pending payment entry if this is a new payment (not resuming)
@@ -3283,18 +3268,6 @@ class PaymentRequestActivity : AppCompatActivity() {
         qrBrightness.setQrVisible(
             nfcAnimationContainer.visibility != View.VISIBLE && !cardPaymentReviewRequired,
         )
-    }
-
-    private fun updateBrightnessButton(enabled: Boolean) {
-        brightnessButton.setImageResource(
-            if (enabled) R.drawable.ic_light_mode else R.drawable.ic_brightness_boost_off,
-        )
-        val label = getString(
-            if (enabled) R.string.payment_request_brightness_turn_off
-            else R.string.payment_request_brightness_turn_on,
-        )
-        brightnessButton.contentDescription = label
-        TooltipCompat.setTooltipText(brightnessButton, label)
     }
 
     private fun dpToPx(dp: Float): Int {

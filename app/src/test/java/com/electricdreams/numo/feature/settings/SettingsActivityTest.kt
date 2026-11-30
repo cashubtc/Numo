@@ -78,6 +78,10 @@ class SettingsActivityTest {
             assertEquals(View.GONE, binding.checkoutSection.visibility)
             binding.settingsSearch.setText("default fiat")
             assertEquals(View.VISIBLE, binding.currencySettingsItem.visibility)
+            binding.settingsSearch.setText("brightness")
+            assertEquals(View.VISIBLE, binding.themeSettingsItem.visibility)
+            binding.settingsSearch.setText("QR")
+            assertEquals(View.VISIBLE, binding.themeSettingsItem.visibility)
         }
     }
 

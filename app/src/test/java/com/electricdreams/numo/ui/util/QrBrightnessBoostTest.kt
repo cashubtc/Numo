@@ -1,11 +1,19 @@
 package com.electricdreams.numo.ui.util
 
 import android.app.Application
+import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
+import com.electricdreams.numo.PaymentRequestActivity
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.prefs.PreferenceStore
 import com.electricdreams.numo.feature.settings.ThemeSettingsActivity
+import com.electricdreams.numo.payment.PaymentTabManager
+import com.electricdreams.numo.ui.animation.NfcPaymentAnimationView
 import com.google.android.material.materialswitch.MaterialSwitch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,11 +21,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -78,16 +89,73 @@ class QrBrightnessBoostTest {
     }
 
     @Test
-    fun `when toggled on screen, then the preference and brightness change together`() {
+    fun `given preference changed while paused, when screen resumes, then brightness reflects it`() {
         launch().use { (controller, boost) ->
-            assertFalse(boost.toggle())
-            assertFalse(QrBrightnessBoost.isEnabled(app))
+            controller.pause()
+            QrBrightnessBoost.setEnabled(app, false)
+            controller.resume()
             assertEquals(NONE, brightness(controller), 0f)
+            assertFalse(boost.isBoosting)
 
-            assertTrue(boost.toggle())
-            assertTrue(QrBrightnessBoost.isEnabled(app))
+            controller.pause()
+            QrBrightnessBoost.setEnabled(app, true)
+            controller.resume()
             assertEquals(FULL, brightness(controller), 0f)
+            assertTrue(boost.isBoosting)
         }
+    }
+
+    @Test
+    fun `payment screen drops brightness when overlay or card review hides the QR`() {
+        val activity = Robolectric.buildActivity(PaymentRequestActivity::class.java).get()
+        val tabs = mock<PaymentTabManager>()
+        whenever(tabs.getCurrentTab()).thenReturn(PaymentTabManager.PaymentTab.UNIFIED)
+        val overlay = FrameLayout(activity).apply { visibility = View.GONE }
+        mapOf(
+            "tabManager" to tabs,
+            "nfcAnimationContainer" to overlay,
+            "nfcAnimationView" to mock<NfcPaymentAnimationView>(),
+            "animationResultAmountText" to TextView(activity),
+            "animationResultLabelText" to TextView(activity),
+            "animationActionsContainer" to View(activity),
+            "animationViewDetailsButton" to TextView(activity),
+            "animationCloseButton" to TextView(activity),
+        ).forEach { (field, value) -> ReflectionHelpers.setField(activity, field, value) }
+
+        val lifecycle = LifecycleRegistry(activity)
+        ReflectionHelpers.setField(activity, "qrBrightness", QrBrightnessBoost(activity, lifecycle))
+        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        assertEquals(FULL, activity.window.attributes.screenBrightness, 0f)
+
+        ReflectionHelpers.callInstanceMethod<Any?>(
+            activity,
+            "revealOverlay",
+            ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, false),
+            ReflectionHelpers.ClassParameter.from(Function0::class.java, { }),
+        )
+        assertEquals(NONE, activity.window.attributes.screenBrightness, 0f)
+
+        ReflectionHelpers.callInstanceMethod<Any?>(activity, "clearHiddenOverlay")
+        assertEquals(FULL, activity.window.attributes.screenBrightness, 0f)
+
+        ReflectionHelpers.callInstanceMethod<Any?>(
+            activity,
+            "setCardPaymentReviewRequired",
+            ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, true),
+            ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, false),
+        )
+        assertEquals(NONE, activity.window.attributes.screenBrightness, 0f)
+
+        ReflectionHelpers.callInstanceMethod<Any?>(
+            activity,
+            "setCardPaymentReviewRequired",
+            ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, false),
+            ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, false),
+        )
+        assertEquals(FULL, activity.window.attributes.screenBrightness, 0f)
+
+        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        assertEquals(NONE, activity.window.attributes.screenBrightness, 0f)
     }
 
     @Test

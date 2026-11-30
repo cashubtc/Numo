@@ -19,7 +19,12 @@ import com.electricdreams.numo.core.prefs.PreferenceStore
  * (exit, share sheet, card tap screen, app switch) or the QR is covered, and comes back when
  * the QR is visible again.
  */
-class QrBrightnessBoost(private val activity: ComponentActivity) : DefaultLifecycleObserver {
+class QrBrightnessBoost internal constructor(
+    private val activity: ComponentActivity,
+    private val lifecycle: Lifecycle,
+) : DefaultLifecycleObserver {
+
+    constructor(activity: ComponentActivity) : this(activity, activity.lifecycle)
 
     private var qrVisible = true
 
@@ -28,7 +33,7 @@ class QrBrightnessBoost(private val activity: ComponentActivity) : DefaultLifecy
         private set
 
     init {
-        activity.lifecycle.addObserver(this)
+        lifecycle.addObserver(this)
     }
 
     /** Call when the QR is covered (overlay, result screen) or shown again. */
@@ -36,14 +41,6 @@ class QrBrightnessBoost(private val activity: ComponentActivity) : DefaultLifecy
         if (qrVisible == visible) return
         qrVisible = visible
         update()
-    }
-
-    /** Flips the saved preference, applies it right away, and returns the new value. */
-    fun toggle(): Boolean {
-        val enabled = !isEnabled(activity)
-        setEnabled(activity, enabled)
-        update()
-        return enabled
     }
 
     override fun onResume(owner: LifecycleOwner) = update()
@@ -55,14 +52,20 @@ class QrBrightnessBoost(private val activity: ComponentActivity) : DefaultLifecy
     }
 
     private fun update() {
-        val resumed = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        setBoost(resumed && qrVisible && isEnabled(activity))
+        val resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        setBoost(
+            resumed &&
+                !activity.isFinishing &&
+                !activity.isDestroyed &&
+                qrVisible &&
+                isEnabled(activity),
+        )
     }
 
     private fun setBoost(boost: Boolean) {
         if (isBoosting == boost) return
+        val window = activity.window ?: return
         isBoosting = boost
-        val window = activity.window
         val params = window.attributes
         params.screenBrightness = if (boost) {
             WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL
