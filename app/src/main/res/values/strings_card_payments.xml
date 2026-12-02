@@ -76,7 +76,7 @@
     <string name="stripe_card_stripe_unreachable">Couldn\'t reach Stripe. Check your internet connection and try again.</string>
     <string name="stripe_card_stripe_error">Stripe said: %1$s</string>
     <string name="stripe_card_location_heading">Choose a location</string>
-    <string name="stripe_card_location_body">Stripe needs to know where this device takes cards. Pick a location, add one, or paste its ID.</string>
+    <string name="stripe_card_location_body">Stripe needs to know where this device takes cards. The location must be in the same country as your Stripe account. Pick a location, add one, or paste its ID.</string>
     <string name="stripe_card_location_loading">Loading your locations…</string>
     <string name="stripe_card_location_empty">No locations found. Add one or paste its ID.</string>
     <string name="stripe_card_location_add">Add a new location</string>
@@ -87,7 +87,7 @@
     <string name="stripe_card_location_id_label">Location ID (tml_…)</string>
     <string name="stripe_card_location_id_invalid">Enter a valid Stripe location ID starting with tml_.</string>
     <string name="stripe_card_add_location_heading">Add a location</string>
-    <string name="stripe_card_add_location_body">Stripe uses the address to apply the right card rules for your country.</string>
+    <string name="stripe_card_add_location_body">Use an address in your Stripe account\'s country. Card payments fail for a location in another country.</string>
     <string name="stripe_card_add_location_name">Location name</string>
     <string name="stripe_card_add_location_country">Country</string>
     <string name="stripe_card_add_location_street">Street address</string>
@@ -164,6 +164,7 @@
     <string name="card_payment_status_unresolved">Couldn\'t confirm the card payment. Tap the button to check its status; the card won\'t be charged twice.</string>
     <string name="card_payment_status_amount_too_small">%1$s is below Stripe\'s minimum card payment. Take this sale with bitcoin instead.</string>
     <string name="card_payment_status_currency_not_supported">Your Stripe account can\'t take card payments in %1$s. Set Numo\'s currency to your Stripe account\'s currency.</string>
+    <string name="card_payment_status_location_not_supported">Your Stripe location is in a country where your account can\'t take card payments. Choose a location in your account\'s country in Settings, under Card payments.</string>
     <string name="card_payment_completed_late">A card payment went through after checkout closed. It has been added to your payment history.</string>
     <string name="card_payment_also_charged">The card was also charged for a sale that was already paid. Refund it in your Stripe Dashboard.</string>
     <string name="card_payment_status_amount_unavailable">Card amount unavailable: the bitcoin price in %1$s is not loaded yet</string>
