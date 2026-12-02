@@ -619,9 +619,10 @@ class PaymentRequestActivity : AppCompatActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && ::nfcAnimationContainer.isInitialized && nfcAnimationContainer.visibility == View.VISIBLE) {
-            val waiting = isStatusBarHiddenForWaiting
-            applyFullscreenForAnimationOverlay(onResultColor = currentOverlayBarStyle == OverlayBarStyle.RESULT_COLOR)
-            if (waiting) hideStatusBarWhileWaiting()
+            applyFullscreenForAnimationOverlay(
+                onResultColor = currentOverlayBarStyle == OverlayBarStyle.RESULT_COLOR,
+                hideStatusBar = isStatusBarHiddenForWaiting,
+            )
         }
     }
 
@@ -2098,7 +2099,7 @@ class PaymentRequestActivity : AppCompatActivity() {
     private fun showCardSurfaceCover() {
         if (hasTerminalOutcome || isCardConfirming) return
         isCardSurfaceCovered = true
-        applyFullscreenForAnimationOverlay(onResultColor = false)
+        applyFullscreenForAnimationOverlay(onResultColor = false, hideStatusBar = true)
         revealOverlay(animated = false)
         resetResultTextViews()
         resetResultActionButtons()
@@ -2114,8 +2115,7 @@ class PaymentRequestActivity : AppCompatActivity() {
         isCardConfirming = true
         isCardSurfaceCovered = false
 
-        applyFullscreenForAnimationOverlay(onResultColor = false)
-        hideStatusBarWhileWaiting()
+        applyFullscreenForAnimationOverlay(onResultColor = false, hideStatusBar = true)
         revealOverlay(animated = false)
         resetResultTextViews()
         resetResultActionButtons()
@@ -3280,13 +3280,21 @@ class PaymentRequestActivity : AppCompatActivity() {
         (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
 
-    private fun applyFullscreenForAnimationOverlay(onResultColor: Boolean = false) {
-        isStatusBarHiddenForWaiting = false
+    private fun applyFullscreenForAnimationOverlay(
+        onResultColor: Boolean = false,
+        hideStatusBar: Boolean = false,
+    ) {
+        isStatusBarHiddenForWaiting = hideStatusBar
         currentOverlayBarStyle = if (onResultColor) OverlayBarStyle.RESULT_COLOR else OverlayBarStyle.TAP_SURFACE
         val useDarkBarIcons = !onResultColor && !isDarkTheme()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            show(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
+            if (hideStatusBar) {
+                show(WindowInsetsCompat.Type.navigationBars())
+                hide(WindowInsetsCompat.Type.statusBars())
+            } else {
+                show(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
+            }
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             isAppearanceLightStatusBars = useDarkBarIcons
             isAppearanceLightNavigationBars = useDarkBarIcons
