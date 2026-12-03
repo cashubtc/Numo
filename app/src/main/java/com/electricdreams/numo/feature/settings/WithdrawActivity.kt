@@ -27,6 +27,7 @@ import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
 import com.electricdreams.numo.feature.history.PaymentsHistoryActivity
 import com.electricdreams.numo.payment.PaymentIntentFactory
 import com.electricdreams.numo.ui.util.TransactionTransitions
+import com.electricdreams.numo.ui.util.WithdrawalRows
 import com.electricdreams.numo.ui.util.applySettingsWindowInsets
 
 /**
@@ -178,34 +179,18 @@ class WithdrawActivity : AppCompatActivity() {
             entry.timestamp,
             DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH
         )
-        // Money out is signed, as in Activity.
-        row.recentAmount.text = getString(R.string.withdraw_recent_amount, WithdrawUi.sats(entry.amountSats))
-
-        when (entry.status) {
-            WithdrawHistoryEntry.STATUS_PENDING -> showRowStatus(
-                row, R.drawable.bg_status_badge_orange, R.string.auto_withdraw_status_pending, R.color.color_warning
-            )
-            WithdrawHistoryEntry.STATUS_FAILED -> showRowStatus(
-                row, R.drawable.bg_status_badge_red, R.string.auto_withdraw_status_failed, R.color.color_error
-            )
-            else -> {
-                row.recentBadge.visibility = View.GONE
-                row.recentStatus.visibility = View.GONE
-            }
-        }
+        WithdrawalRows.bind(
+            row.recentIcon,
+            row.recentAmount,
+            row.recentStatus,
+            WithdrawalRows.state(entry.isPending(), entry.isFailed()),
+            WithdrawUi.sats(entry.amountSats)
+        )
 
         row.root.transitionName = TransactionTransitions.nameFor(entry.id)
         row.root.setOnClickListener {
             TransactionTransitions.open(this, row.root, PaymentIntentFactory.createTransactionDetailIntent(this, entry))
         }
-    }
-
-    private fun showRowStatus(row: ItemWithdrawRecentBinding, badgeRes: Int, labelRes: Int, colorRes: Int) {
-        row.recentBadge.setBackgroundResource(badgeRes)
-        row.recentBadge.visibility = View.VISIBLE
-        row.recentStatus.text = getString(labelRes)
-        row.recentStatus.setTextColor(getColor(colorRes))
-        row.recentStatus.visibility = View.VISIBLE
     }
 
     private fun setActionsEnabled(enabled: Boolean) {
