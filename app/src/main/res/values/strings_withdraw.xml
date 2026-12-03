@@ -16,10 +16,8 @@
     <string name="withdraw_recent_token">Ecash token</string>
     <string name="withdraw_from_label">From</string>
     <string name="withdraw_from_available">%1$s available</string>
-    <string name="withdraw_from_sheet_title">Send from</string>
-    <string name="withdraw_from_change_hint">Change source</string>
     <string name="withdraw_send_title">Send to wallet</string>
-    <string name="withdraw_to_label">To</string>
+    <string name="withdraw_to_label">Send to</string>
     <string name="withdraw_paste">Paste</string>
     <string name="withdraw_to_hint">name@wallet.com or lnbc…</string>
     <string name="withdraw_to_helper">Lightning address or invoice</string>
@@ -31,7 +29,7 @@
     <string name="withdraw_to_clear">Clear</string>
     <string name="withdraw_amount_label">Amount</string>
     <string name="withdraw_amount_max">Max</string>
-    <string name="withdraw_amount_fiat_available">≈ %1$s · %2$s available</string>
+    <string name="withdraw_amount_fiat_available">≈ %1$s, %2$s available</string>
     <string name="withdraw_amount_too_large">More than the %1$s available.</string>
     <string name="withdraw_review">Review</string>
     <string name="withdraw_review_loading">Getting quote…</string>
@@ -42,8 +40,6 @@
     <string name="withdraw_error_wallet">Your wallet isn\'t ready yet. Try again in a moment.</string>
     <string name="withdraw_error_no_source">There\'s nothing to withdraw right now.</string>
     <string name="withdraw_review_title">Review</string>
-    <string name="withdraw_review_to">to %1$s</string>
-    <string name="withdraw_review_to_invoice">to a Lightning invoice</string>
     <string name="withdraw_row_from">From</string>
     <string name="withdraw_row_to">To</string>
     <string name="withdraw_row_fee">Network fee</string>
@@ -59,7 +55,6 @@
     <string name="withdraw_pending_title">Still sending</string>
     <string name="withdraw_pending_body">The payment hasn\'t settled yet and may still go through. Check your wallet before you send again.</string>
     <string name="withdraw_done">Done</string>
-    <string name="withdraw_sent_balance_left">Left to withdraw</string>
     <string name="withdraw_ecash_title">Export as ecash</string>
     <string name="withdraw_ecash_note">Creates a token you can hand to someone. Whoever has the token can claim the money.</string>
     <string name="withdraw_ecash_create">Create token</string>
@@ -89,6 +84,11 @@
     <string name="withdraw_auto_threshold_range">Between %1$s and %2$s</string>
     <string name="withdraw_auto_address_hint">name@wallet.com</string>
     <string name="withdraw_ecash_error_fee">Leave room for the mint\'s fee.</string>
-    <string name="withdraw_from_available_host">%1$s available · %2$s</string>
+    <string name="withdraw_from_available_host">%1$s available, %2$s</string>
     <string name="withdraw_hub_auto_needs_address">Needs a Lightning address</string>
+    <string name="withdraw_sent_to">Sent to %1$s</string>
+    <string name="withdraw_sent_to_invoice">Sent to a Lightning invoice</string>
+    <string name="withdraw_sent_fee">Network fee: %1$s</string>
+    <!-- Money out, signed as in Activity -->
+    <string name="withdraw_recent_amount" translatable="false">-%1$s</string>
 </resources>

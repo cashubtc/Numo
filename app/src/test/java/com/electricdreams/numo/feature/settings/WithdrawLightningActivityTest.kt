@@ -16,6 +16,7 @@ import com.electricdreams.numo.R
 import com.electricdreams.numo.core.model.Amount
 import com.electricdreams.numo.core.util.LightningAddressManager
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
+import com.electricdreams.numo.feature.scanner.QRScannerActivity
 import com.google.android.material.textfield.TextInputLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -86,15 +87,24 @@ class WithdrawLightningActivityTest {
     }
 
     @Test
-    fun `end icon scans when empty and clears when filled`() {
+    fun `clear icon empties the field`() {
         launch { activity ->
-            assertEquals(activity.getString(R.string.withdraw_to_scan), toLayout(activity).endIconContentDescription)
-
-            input(activity).setText("shop@wallet.com")
+            assertEquals(TextInputLayout.END_ICON_CLEAR_TEXT, toLayout(activity).endIconMode)
             assertEquals(activity.getString(R.string.withdraw_to_clear), toLayout(activity).endIconContentDescription)
 
+            input(activity).setText("shop@wallet.com")
             toLayout(activity).findViewById<View>(com.google.android.material.R.id.text_input_end_icon).performClick()
             assertEquals("", input(activity).text.toString())
+        }
+    }
+
+    @Test
+    fun `scan opens the QR scanner`() {
+        launch { activity ->
+            activity.findViewById<Button>(R.id.scan_button).performClick()
+
+            val started = shadowOf(activity).nextStartedActivity
+            assertEquals(QRScannerActivity::class.java.name, started.component?.className)
         }
     }
 

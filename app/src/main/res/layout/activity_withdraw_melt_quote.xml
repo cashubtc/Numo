@@ -27,6 +27,7 @@
             android:fillViewport="true">
 
             <LinearLayout
+                android:id="@+id/content"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
@@ -35,232 +36,209 @@
 
                 <TextView
                     android:id="@+id/amount_text"
+                    style="@style/Text.DisplayAmount"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_2xl"
-                    android:gravity="center"
-                    android:textAppearance="@style/Text.DisplayAmount"
-                    tools:text="20 sat" />
+                    tools:text="1,200 sat" />
 
                 <TextView
                     android:id="@+id/fiat_text"
+                    style="@style/Text.AmountSubtitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_xs"
-                    android:gravity="center"
-                    android:textAppearance="@style/Text.AmountSubtitle"
-                    tools:text="$0.02" />
+                    tools:text="$1.03" />
 
-                <TextView
-                    android:id="@+id/destination_text"
+                <!-- An outcome that needs the merchant, in place of a toast: the status page's
+                     attention card, a neutral surface with the colour on its icon. -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/status_card"
+                    style="@style/Widget.Numo.SettingsCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_m"
-                    android:ellipsize="middle"
-                    android:gravity="center"
-                    android:singleLine="true"
-                    android:textAppearance="@style/Text.Body"
-                    tools:text="to shop@wallet.com" />
-
-                <!-- Failure or pending explanation, shown in place of a toast. -->
-                <LinearLayout
-                    android:id="@+id/status_banner"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_2xl"
+                    android:layout_marginTop="@dimen/space_xl"
                     android:accessibilityLiveRegion="polite"
-                    android:background="@drawable/bg_withdraw_banner"
-                    android:backgroundTint="@color/color_status_error_bg"
-                    android:orientation="horizontal"
-                    android:padding="@dimen/space_l"
                     android:visibility="gone"
+                    app:cardBackgroundColor="@color/color_bg_surface"
                     tools:visibility="visible">
-
-                    <ImageView
-                        android:id="@+id/status_icon"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:layout_marginTop="1dp"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_warning"
-                        app:tint="@color/m3_error" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="@dimen/space_m"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/status_title"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:textAppearance="@style/Text.BodyBold"
-                            tools:text="@string/withdraw_failed_title" />
-
-                        <TextView
-                            android:id="@+id/status_body"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/space_xs"
-                            android:textAppearance="@style/Text.SettingsCaption"
-                            android:textColor="@color/color_text_primary"
-                            tools:text="@string/withdraw_failed_body" />
-
-                    </LinearLayout>
-
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/details"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_2xl"
-                    android:orientation="vertical">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:minHeight="@dimen/settings_row_height"
                         android:orientation="horizontal"
-                        android:screenReaderFocusable="true">
+                        android:padding="@dimen/space_l">
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/withdraw_row_from"
-                            android:textAppearance="@style/Text.Body" />
+                        <ImageView
+                            android:id="@+id/status_icon"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_warning"
+                            app:tint="@color/color_error" />
 
-                        <TextView
-                            android:id="@+id/from_value"
+                        <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="@dimen/space_l"
-                            android:layout_weight="1"
-                            android:ellipsize="end"
-                            android:gravity="end"
-                            android:singleLine="true"
-                            android:textAppearance="@style/Text.BodyBold"
-                            tools:text="Minibits" />
-
-                    </LinearLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:background="@color/color_divider" />
-
-                    <LinearLayout
-                        android:id="@+id/invoice_row"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:visibility="gone">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:minHeight="@dimen/settings_row_height"
-                            android:orientation="horizontal"
-                            android:screenReaderFocusable="true">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/withdraw_row_to"
-                                android:textAppearance="@style/Text.Body" />
-
-                            <TextView
-                                android:id="@+id/invoice_value"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="@dimen/space_l"
-                                android:layout_weight="1"
-                                android:ellipsize="middle"
-                                android:fontFamily="monospace"
-                                android:gravity="end"
-                                android:singleLine="true"
-                                android:textAppearance="@style/Text.BodyBold"
-                                tools:text="lnbc2500u1pvjluez…h2rspfj9srp" />
-
-                        </LinearLayout>
-
-                        <View
-                            android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:background="@color/color_divider" />
-
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:minHeight="@dimen/settings_row_height"
-                        android:orientation="horizontal"
-                        android:paddingVertical="@dimen/space_m"
-                        android:screenReaderFocusable="true">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:orientation="vertical">
 
                             <TextView
+                                android:id="@+id/status_title"
+                                style="@style/Text.BodyBold"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="@string/withdraw_row_fee"
-                                android:textAppearance="@style/Text.Body" />
+                                android:layout_marginTop="2dp"
+                                tools:text="@string/withdraw_failed_title" />
 
                             <TextView
+                                android:id="@+id/status_body"
+                                style="@style/Text.SettingsCaption"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="@dimen/settings_row_subtitle_gap"
-                                android:text="@string/withdraw_row_fee_note"
-                                android:textAppearance="@style/Text.SettingsCaption" />
+                                android:layout_marginTop="@dimen/space_xs"
+                                tools:text="@string/withdraw_failed_body" />
 
                         </LinearLayout>
 
-                        <TextView
-                            android:id="@+id/fee_value"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="@dimen/space_l"
-                            android:textAppearance="@style/Text.BodyBold"
-                            tools:text="Up to 1 sat" />
+                    </LinearLayout>
+
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- The record this payment will leave, in the transaction details' row style. -->
+                <LinearLayout
+                    android:id="@+id/details"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_xl"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        style="@style/Widget.Numo.WithdrawDetailRow"
+                        android:screenReaderFocusable="true">
+
+                        <ImageView
+                            style="@style/Widget.Numo.WithdrawDetailIcon"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_bank" />
+
+                        <LinearLayout style="@style/Widget.Numo.WithdrawDetailText">
+
+                            <TextView
+                                style="@style/Text.BodyBold"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/withdraw_row_from" />
+
+                            <TextView
+                                android:id="@+id/from_value"
+                                style="@style/Text.Body"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                android:ellipsize="end"
+                                android:singleLine="true"
+                                tools:text="Testnut mint" />
+
+                        </LinearLayout>
 
                     </LinearLayout>
 
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:background="@color/color_divider" />
-
                     <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:minHeight="@dimen/settings_row_height"
-                        android:orientation="horizontal"
+                        style="@style/Widget.Numo.WithdrawDetailRow"
                         android:screenReaderFocusable="true">
 
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/withdraw_row_total"
-                            android:textAppearance="@style/Text.BodyBold" />
+                        <ImageView
+                            style="@style/Widget.Numo.WithdrawDetailIcon"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_arrow_up_send" />
 
-                        <TextView
-                            android:id="@+id/total_value"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:textAppearance="@style/Text.BodyBold"
-                            tools:text="21 sat" />
+                        <LinearLayout style="@style/Widget.Numo.WithdrawDetailText">
+
+                            <TextView
+                                style="@style/Text.BodyBold"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/withdraw_row_to" />
+
+                            <TextView
+                                android:id="@+id/to_value"
+                                style="@style/Text.Body"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                android:ellipsize="middle"
+                                android:singleLine="true"
+                                tools:text="shop@wallet.com" />
+
+                        </LinearLayout>
+
+                    </LinearLayout>
+
+                    <LinearLayout
+                        style="@style/Widget.Numo.WithdrawDetailRow"
+                        android:screenReaderFocusable="true">
+
+                        <ImageView
+                            style="@style/Widget.Numo.WithdrawDetailIcon"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_lightning_bolt" />
+
+                        <LinearLayout style="@style/Widget.Numo.WithdrawDetailText">
+
+                            <TextView
+                                style="@style/Text.BodyBold"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/withdraw_row_fee" />
+
+                            <TextView
+                                android:id="@+id/fee_value"
+                                style="@style/Text.Body"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                tools:text="Up to 20 sat" />
+
+                            <TextView
+                                android:id="@+id/fee_note"
+                                style="@style/Text.Caption"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                android:text="@string/withdraw_row_fee_note" />
+
+                        </LinearLayout>
+
+                    </LinearLayout>
+
+                    <LinearLayout
+                        style="@style/Widget.Numo.WithdrawDetailRow"
+                        android:screenReaderFocusable="true">
+
+                        <ImageView
+                            style="@style/Widget.Numo.WithdrawDetailIcon"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_receipt" />
+
+                        <LinearLayout style="@style/Widget.Numo.WithdrawDetailText">
+
+                            <TextView
+                                style="@style/Text.BodyBold"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/withdraw_row_total" />
+
+                            <TextView
+                                android:id="@+id/total_value"
+                                style="@style/Text.Body"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                tools:text="Up to 1,220 sat" />
+
+                        </LinearLayout>
 
                     </LinearLayout>
 
@@ -275,25 +253,25 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingHorizontal="@dimen/settings_page_margin"
-            android:paddingTop="@dimen/space_m"
+            android:paddingTop="@dimen/space_s"
             android:paddingBottom="@dimen/space_l">
 
-            <Button
-                android:id="@+id/send_button"
-                android:accessibilityLiveRegion="polite"
-                style="@style/Widget.Button.Primary.Green"
-                android:layout_width="match_parent"
-                android:layout_height="@dimen/button_height"
-                tools:text="Send 20 sat" />
-
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/secondary_button"
                 style="@style/Widget.Numo.Button.Quiet"
                 android:layout_width="match_parent"
-                android:layout_height="@dimen/button_height"
-                android:layout_marginTop="@dimen/space_xs"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_s"
                 android:text="@string/withdraw_change_destination"
                 android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/send_button"
+                style="@style/Widget.Button.Primary.Green"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/button_height"
+                android:accessibilityLiveRegion="polite"
+                tools:text="Send 1,200 sat" />
 
         </LinearLayout>
 

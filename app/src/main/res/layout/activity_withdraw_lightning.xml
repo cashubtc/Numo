@@ -26,87 +26,92 @@
             android:clipToPadding="false"
             android:fillViewport="true">
 
+            <!-- Three outlined fields, as on every other form in the app. -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:paddingHorizontal="@dimen/settings_page_margin"
+                android:paddingTop="@dimen/space_l"
                 android:paddingBottom="@dimen/space_xl">
 
                 <include
                     android:id="@+id/source"
                     layout="@layout/component_withdraw_source"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_l" />
-
-                <!-- 48dp row for the Paste target: 2dp + 14dp half-row + the source row's
-                     8dp padding keeps a 24dp section gap above the label text. -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        style="@style/Widget.Numo.SettingsSectionTitle"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:layout_marginBottom="0dp"
-                        android:labelFor="@id/to_input"
-                        android:text="@string/withdraw_to_label" />
-
-                    <Button
-                        android:id="@+id/paste_button"
-                        style="@style/Widget.Numo.Button.Quiet"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="-12dp"
-                        android:gravity="end|center_vertical"
-                        android:minWidth="64dp"
-                        android:minHeight="48dp"
-                        android:text="@string/withdraw_paste"
-                        android:textAppearance="@style/Text.Chip" />
-
-                </LinearLayout>
+                    android:layout_height="wrap_content" />
 
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/to_layout"
                     style="@style/Widget.Numo.SettingsTextInput"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="-2dp"
-                    app:endIconContentDescription="@string/withdraw_to_scan"
-                    app:endIconDrawable="@drawable/ic_qr_scan"
-                    app:endIconMode="custom"
+                    android:layout_marginTop="@dimen/space_m"
+                    android:hint="@string/withdraw_to_label"
+                    app:endIconContentDescription="@string/withdraw_to_clear"
+                    app:endIconMode="clear_text"
                     app:endIconTint="?attr/colorOnSurfaceVariant"
                     app:errorIconDrawable="@null"
                     app:helperText="@string/withdraw_to_helper"
                     app:helperTextEnabled="true"
                     app:helperTextTextAppearance="@style/Text.SettingsCaption"
-                    app:hintEnabled="false">
+                    app:placeholderText="@string/withdraw_to_hint">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/to_input"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:hint="@string/withdraw_to_hint"
                         android:imeOptions="actionDone"
                         android:inputType="textNoSuggestions|textEmailAddress"
                         android:maxLines="3"
                         android:minHeight="56dp"
-                        android:textAppearance="@style/Text.SettingsInput"
-                        android:textColorHint="?attr/colorOnSurfaceVariant" />
+                        android:textAppearance="@style/Text.SettingsInput" />
 
                 </com.google.android.material.textfield.TextInputLayout>
+
+                <!-- The two ways an invoice usually arrives, side by side under the field. -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_m"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/paste_button"
+                        style="@style/Widget.Button.Secondary.Outlined"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="@dimen/space_xs"
+                        android:layout_weight="1"
+                        android:text="@string/withdraw_paste"
+                        android:textAppearance="@style/Text.Button"
+                        app:icon="@drawable/ic_paste"
+                        app:iconGravity="textStart"
+                        app:iconSize="18dp"
+                        app:iconTint="@color/color_text_secondary" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/scan_button"
+                        style="@style/Widget.Button.Secondary.Outlined"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/space_xs"
+                        android:layout_weight="1"
+                        android:text="@string/withdraw_to_scan"
+                        android:textAppearance="@style/Text.Button"
+                        app:icon="@drawable/ic_qr_scan"
+                        app:iconGravity="textStart"
+                        app:iconSize="18dp"
+                        app:iconTint="@color/color_text_secondary" />
+
+                </LinearLayout>
 
                 <include
                     android:id="@+id/amount"
                     layout="@layout/component_withdraw_amount"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp" />
+                    android:layout_marginTop="@dimen/space_xl" />
 
             </LinearLayout>
 
@@ -119,7 +124,7 @@
             android:paddingTop="@dimen/space_m"
             android:paddingBottom="@dimen/space_l">
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/review_button"
                 style="@style/Widget.Button.Primary.Green"
                 android:layout_width="match_parent"

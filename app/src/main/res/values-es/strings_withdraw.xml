@@ -16,10 +16,8 @@
     <string name="withdraw_recent_token">Token de ecash</string>
     <string name="withdraw_from_label">Desde</string>
     <string name="withdraw_from_available">%1$s disponibles</string>
-    <string name="withdraw_from_sheet_title">Enviar desde</string>
-    <string name="withdraw_from_change_hint">Cambiar origen</string>
     <string name="withdraw_send_title">Enviar a la cartera</string>
-    <string name="withdraw_to_label">Para</string>
+    <string name="withdraw_to_label">Enviar a</string>
     <string name="withdraw_paste">Pegar</string>
     <string name="withdraw_to_hint">nombre@wallet.com o lnbc…</string>
     <string name="withdraw_to_helper">Dirección o factura Lightning</string>
@@ -31,7 +29,7 @@
     <string name="withdraw_to_clear">Borrar</string>
     <string name="withdraw_amount_label">Monto</string>
     <string name="withdraw_amount_max">Máx.</string>
-    <string name="withdraw_amount_fiat_available">≈ %1$s · %2$s disponibles</string>
+    <string name="withdraw_amount_fiat_available">≈ %1$s, %2$s disponibles</string>
     <string name="withdraw_amount_too_large">Supera los %1$s disponibles.</string>
     <string name="withdraw_review">Revisar</string>
     <string name="withdraw_review_loading">Obteniendo cotización…</string>
@@ -42,8 +40,6 @@
     <string name="withdraw_error_wallet">Tu cartera aún no está lista. Inténtalo de nuevo en un momento.</string>
     <string name="withdraw_error_no_source">Ahora mismo no hay nada que retirar.</string>
     <string name="withdraw_review_title">Revisar</string>
-    <string name="withdraw_review_to">a %1$s</string>
-    <string name="withdraw_review_to_invoice">a una factura Lightning</string>
     <string name="withdraw_row_from">Desde</string>
     <string name="withdraw_row_to">Para</string>
     <string name="withdraw_row_fee">Comisión de red</string>
@@ -59,7 +55,6 @@
     <string name="withdraw_pending_title">Aún enviando</string>
     <string name="withdraw_pending_body">El pago aún no se ha liquidado y todavía puede completarse. Revisa tu cartera antes de volver a enviar.</string>
     <string name="withdraw_done">Listo</string>
-    <string name="withdraw_sent_balance_left">Por retirar</string>
     <string name="withdraw_ecash_title">Exportar como ecash</string>
     <string name="withdraw_ecash_note">Crea un token que puedes entregar a alguien. Quien tenga el token puede reclamar el dinero.</string>
     <string name="withdraw_ecash_create">Crear token</string>
@@ -93,6 +88,9 @@
     <string name="withdraw_animated_qr_speed_fast">Rápido</string>
     <string name="auto_withdraw_lightning_address_checking">Comprobando dirección…</string>
     <string name="withdraw_ecash_error_fee">Deja margen para la comisión de la mint.</string>
-    <string name="withdraw_from_available_host">%1$s disponibles · %2$s</string>
+    <string name="withdraw_from_available_host">%1$s disponibles, %2$s</string>
     <string name="withdraw_hub_auto_needs_address">Falta una dirección Lightning</string>
+    <string name="withdraw_sent_to">Enviado a %1$s</string>
+    <string name="withdraw_sent_to_invoice">Enviado a una factura Lightning</string>
+    <string name="withdraw_sent_fee">Comisión de red: %1$s</string>
 </resources>

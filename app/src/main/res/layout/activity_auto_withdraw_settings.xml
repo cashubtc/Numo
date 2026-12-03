@@ -56,17 +56,17 @@
                         android:orientation="vertical">
 
                         <TextView
+                            style="@style/Text.RowTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="@string/withdraw_hub_auto_title"
-                            android:textAppearance="@style/Text.RowTitle" />
+                            android:text="@string/withdraw_hub_auto_title" />
 
                         <TextView
+                            style="@style/Text.SettingsCaption"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="@dimen/settings_row_subtitle_gap"
-                            android:text="@string/withdraw_auto_subtitle"
-                            android:textAppearance="@style/Text.SettingsCaption" />
+                            android:text="@string/withdraw_auto_subtitle" />
 
                     </LinearLayout>
 
@@ -89,32 +89,26 @@
                     android:visibility="gone"
                     tools:visibility="visible">
 
-                    <TextView
-                        style="@style/Widget.Numo.SettingsSectionTitle"
-                        android:layout_marginTop="@dimen/settings_section_gap"
-                        android:labelFor="@id/lightning_address_input"
-                        android:text="@string/withdraw_auto_section_destination" />
-
                     <com.google.android.material.textfield.TextInputLayout
                         android:id="@+id/lightning_address_layout"
                         style="@style/Widget.Numo.SettingsTextInput"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/settings_section_gap"
+                        android:hint="@string/withdraw_auto_section_destination"
                         app:errorIconDrawable="@null"
                         app:helperTextEnabled="true"
                         app:helperTextTextAppearance="@style/Text.SettingsCaption"
-                        app:hintEnabled="false">
+                        app:placeholderText="@string/withdraw_auto_address_hint">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/lightning_address_input"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:hint="@string/withdraw_auto_address_hint"
                             android:imeOptions="actionDone"
                             android:inputType="textEmailAddress|textNoSuggestions"
                             android:minHeight="56dp"
-                            android:textAppearance="@style/Text.SettingsInput"
-                            android:textColorHint="?attr/colorOnSurfaceVariant" />
+                            android:textAppearance="@style/Text.SettingsInput" />
 
                     </com.google.android.material.textfield.TextInputLayout>
 
@@ -149,29 +143,29 @@
                             android:orientation="vertical">
 
                             <TextView
+                                style="@style/Text.RowTitle"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:labelFor="@id/percentage_slider"
-                                android:text="@string/withdraw_auto_percentage_title"
-                                android:textAppearance="@style/Text.RowTitle" />
+                                android:text="@string/withdraw_auto_percentage_title" />
 
                             <TextView
+                                style="@style/Text.SettingsCaption"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="@dimen/settings_row_subtitle_gap"
-                                android:text="@string/withdraw_auto_percentage_subtitle"
-                                android:textAppearance="@style/Text.SettingsCaption" />
+                                android:text="@string/withdraw_auto_percentage_subtitle" />
 
                         </LinearLayout>
 
                         <TextView
+                            style="@style/Text.RowTitle"
                             android:id="@+id/percentage_badge"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:minWidth="48dp"
                             android:gravity="end"
                             android:importantForAccessibility="no"
-                            android:textAppearance="@style/Text.RowTitle"
                             tools:text="95%" />
 
                     </LinearLayout>

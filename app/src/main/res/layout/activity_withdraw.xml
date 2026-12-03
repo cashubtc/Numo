@@ -34,34 +34,33 @@
                 android:paddingHorizontal="@dimen/settings_page_margin"
                 android:paddingBottom="@dimen/space_xl">
 
-                <!-- The amount leads; one line says where it is headed. -->
+                <!-- The amount leads; one line says where it is headed. The three lines keep
+                     their space while the balance loads, so nothing below them moves. -->
                 <TextView
                     android:id="@+id/balance_text"
+                    style="@style/Text.DisplayAmount"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_2xl"
-                    android:gravity="center"
-                    android:textAppearance="@style/Text.DisplayAmount"
-                    tools:text="21 sat" />
+                    tools:text="8,000 sat" />
 
                 <TextView
                     android:id="@+id/fiat_text"
+                    style="@style/Text.AmountSubtitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_xs"
-                    android:gravity="center"
-                    android:textAppearance="@style/Text.AmountSubtitle"
-                    tools:text="$0.02" />
+                    tools:text="$6.81" />
 
                 <TextView
                     android:id="@+id/destination_text"
+                    style="@style/Text.Body"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_m"
                     android:ellipsize="middle"
                     android:gravity="center"
                     android:singleLine="true"
-                    android:textAppearance="@style/Text.Body"
                     tools:text="Ready to send to shop@wallet.com" />
 
                 <com.electricdreams.numo.ui.components.SettingsRowView
@@ -78,6 +77,7 @@
                     android:id="@+id/recent_title"
                     style="@style/Widget.Numo.SettingsSectionTitle"
                     android:layout_marginTop="@dimen/settings_section_gap"
+                    android:layout_marginBottom="0dp"
                     android:text="@string/withdraw_hub_recent" />
 
                 <LinearLayout
@@ -88,11 +88,11 @@
 
                 <TextView
                     android:id="@+id/recent_empty_text"
+                    style="@style/Text.SettingsCaption"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingVertical="@dimen/space_s"
                     android:text="@string/withdraw_hub_recent_empty"
-                    android:textAppearance="@style/Text.SettingsCaption"
                     android:visibility="gone" />
 
                 <com.electricdreams.numo.ui.components.SettingsRowView
@@ -107,29 +107,30 @@
 
         </ScrollView>
 
+        <!-- The quieter action sits above the primary one, as on checkout's result screen. -->
         <LinearLayout
             android:id="@+id/action_bar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingHorizontal="@dimen/settings_page_margin"
-            android:paddingTop="@dimen/space_m"
-            android:paddingBottom="@dimen/space_s">
+            android:paddingTop="@dimen/space_s"
+            android:paddingBottom="@dimen/space_l">
 
-            <Button
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/export_button"
+                style="@style/Widget.Numo.Button.Quiet"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/withdraw_hub_export" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/send_button"
                 style="@style/Widget.Button.Primary.Green"
                 android:layout_width="match_parent"
                 android:layout_height="@dimen/button_height"
+                android:layout_marginTop="@dimen/space_s"
                 android:text="@string/withdraw_hub_send" />
-
-            <Button
-                android:id="@+id/export_button"
-                style="@style/Widget.Numo.Button.Quiet"
-                android:layout_width="match_parent"
-                android:layout_height="@dimen/button_height"
-                android:layout_marginTop="@dimen/space_xs"
-                android:text="@string/withdraw_hub_export" />
 
         </LinearLayout>
 

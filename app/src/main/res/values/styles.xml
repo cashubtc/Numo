@@ -691,4 +691,30 @@
         <item name="android:lineHeight">20sp</item>
         <item name="android:textColor">@color/color_text_secondary</item>
     </style>
+
+    <!-- Review rows in the transaction details' style: icon, label, value under it. -->
+    <style name="Widget.Numo.WithdrawDetailRow" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingTop">@dimen/space_l</item>
+        <item name="android:paddingBottom">@dimen/space_l</item>
+    </style>
+
+    <style name="Widget.Numo.WithdrawDetailIcon" parent="">
+        <item name="android:layout_width">@dimen/icon_size_small</item>
+        <item name="android:layout_height">@dimen/icon_size_small</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="tint">@color/color_text_secondary</item>
+    </style>
+
+    <style name="Widget.Numo.WithdrawDetailText" parent="">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginStart">@dimen/space_l</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+
 </resources>

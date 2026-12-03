@@ -321,7 +321,6 @@
 
 
     
-    <string name="withdraw_success_amount">%1$s を送信しました。</string>
 
     
     <string name="history_toolbar_title">活動</string>
@@ -620,10 +619,7 @@
     
     
     
-    <string name="auto_withdraw_lightning_address_hint">you@wallet.com</string>
     
-    <string name="auto_withdraw_threshold_subtitle">残高超過時に発動</string>
-    <string name="auto_withdraw_threshold_helper">最小: ₿1,000 • 最大: ₿1,000,000</string>
     
     
     

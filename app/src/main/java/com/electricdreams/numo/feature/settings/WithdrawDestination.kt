@@ -31,7 +31,7 @@ sealed class WithdrawDestination {
             if (cleaned.isEmpty()) return Empty
 
             val lower = cleaned.lowercase()
-            if (INVOICE_PREFIXES.any { lower.startsWith(it) } && lower.lastIndexOf('1') > 2) {
+            if (INVOICE_PREFIXES.any { lower.startsWith(it) } && isCompleteInvoice(lower)) {
                 return Invoice(lower, invoiceAmountSats(lower))
             }
             if (cleaned.contains('@') && isValidAddress(cleaned)) {
@@ -39,6 +39,23 @@ sealed class WithdrawDestination {
             }
             return Invalid(cleaned)
         }
+
+        /**
+         * Whether [invoice] has a whole BOLT11 data part: bech32 characters only, and at least
+         * a timestamp, a signature and a checksum long. A half-pasted invoice stays Invalid
+         * instead of being announced as "Lightning invoice for …".
+         */
+        private fun isCompleteInvoice(invoice: String): Boolean {
+            val separator = invoice.lastIndexOf('1')
+            if (separator <= 2) return false
+            val data = invoice.substring(separator + 1)
+            return data.length >= MIN_INVOICE_DATA_CHARS && data.all { it in BECH32_CHARSET }
+        }
+
+        private const val BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+
+        // 7 timestamp + 104 signature + 6 checksum characters.
+        private const val MIN_INVOICE_DATA_CHARS = 117
 
         /** Strips whitespace and URI wrappers (`lightning:`, BIP21 `bitcoin:...?lightning=`). */
         internal fun normalize(input: String): String {

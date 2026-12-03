@@ -50,6 +50,12 @@ class WithdrawDestinationTest {
     }
 
     @Test
+    fun `half an invoice is invalid rather than announced with its amount`() {
+        assertTrue(parse(SPEC_INVOICE_2500U.take(40)) is WithdrawDestination.Invalid)
+        assertTrue(parse("lnbc10u1p43") is WithdrawDestination.Invalid)
+    }
+
+    @Test
     fun `invoice pasted with line breaks is joined`() {
         val wrapped = SPEC_INVOICE_2500U.chunked(40).joinToString("\n")
         assertEquals(WithdrawDestination.Invoice(SPEC_INVOICE_2500U, 250_000L), parse(wrapped))

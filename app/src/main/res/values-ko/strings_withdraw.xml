@@ -16,8 +16,6 @@
     <string name="withdraw_recent_token">ecash 토큰</string>
     <string name="withdraw_from_label">보내는 곳</string>
     <string name="withdraw_from_available">%1$s 사용 가능</string>
-    <string name="withdraw_from_sheet_title">보내는 곳 선택</string>
-    <string name="withdraw_from_change_hint">보내는 곳 변경</string>
     <string name="withdraw_send_title">지갑으로 보내기</string>
     <string name="withdraw_to_label">받는 곳</string>
     <string name="withdraw_paste">붙여넣기</string>
@@ -31,7 +29,7 @@
     <string name="withdraw_to_clear">지우기</string>
     <string name="withdraw_amount_label">금액</string>
     <string name="withdraw_amount_max">최대</string>
-    <string name="withdraw_amount_fiat_available">≈ %1$s · %2$s 사용 가능</string>
+    <string name="withdraw_amount_fiat_available">≈ %1$s, %2$s 사용 가능</string>
     <string name="withdraw_amount_too_large">사용 가능한 %1$s를 초과합니다.</string>
     <string name="withdraw_review">검토</string>
     <string name="withdraw_review_loading">견적을 가져오는 중…</string>
@@ -42,8 +40,6 @@
     <string name="withdraw_error_wallet">지갑이 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.</string>
     <string name="withdraw_error_no_source">지금은 출금할 금액이 없습니다.</string>
     <string name="withdraw_review_title">검토</string>
-    <string name="withdraw_review_to">%1$s(으)로</string>
-    <string name="withdraw_review_to_invoice">라이트닝 인보이스로</string>
     <string name="withdraw_row_from">보내는 곳</string>
     <string name="withdraw_row_to">받는 곳</string>
     <string name="withdraw_row_fee">네트워크 수수료</string>
@@ -59,7 +55,6 @@
     <string name="withdraw_pending_title">아직 보내는 중</string>
     <string name="withdraw_pending_body">결제가 아직 확정되지 않았으며 완료될 수 있습니다. 다시 보내기 전에 지갑을 확인하세요.</string>
     <string name="withdraw_done">완료</string>
-    <string name="withdraw_sent_balance_left">남은 출금 가능액</string>
     <string name="withdraw_ecash_title">ecash로 내보내기</string>
     <string name="withdraw_ecash_note">다른 사람에게 건넬 수 있는 토큰을 만듭니다. 토큰을 가진 사람이 금액을 받을 수 있습니다.</string>
     <string name="withdraw_ecash_create">토큰 만들기</string>
@@ -93,6 +88,9 @@
     <string name="withdraw_animated_qr_speed_fast">빠르게</string>
     <string name="auto_withdraw_lightning_address_checking">주소 확인 중…</string>
     <string name="withdraw_ecash_error_fee">Mint 수수료를 위한 여유를 남겨 주세요.</string>
-    <string name="withdraw_from_available_host">%1$s 사용 가능 · %2$s</string>
+    <string name="withdraw_from_available_host">%1$s 사용 가능, %2$s</string>
     <string name="withdraw_hub_auto_needs_address">라이트닝 주소가 필요합니다</string>
+    <string name="withdraw_sent_to">%1$s(으)로 보냈습니다</string>
+    <string name="withdraw_sent_to_invoice">라이트닝 인보이스로 보냈습니다</string>
+    <string name="withdraw_sent_fee">네트워크 수수료: %1$s</string>
 </resources>

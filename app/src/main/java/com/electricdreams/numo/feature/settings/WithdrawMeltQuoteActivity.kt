@@ -28,6 +28,9 @@ import org.cashudevkit.QuoteState
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.dev.WalletLogger
+import com.electricdreams.numo.core.update.holdPaymentScreen
+import com.electricdreams.numo.core.update.launchPaymentOperation
+import com.electricdreams.numo.core.update.withPaymentOperation
 import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import com.electricdreams.numo.databinding.ActivityWithdrawMeltQuoteBinding
@@ -74,6 +77,9 @@ class WithdrawMeltQuoteActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!holdPaymentScreen()) return
+        // Android can restore this screen without the POS having started the wallet.
+        CashuWalletManager.init(this)
         binding = ActivityWithdrawMeltQuoteBinding.inflate(layoutInflater)
         setContentView(binding.root)
         applySettingsWindowInsets(this, binding.root)
@@ -129,24 +135,18 @@ class WithdrawMeltQuoteActivity : AppCompatActivity() {
             binding.fiatText.visibility = View.GONE
         }
 
-        val address = lightningAddress
-        if (!address.isNullOrBlank()) {
-            binding.destinationText.text = getString(R.string.withdraw_review_to, address)
-        } else {
-            binding.destinationText.text = getString(R.string.withdraw_review_to_invoice)
-            binding.invoiceRow.visibility = View.VISIBLE
-            binding.invoiceValue.text = invoice ?: request
-        }
-
         binding.fromValue.text = MintManager.getInstance(this).getMintDisplayName(mintUrl)
+        binding.toValue.text = destinationLabel()
         // The mint reserves the fee up front and refunds what routing didn't use, so
         // both the fee and the total are upper bounds.
         if (feeReserve > 0) {
             binding.feeValue.text = getString(R.string.withdraw_row_fee_value, WithdrawUi.sats(feeReserve))
             binding.totalValue.text = getString(R.string.withdraw_row_fee_value, WithdrawUi.sats(amount + feeReserve))
+            binding.feeNote.visibility = View.VISIBLE
         } else {
             binding.feeValue.text = WithdrawUi.sats(0)
             binding.totalValue.text = WithdrawUi.sats(amount)
+            binding.feeNote.visibility = View.GONE
         }
     }
 
@@ -169,7 +169,11 @@ class WithdrawMeltQuoteActivity : AppCompatActivity() {
         val destination = destinationLabel()
         // The melt runs in a process-wide scope: once started it always finishes and
         // records its outcome, even if this screen goes away.
-        val running = meltScope.async { runMelt(context, mint, quote, sats, destination, entryId) }
+        val running = meltScope.async {
+            withPaymentOperation(Dispatchers.Main.immediate) {
+                runMelt(context, mint, quote, sats, destination, entryId)
+            }
+        }
         lifecycleScope.launch {
             val result = withTimeoutOrNull(UI_WAIT_MS) { running.await() }
             if (result != null) {
@@ -208,6 +212,7 @@ class WithdrawMeltQuoteActivity : AppCompatActivity() {
                         .putExtra(WithdrawSuccessActivity.EXTRA_AMOUNT, amount)
                         .putExtra(WithdrawSuccessActivity.EXTRA_FEE_PAID, result.feePaid)
                         .putExtra(WithdrawSuccessActivity.EXTRA_LIGHTNING_ADDRESS, lightningAddress)
+                        .putExtra(WithdrawSuccessActivity.EXTRA_HISTORY_ID, historyEntryId)
                 )
                 finish()
             }
@@ -227,7 +232,7 @@ class WithdrawMeltQuoteActivity : AppCompatActivity() {
      */
     private fun retryWithFreshQuote() {
         setState(State.SENDING)
-        lifecycleScope.launch {
+        lifecycleScope.launchPaymentOperation {
             val quote = try {
                 fetchQuote()
             } catch (e: Exception) {
@@ -237,7 +242,7 @@ class WithdrawMeltQuoteActivity : AppCompatActivity() {
             if (quote == null) {
                 setState(State.REFUSED)
                 WithdrawUi.snackbar(binding.sendButton, getString(R.string.withdraw_error_quote))
-                return@launch
+                return@launchPaymentOperation
             }
             val newFee = quote.feeReserve.value.toLong()
             val feeIncreased = newFee > feeReserve
@@ -286,42 +291,40 @@ class WithdrawMeltQuoteActivity : AppCompatActivity() {
 
         if (animate) WithdrawUi.animateLayoutChange(binding.root)
         when (state) {
-            State.REFUSED -> showBanner(
-                R.color.color_status_error_bg, R.drawable.ic_warning, R.color.m3_error,
+            State.REFUSED -> showStatus(
+                R.drawable.ic_warning, R.color.color_error,
                 R.string.withdraw_failed_title, R.string.withdraw_failed_body
             )
-            State.PENDING -> showBanner(
-                R.color.color_status_pending_bg, R.drawable.ic_pending, R.color.color_text_primary,
+            State.PENDING -> showStatus(
+                R.drawable.ic_pending, R.color.color_warning,
                 R.string.withdraw_pending_title, R.string.withdraw_pending_body
             )
-            State.UNCONFIRMED -> showBanner(
-                R.color.color_status_pending_bg, R.drawable.ic_warning, R.color.color_text_primary,
+            State.UNCONFIRMED -> showStatus(
+                R.drawable.ic_warning, R.color.color_warning,
                 R.string.withdraw_unconfirmed_title, R.string.withdraw_unconfirmed_body
             )
             // Keep an outcome visible while retrying; clear it only once back to ready.
             State.SENDING -> Unit
-            State.READY -> binding.statusBanner.visibility = View.GONE
+            State.READY -> binding.statusCard.visibility = View.GONE
         }
-        // While a retry is sending, "Change destination" stays in place (disabled) so the
-        // primary button doesn't jump down under the merchant's finger.
+        // While a retry is sending, "Change destination" stays (disabled) rather than
+        // vanishing from above the button the merchant just pressed.
         val retrying = state == State.SENDING && binding.secondaryButton.isVisible
         binding.secondaryButton.visibility = if (state == State.REFUSED || retrying) View.VISIBLE else View.GONE
         binding.secondaryButton.isEnabled = state != State.SENDING
     }
 
-    private fun showBanner(
-        @ColorRes backgroundRes: Int,
+    private fun showStatus(
         @DrawableRes iconRes: Int,
         @ColorRes iconTintRes: Int,
         @StringRes titleRes: Int,
         @StringRes bodyRes: Int,
     ) {
-        binding.statusBanner.backgroundTintList = ContextCompat.getColorStateList(this, backgroundRes)
         binding.statusIcon.setImageResource(iconRes)
         binding.statusIcon.imageTintList = ContextCompat.getColorStateList(this, iconTintRes)
         binding.statusTitle.setText(titleRes)
         binding.statusBody.setText(bodyRes)
-        binding.statusBanner.visibility = View.VISIBLE
+        binding.statusCard.visibility = View.VISIBLE
     }
 
     private fun destinationLabel(): String =

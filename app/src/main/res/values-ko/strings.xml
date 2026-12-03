@@ -321,7 +321,6 @@
 
 
     
-    <string name="withdraw_success_amount">%1$s를 보냈습니다.</string>
 
     
     <string name="history_toolbar_title">활동</string>
@@ -620,10 +619,7 @@
     
     
     
-    <string name="auto_withdraw_lightning_address_hint">you@wallet.com</string>
     
-    <string name="auto_withdraw_threshold_subtitle">잔액이 초과되면 트리거됩니다.</string>
-    <string name="auto_withdraw_threshold_helper">최소: ₿1,000 • 최대: ₿1,000,000</string>
     
     
     
