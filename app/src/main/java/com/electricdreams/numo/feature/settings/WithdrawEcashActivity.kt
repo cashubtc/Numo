@@ -18,6 +18,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.core.view.isVisible
+import androidx.interpolator.view.animation.FastOutLinearInInterpolator
+import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,6 +38,8 @@ import org.cashudevkit.Token
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.dev.WalletLogger
+import com.electricdreams.numo.core.update.holdPaymentScreen
+import com.electricdreams.numo.core.update.launchPaymentOperation
 import com.electricdreams.numo.core.util.BalanceRefreshBroadcast
 import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.databinding.ActivityWithdrawEcashBinding
@@ -74,6 +78,9 @@ class WithdrawEcashActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!holdPaymentScreen()) return
+        // Android can restore this screen without the POS having started the wallet.
+        CashuWalletManager.init(this)
         binding = ActivityWithdrawEcashBinding.inflate(layoutInflater)
         setContentView(binding.root)
         applySettingsWindowInsets(this, binding.root)
@@ -144,7 +151,7 @@ class WithdrawEcashActivity : AppCompatActivity() {
         if (isCreating || amountSats <= 0 || amountSats > source.balance) return
         setCreating(true)
 
-        lifecycleScope.launch {
+        lifecycleScope.launchPaymentOperation {
             val encoded = try {
                 // Spending and saving the token are one unit: once the mint has swapped the
                 // proofs, the token must reach history even if this screen goes away.
@@ -159,7 +166,7 @@ class WithdrawEcashActivity : AppCompatActivity() {
                 } else {
                     WithdrawUi.snackbar(binding.primaryButton, getString(R.string.withdraw_ecash_error))
                 }
-                return@launch
+                return@launchPaymentOperation
             }
             setCreating(false)
             sourcePicker.load()
@@ -196,7 +203,7 @@ class WithdrawEcashActivity : AppCompatActivity() {
      */
     private fun probeMaxExportable(source: WithdrawSource) {
         maxProbeJob?.cancel()
-        maxProbeJob = lifecycleScope.launch {
+        maxProbeJob = lifecycleScope.launchPaymentOperation {
             // Every prepared send is cancelled even if the screen closes mid-probe.
             val max = withContext(NonCancellable) { findMaxExportable(source) }
             if (sourcePicker.current == source && token == null) {
@@ -254,7 +261,7 @@ class WithdrawEcashActivity : AppCompatActivity() {
         backHandler.isEnabled = creating || binding.fullscreenOverlay.isVisible
         binding.topBar.setNavEnabled(!creating)
         amountField.setEnabled(!creating)
-        binding.source.sourceRow.isEnabled = !creating
+        sourcePicker.setEnabled(!creating)
         WithdrawUi.setButtonBusy(
             binding.primaryButton,
             creating,
@@ -341,13 +348,16 @@ class WithdrawEcashActivity : AppCompatActivity() {
         } else {
             View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         }
+        // In eases out; out is quicker, since the merchant already knows where it goes.
         if (show) {
             overlay.alpha = 0f
             overlay.visibility = View.VISIBLE
-            overlay.animate().alpha(1f).setDuration(FADE_MS).withEndAction(null).start()
+            overlay.animate().alpha(1f).setDuration(FADE_IN_MS)
+                .setInterpolator(LinearOutSlowInInterpolator()).withEndAction(null).start()
             binding.fullscreenClose.requestFocus()
         } else {
-            overlay.animate().alpha(0f).setDuration(FADE_MS)
+            overlay.animate().alpha(0f).setDuration(FADE_OUT_MS)
+                .setInterpolator(FastOutLinearInInterpolator())
                 .withEndAction { overlay.visibility = View.GONE }
                 .start()
         }
@@ -378,7 +388,8 @@ class WithdrawEcashActivity : AppCompatActivity() {
         private const val STATE_AMOUNT = "token_amount"
         private const val CONFIRM_SHEET_TAG = "ConfirmationBottomSheet"
         private const val QR_SIZE_PX = 512
-        private const val FADE_MS = 200L
+        private const val FADE_IN_MS = 200L
+        private const val FADE_OUT_MS = 150L
         private const val DEFAULT_SPEED_INDEX = 1
         private const val MAX_PROBES = 8
         private val QR_SPEEDS = listOf(

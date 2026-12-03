@@ -254,7 +254,6 @@ Estes termos podem ser atualizados. O uso continuado implica aceitação.
     <string name="common_ok">OK</string>
     <string name="common_or">ou</string>
     <string name="withdraw_melt_error_invoice_not_paid">O pagamento falhou: fatura não paga</string>
-    <string name="withdraw_success_amount">%1$s enviados.</string>
     <string name="history_toolbar_title">Atividade</string>
     <string name="history_section_payment_history">HISTÓRICO DE PAGAMENTOS</string>
     <string name="history_empty">Nenhum histórico de pagamentos</string>
@@ -484,9 +483,6 @@ Estes termos podem ser atualizados. O uso continuado implica aceitação.
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d itens</item>
     </plurals>
-    <string name="auto_withdraw_lightning_address_hint">voce@carteira.com</string>
-    <string name="auto_withdraw_threshold_subtitle">Ativar quando o saldo ultrapassar</string>
-    <string name="auto_withdraw_threshold_helper">Mín: ₿1.000 • Máx: ₿1.000.000</string>
     <string name="auto_withdraw_status_pending">Pendente</string>
     <string name="auto_withdraw_status_failed">Falhou</string>
     <string name="auto_withdraw_progress_sending">Enviando para a carteira...</string>

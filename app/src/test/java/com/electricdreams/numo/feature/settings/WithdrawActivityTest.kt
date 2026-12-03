@@ -11,6 +11,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.electricdreams.numo.R
+import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.model.Amount
 import com.electricdreams.numo.core.util.LightningAddressManager
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
@@ -19,6 +20,8 @@ import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawSettingsManager
 import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
 import com.electricdreams.numo.ui.components.SettingsRowView
 import java.util.concurrent.TimeUnit
+import org.cashudevkit.WalletRepository
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -27,6 +30,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(AndroidJUnit4::class)
@@ -34,6 +39,7 @@ import org.robolectric.util.ReflectionHelpers
 class WithdrawActivityTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
+    private val previousWallet = CashuWalletManager.getWallet()
 
     @Before
     fun setUp() {
@@ -44,8 +50,28 @@ class WithdrawActivityTest {
         AutoWithdrawSettingsManager.getInstance(context).setGloballyEnabled(false)
     }
 
+    @After
+    fun tearDown() {
+        ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", previousWallet)
+    }
+
+    @Test
+    fun `without a wallet yet the headline waits instead of claiming zero`() {
+        ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", null)
+
+        launch { activity ->
+            awaitBalance(activity)
+            assertEquals("", text(activity, R.id.balance_text))
+            assertFalse(activity.findViewById<Button>(R.id.send_button).isEnabled)
+            assertFalse(activity.findViewById<Button>(R.id.export_button).isEnabled)
+        }
+    }
+
     @Test
     fun `with nothing to send the actions are disabled and the empty copy shows`() {
+        val wallet = mock<WalletRepository> { onBlocking { getBalances() } doReturn emptyMap() }
+        ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", wallet)
+
         launch { activity ->
             awaitBalance(activity)
             assertEquals(Amount(0, Amount.Currency.BTC).toString(), text(activity, R.id.balance_text))

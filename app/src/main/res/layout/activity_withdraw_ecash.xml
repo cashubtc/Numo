@@ -33,33 +33,33 @@
                 android:paddingHorizontal="@dimen/settings_page_margin"
                 android:paddingBottom="@dimen/space_xl">
 
-                <!-- Form -->
+                <!-- Form: the same From and Amount fields as Send to wallet -->
                 <LinearLayout
                     android:id="@+id/form_container"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical">
+                    android:orientation="vertical"
+                    android:paddingTop="@dimen/space_l">
 
                     <include
                         android:id="@+id/source"
                         layout="@layout/component_withdraw_source"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/space_l" />
+                        android:layout_height="wrap_content" />
 
                     <include
                         android:id="@+id/amount"
                         layout="@layout/component_withdraw_amount"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp" />
+                        android:layout_marginTop="@dimen/space_m" />
 
                     <TextView
+                        style="@style/Text.SettingsBody"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/space_xl"
-                        android:text="@string/withdraw_ecash_note"
-                        android:textAppearance="@style/Text.Body" />
+                        android:text="@string/withdraw_ecash_note" />
 
                 </LinearLayout>
 
@@ -75,21 +75,19 @@
 
                     <TextView
                         android:id="@+id/result_amount"
+                        style="@style/Text.DisplayAmount"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/space_2xl"
                         android:accessibilityLiveRegion="polite"
-                        android:gravity="center"
-                    android:textAppearance="@style/Text.DisplayAmount"
-                        tools:text="21 sat" />
+                        tools:text="2,962 sat" />
 
                     <TextView
+                        style="@style/Text.AmountSubtitle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/space_xs"
-                        android:gravity="center"
-                        android:text="@string/withdraw_ecash_result_caption"
-                        android:textAppearance="@style/Text.AmountSubtitle" />
+                        android:text="@string/withdraw_ecash_result_caption" />
 
                     <FrameLayout
                         android:layout_width="240dp"
@@ -112,26 +110,26 @@
 
                     <TextView
                         android:id="@+id/token_text"
+                        style="@style/Text.Caption"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/space_xl"
                         android:background="@drawable/bg_withdraw_banner"
-                        android:backgroundTint="@color/color_bg_secondary"
+                        android:backgroundTint="@color/color_bg_surface"
                         android:ellipsize="end"
                         android:fontFamily="monospace"
                         android:maxLines="2"
                         android:padding="@dimen/space_m"
-                        android:textAppearance="@style/Text.SettingsCaption"
                         android:textColor="@color/color_text_primary"
                         tools:text="cashuBo2FteCJodHRwczovL21pbnQubWluaWJpdHMuY2FzaC9CaXRjb2luYXVjc2F0YXSBomFpSAD" />
 
                     <TextView
+                        style="@style/Text.SettingsCaption"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/space_m"
                         android:gravity="center"
-                        android:text="@string/withdraw_ecash_saved_note"
-                        android:textAppearance="@style/Text.SettingsCaption" />
+                        android:text="@string/withdraw_ecash_saved_note" />
 
                 </LinearLayout>
 
@@ -144,25 +142,26 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingHorizontal="@dimen/settings_page_margin"
-            android:paddingTop="@dimen/space_m"
+            android:paddingTop="@dimen/space_s"
             android:paddingBottom="@dimen/space_l">
 
-            <Button
+            <!-- Above the primary action, as on checkout's result screen -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/copy_button"
+                style="@style/Widget.Numo.Button.Quiet"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_s"
+                android:text="@string/withdraw_ecash_copy"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/primary_button"
                 style="@style/Widget.Button.Primary.Green"
                 android:layout_width="match_parent"
                 android:layout_height="@dimen/button_height"
                 android:enabled="false"
                 android:text="@string/withdraw_ecash_create" />
-
-            <Button
-                android:id="@+id/copy_button"
-                style="@style/Widget.Numo.Button.Quiet"
-                android:layout_width="match_parent"
-                android:layout_height="@dimen/button_height"
-                android:layout_marginTop="@dimen/space_xs"
-                android:text="@string/withdraw_ecash_copy"
-                android:visibility="gone" />
 
         </LinearLayout>
 
@@ -207,7 +206,7 @@
 
         </FrameLayout>
 
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/qr_speed_button"
             style="@style/Widget.Numo.Button.Quiet"
             android:layout_width="wrap_content"

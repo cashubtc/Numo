@@ -1,6 +1,8 @@
 package com.electricdreams.numo.feature.settings
 
 import android.content.Context
+import android.view.View
+import androidx.core.view.updateLayoutParams
 import androidx.core.widget.doAfterTextChanged
 
 import com.electricdreams.numo.R
@@ -32,6 +34,22 @@ class WithdrawAmountField(
             refreshCaption()
             onChanged()
         }
+        // The floating label sits above the box and grows with the font size, so Max is
+        // lined up with the box itself just before each frame rather than by a fixed margin.
+        binding.root.viewTreeObserver.addOnPreDrawListener { alignMaxWithBox() }
+    }
+
+    /** Returns false only when Max had to be resized, so that frame is laid out again first. */
+    private fun alignMaxWithBox(): Boolean {
+        val box = binding.amountInput.parent as? View ?: return true
+        val max = binding.maxButton
+        if (box.height > 0 && max.height != box.height) {
+            max.updateLayoutParams { height = box.height }
+            return false
+        }
+        val offset = (binding.amountLayout.top + box.top - max.top).toFloat()
+        if (max.translationY != offset) max.translationY = offset
+        return true
     }
 
     /** Sats entered, or 0 when the field is empty or not a number. */

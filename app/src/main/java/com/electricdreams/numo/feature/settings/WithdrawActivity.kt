@@ -6,9 +6,8 @@ import android.os.Bundle
 import android.text.format.DateUtils
 import android.util.Log
 import android.view.View
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -27,6 +26,7 @@ import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawSettingsManager
 import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
 import com.electricdreams.numo.feature.history.PaymentsHistoryActivity
 import com.electricdreams.numo.payment.PaymentIntentFactory
+import com.electricdreams.numo.ui.util.TransactionTransitions
 import com.electricdreams.numo.ui.util.applySettingsWindowInsets
 
 /**
@@ -37,18 +37,6 @@ class WithdrawActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityWithdrawBinding
     private var hasLoaded = false
-    private var openedDetailEntryId: String? = null
-
-    private val detailLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val entryId = openedDetailEntryId
-            openedDetailEntryId = null
-            val deleteRequested = result.data?.hasExtra(EXTRA_POSITION_TO_DELETE) == true
-            if (result.resultCode == RESULT_OK && deleteRequested && entryId != null) {
-                AutoWithdrawManager.getInstance(this).deleteHistoryEntry(entryId)
-                bindRecent()
-            }
-        }
 
     private val balanceRefreshReceiver: BroadcastReceiver =
         BalanceRefreshBroadcast.createReceiver { reason ->
@@ -57,7 +45,11 @@ class WithdrawActivity : AppCompatActivity() {
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // A recent withdrawal grows into its details, as it does in Activity.
+        TransactionTransitions.prepareList(this)
         super.onCreate(savedInstanceState)
+        // Android can restore this screen without the POS having started the wallet.
+        CashuWalletManager.init(this)
         binding = ActivityWithdrawBinding.inflate(layoutInflater)
         setContentView(binding.root)
         applySettingsWindowInsets(this, binding.root)
@@ -100,6 +92,9 @@ class WithdrawActivity : AppCompatActivity() {
     }
 
     private fun loadBalance() {
+        // Until the wallet is up there is no balance to show, and "0 sat" would be wrong;
+        // the headline stays hidden until the wallet_initialized refresh arrives.
+        if (CashuWalletManager.getWallet() == null) return
         lifecycleScope.launch {
             val total = try {
                 withContext(Dispatchers.IO) { CashuWalletManager.getAllMintBalances().values.sum() }
@@ -110,9 +105,9 @@ class WithdrawActivity : AppCompatActivity() {
             bindBalance(total)
             if (!hasLoaded) {
                 hasLoaded = true
-                binding.balanceText.animate().alpha(1f).setDuration(FADE_MS).start()
-                binding.fiatText.animate().alpha(1f).setDuration(FADE_MS).start()
-                binding.destinationText.animate().alpha(1f).setDuration(FADE_MS).start()
+                listOf(binding.balanceText, binding.fiatText, binding.destinationText).forEach {
+                    it.animate().alpha(1f).setDuration(FADE_MS).setInterpolator(LinearOutSlowInInterpolator()).start()
+                }
             }
         }
     }
@@ -167,6 +162,7 @@ class WithdrawActivity : AppCompatActivity() {
         binding.seeAllRow.visibility = if (history.isEmpty()) View.GONE else View.VISIBLE
     }
 
+    /** Binds a row the way Activity shows a withdrawal; the details delete by id themselves. */
     private fun bindRecentRow(row: ItemWithdrawRecentBinding, entry: WithdrawHistoryEntry) {
         val destination = entry.destination.ifBlank { entry.lightningAddress.orEmpty() }
         row.recentTitle.text = when {
@@ -182,33 +178,34 @@ class WithdrawActivity : AppCompatActivity() {
             entry.timestamp,
             DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH
         )
-        row.recentAmount.text = WithdrawUi.sats(entry.amountSats)
+        // Money out is signed, as in Activity.
+        row.recentAmount.text = getString(R.string.withdraw_recent_amount, WithdrawUi.sats(entry.amountSats))
 
         when (entry.status) {
-            WithdrawHistoryEntry.STATUS_PENDING -> {
-                row.recentIcon.setImageResource(R.drawable.ic_pending)
-                row.recentIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.color_text_primary)
-                row.recentStatus.visibility = View.VISIBLE
-                row.recentStatus.text = getString(R.string.auto_withdraw_status_pending)
-                row.recentStatus.setTextColor(ContextCompat.getColor(this, R.color.color_text_secondary))
-            }
-            WithdrawHistoryEntry.STATUS_FAILED -> {
-                row.recentIcon.setImageResource(R.drawable.ic_close)
-                row.recentIcon.imageTintList = ContextCompat.getColorStateList(this, R.color.m3_error)
-                row.recentStatus.visibility = View.VISIBLE
-                row.recentStatus.text = getString(R.string.auto_withdraw_status_failed)
-                row.recentStatus.setTextColor(ContextCompat.getColor(this, R.color.m3_error))
-            }
+            WithdrawHistoryEntry.STATUS_PENDING -> showRowStatus(
+                row, R.drawable.bg_status_badge_orange, R.string.auto_withdraw_status_pending, R.color.color_warning
+            )
+            WithdrawHistoryEntry.STATUS_FAILED -> showRowStatus(
+                row, R.drawable.bg_status_badge_red, R.string.auto_withdraw_status_failed, R.color.color_error
+            )
             else -> {
-                row.recentIcon.setImageResource(R.drawable.ic_arrow_up_send)
+                row.recentBadge.visibility = View.GONE
                 row.recentStatus.visibility = View.GONE
             }
         }
 
+        row.root.transitionName = TransactionTransitions.nameFor(entry.id)
         row.root.setOnClickListener {
-            openedDetailEntryId = entry.id
-            detailLauncher.launch(PaymentIntentFactory.createTransactionDetailIntent(this, entry, -1))
+            TransactionTransitions.open(this, row.root, PaymentIntentFactory.createTransactionDetailIntent(this, entry))
         }
+    }
+
+    private fun showRowStatus(row: ItemWithdrawRecentBinding, badgeRes: Int, labelRes: Int, colorRes: Int) {
+        row.recentBadge.setBackgroundResource(badgeRes)
+        row.recentBadge.visibility = View.VISIBLE
+        row.recentStatus.text = getString(labelRes)
+        row.recentStatus.setTextColor(getColor(colorRes))
+        row.recentStatus.visibility = View.VISIBLE
     }
 
     private fun setActionsEnabled(enabled: Boolean) {
@@ -226,6 +223,5 @@ class WithdrawActivity : AppCompatActivity() {
         private const val TAG = "WithdrawActivity"
         private const val RECENT_LIMIT = 3
         private const val FADE_MS = 150L
-        private const val EXTRA_POSITION_TO_DELETE = "position_to_delete"
     }
 }

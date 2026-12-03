@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One mint in the "From" dropdown: its name, and what it holds. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/selectableItemBackground"
+    android:gravity="center_vertical"
+    android:minHeight="@dimen/settings_row_height"
+    android:orientation="vertical"
+    android:paddingHorizontal="@dimen/row_padding_horizontal"
+    android:paddingVertical="@dimen/space_m">
+
+    <TextView
+        android:id="@+id/option_name"
+        style="@style/Text.BodyBold"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:singleLine="true"
+        tools:text="Testnut mint" />
+
+    <TextView
+        android:id="@+id/option_balance"
+        style="@style/Text.SettingsCaption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/row_subtitle_gap"
+        android:ellipsize="end"
+        android:singleLine="true"
+        tools:text="8,145 sat available" />
+
+</LinearLayout>

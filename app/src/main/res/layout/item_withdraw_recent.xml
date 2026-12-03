@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Mirrors item_payment_history so a withdrawal reads the same here and in Activity. -->
+<!-- A withdrawal as Activity shows it (item_payment_history): the send arrow with a status badge
+     on its corner, a signed amount, and the status under it only when something is unsettled.
+     Inside the settings page margin, so it lines up with the rows around it. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -10,24 +12,50 @@
     android:clickable="true"
     android:focusable="true"
     android:gravity="center_vertical"
-    android:minHeight="@dimen/settings_row_height"
     android:orientation="horizontal"
-    android:paddingVertical="@dimen/space_m">
+    android:paddingVertical="@dimen/space_l">
 
     <FrameLayout
         android:layout_width="@dimen/icon_size_medium"
         android:layout_height="@dimen/icon_size_medium"
-        android:background="@drawable/bg_chip_circle"
-        android:backgroundTint="@color/color_bg_light">
+        android:clipChildren="false"
+        android:clipToPadding="false">
 
-        <ImageView
-            android:id="@+id/recent_icon"
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:layout_gravity="center"
-            android:importantForAccessibility="no"
-            android:src="@drawable/ic_arrow_up_send"
-            app:tint="@color/color_text_primary" />
+        <FrameLayout
+            android:layout_width="@dimen/icon_size_medium"
+            android:layout_height="@dimen/icon_size_medium"
+            android:background="@drawable/bg_chip_circle"
+            android:backgroundTint="@color/color_bg_light">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_arrow_up_send"
+                app:tint="@color/color_text_primary" />
+
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/recent_badge"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_gravity="top|start"
+            android:layout_marginStart="-6dp"
+            android:layout_marginTop="-6dp"
+            android:background="@drawable/bg_status_badge_orange"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <ImageView
+                android:layout_width="12dp"
+                android:layout_height="12dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_clock_small" />
+
+        </FrameLayout>
 
     </FrameLayout>
 
@@ -41,21 +69,21 @@
 
         <TextView
             android:id="@+id/recent_title"
+            style="@style/Text.BodyBold"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:ellipsize="middle"
             android:singleLine="true"
-            android:textAppearance="@style/Text.BodyBold"
-            tools:text="to shop@wallet.com" />
+            tools:text="To shop@wallet.com" />
 
         <TextView
             android:id="@+id/recent_date"
+            style="@style/Text.Caption"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:singleLine="true"
-            android:textAppearance="@style/Text.SettingsCaption"
-            tools:text="Oct 4 · 14:20" />
+            tools:text="Oct 4, 2:20 PM" />
 
     </LinearLayout>
 
@@ -67,19 +95,20 @@
 
         <TextView
             android:id="@+id/recent_amount"
+            style="@style/Text.BodyBold"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textAppearance="@style/Text.BodyBold"
-            tools:text="20 sat" />
+            tools:text="-20 sat" />
 
         <TextView
             android:id="@+id/recent_status"
+            style="@style/Text.Caption"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:textAppearance="@style/Text.SettingsCaption"
             android:visibility="gone"
             tools:text="Pending"
+            tools:textColor="@color/color_warning"
             tools:visibility="visible" />
 
     </LinearLayout>

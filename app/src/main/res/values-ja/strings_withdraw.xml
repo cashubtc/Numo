@@ -16,8 +16,6 @@
     <string name="withdraw_recent_token">ecashトークン</string>
     <string name="withdraw_from_label">送金元</string>
     <string name="withdraw_from_available">%1$s 利用可能</string>
-    <string name="withdraw_from_sheet_title">送金元を選択</string>
-    <string name="withdraw_from_change_hint">送金元を変更</string>
     <string name="withdraw_send_title">ウォレットに送金</string>
     <string name="withdraw_to_label">送金先</string>
     <string name="withdraw_paste">貼り付け</string>
@@ -31,7 +29,7 @@
     <string name="withdraw_to_clear">クリア</string>
     <string name="withdraw_amount_label">金額</string>
     <string name="withdraw_amount_max">最大</string>
-    <string name="withdraw_amount_fiat_available">≈ %1$s · %2$s 利用可能</string>
+    <string name="withdraw_amount_fiat_available">≈ %1$s、%2$s 利用可能</string>
     <string name="withdraw_amount_too_large">利用可能な %1$s を超えています。</string>
     <string name="withdraw_review">確認</string>
     <string name="withdraw_review_loading">見積もりを取得中…</string>
@@ -42,8 +40,6 @@
     <string name="withdraw_error_wallet">ウォレットの準備ができていません。しばらくしてからもう一度お試しください。</string>
     <string name="withdraw_error_no_source">現在、出金できる残高はありません。</string>
     <string name="withdraw_review_title">確認</string>
-    <string name="withdraw_review_to">%1$s へ</string>
-    <string name="withdraw_review_to_invoice">ライトニングインボイスへ</string>
     <string name="withdraw_row_from">送金元</string>
     <string name="withdraw_row_to">送金先</string>
     <string name="withdraw_row_fee">ネットワーク手数料</string>
@@ -59,7 +55,6 @@
     <string name="withdraw_pending_title">送金処理中</string>
     <string name="withdraw_pending_body">支払いはまだ確定しておらず、完了する可能性があります。再送金する前にウォレットを確認してください。</string>
     <string name="withdraw_done">完了</string>
-    <string name="withdraw_sent_balance_left">未出金の残高</string>
     <string name="withdraw_ecash_title">ecashとしてエクスポート</string>
     <string name="withdraw_ecash_note">誰かに渡せるトークンを作成します。トークンを持っている人がそのお金を受け取れます。</string>
     <string name="withdraw_ecash_create">トークンを作成</string>
@@ -93,6 +88,9 @@
     <string name="withdraw_animated_qr_speed_fast">速い</string>
     <string name="auto_withdraw_lightning_address_checking">アドレスを確認中…</string>
     <string name="withdraw_ecash_error_fee">Mintの手数料分を残してください。</string>
-    <string name="withdraw_from_available_host">%1$s 利用可能 · %2$s</string>
+    <string name="withdraw_from_available_host">%1$s 利用可能、%2$s</string>
     <string name="withdraw_hub_auto_needs_address">ライトニングアドレスが未設定です</string>
+    <string name="withdraw_sent_to">%1$s に送金しました</string>
+    <string name="withdraw_sent_to_invoice">ライトニングインボイスに送金しました</string>
+    <string name="withdraw_sent_fee">ネットワーク手数料: %1$s</string>
 </resources>

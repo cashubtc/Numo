@@ -12,6 +12,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -23,6 +25,8 @@ import org.cashudevkit.PaymentMethod
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.dev.WalletLogger
+import com.electricdreams.numo.core.update.holdPaymentScreen
+import com.electricdreams.numo.core.update.launchPaymentOperation
 import com.electricdreams.numo.core.util.BalanceRefreshBroadcast
 import com.electricdreams.numo.core.util.LightningAddressManager
 import com.electricdreams.numo.core.util.MintManager
@@ -62,6 +66,9 @@ class WithdrawLightningActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!holdPaymentScreen()) return
+        // Android can restore this screen without the POS having started the wallet.
+        CashuWalletManager.init(this)
         binding = ActivityWithdrawLightningBinding.inflate(layoutInflater)
         setContentView(binding.root)
         applySettingsWindowInsets(this, binding.root)
@@ -78,6 +85,7 @@ class WithdrawLightningActivity : AppCompatActivity() {
         binding.topBar.onNavClick { onBackPressedDispatcher.onBackPressed() }
         setupDestinationField()
         binding.pasteButton.setOnClickListener { pasteFromClipboard() }
+        binding.scanButton.setOnClickListener { launchScanner() }
         binding.reviewButton.setOnClickListener { requestQuote() }
 
         if (savedInstanceState == null) {
@@ -99,6 +107,7 @@ class WithdrawLightningActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (isFinishing) return
         // Coming back from Review: that quote was not used, so the form is editable again.
         if (reviewOpened) {
             reviewOpened = false
@@ -120,14 +129,16 @@ class WithdrawLightningActivity : AppCompatActivity() {
             }
         }
         binding.toInput.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
-                onDestinationChanged(showInvalid = true)
-            }
-            false
+            if (actionId != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
+            onDestinationChanged(showInvalid = true)
+            // Leaving the field settles a long invoice back on its start. The keyboard is
+            // closed first: once the field has no focus, Done no longer closes it.
+            WindowCompat.getInsetsController(window, binding.toInput).hide(WindowInsetsCompat.Type.ime())
+            binding.toInput.clearFocus()
+            true
         }
-        binding.toLayout.setEndIconOnClickListener {
-            if (binding.toInput.text.isNullOrEmpty()) launchScanner() else binding.toInput.text = null
-        }
+        // The field's own icon is Material's clear-text icon, shown while editing; Paste
+        // and Scan sit under the field.
     }
 
     private fun setDestinationText(raw: String) {
@@ -156,10 +167,6 @@ class WithdrawLightningActivity : AppCompatActivity() {
     private fun onDestinationChanged(showInvalid: Boolean) {
         destination = parse(binding.toInput.text?.toString().orEmpty())
 
-        val hasText = destination != WithdrawDestination.Empty
-        binding.toLayout.setEndIconDrawable(if (hasText) R.drawable.ic_close else R.drawable.ic_qr_scan)
-        binding.toLayout.endIconContentDescription =
-            getString(if (hasText) R.string.withdraw_to_clear else R.string.withdraw_to_scan)
 
         when (val d = destination) {
             WithdrawDestination.Empty -> showToStatus(helper = getString(R.string.withdraw_to_helper))
@@ -245,13 +252,13 @@ class WithdrawLightningActivity : AppCompatActivity() {
         }
 
         setQuoting(true)
-        lifecycleScope.launch {
+        lifecycleScope.launchPaymentOperation {
             try {
                 val wallet = CashuWalletManager.getWallet()
                 if (wallet == null) {
                     setQuoting(false)
                     WithdrawUi.snackbar(binding.reviewButton, getString(R.string.withdraw_error_wallet))
-                    return@launch
+                    return@launchPaymentOperation
                 }
                 val unit = MintManager.getInstance(this@WithdrawLightningActivity).getPreferredUnit()
                 val mintWallet = wallet.getWallet(
@@ -318,6 +325,8 @@ class WithdrawLightningActivity : AppCompatActivity() {
         isQuoting = quoting
         binding.toLayout.isEnabled = !quoting
         binding.pasteButton.isEnabled = !quoting
+        binding.scanButton.isEnabled = !quoting
+        sourcePicker.setEnabled(!quoting)
         amountField.setEnabled(!quoting)
         WithdrawUi.setButtonBusy(
             binding.reviewButton,
