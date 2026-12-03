@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A withdrawal as Activity shows it (item_payment_history): the send arrow with a status badge
-     on its corner, a signed amount, and the status under it only when something is unsettled.
-     Inside the settings page margin, so it lines up with the rows around it. -->
+<!-- A withdrawal as Activity shows it (WithdrawalRows): its icon gives the state, money out is
+     signed, and the status sits under the amount only while something is unsettled. Inside the
+     settings page margin, so it lines up with the rows around it. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -15,47 +15,21 @@
     android:orientation="horizontal"
     android:paddingVertical="@dimen/space_l">
 
+    <!-- The icon itself says sent, still sending or not sent (WithdrawalRows) -->
     <FrameLayout
         android:layout_width="@dimen/icon_size_medium"
         android:layout_height="@dimen/icon_size_medium"
-        android:clipChildren="false"
-        android:clipToPadding="false">
+        android:background="@drawable/bg_chip_circle"
+        android:backgroundTint="@color/color_bg_light">
 
-        <FrameLayout
-            android:layout_width="@dimen/icon_size_medium"
-            android:layout_height="@dimen/icon_size_medium"
-            android:background="@drawable/bg_chip_circle"
-            android:backgroundTint="@color/color_bg_light">
-
-            <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:layout_gravity="center"
-                android:importantForAccessibility="no"
-                android:src="@drawable/ic_arrow_up_send"
-                app:tint="@color/color_text_primary" />
-
-        </FrameLayout>
-
-        <FrameLayout
-            android:id="@+id/recent_badge"
-            android:layout_width="22dp"
-            android:layout_height="22dp"
-            android:layout_gravity="top|start"
-            android:layout_marginStart="-6dp"
-            android:layout_marginTop="-6dp"
-            android:background="@drawable/bg_status_badge_orange"
-            android:visibility="gone"
-            tools:visibility="visible">
-
-            <ImageView
-                android:layout_width="12dp"
-                android:layout_height="12dp"
-                android:layout_gravity="center"
-                android:importantForAccessibility="no"
-                android:src="@drawable/ic_clock_small" />
-
-        </FrameLayout>
+        <ImageView
+            android:id="@+id/recent_icon"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_arrow_up_send"
+            app:tint="@color/color_text_primary" />
 
     </FrameLayout>
 

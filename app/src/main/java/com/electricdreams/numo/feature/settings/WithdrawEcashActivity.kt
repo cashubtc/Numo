@@ -287,15 +287,15 @@ class WithdrawEcashActivity : AppCompatActivity() {
     }
 
     /**
-     * Always dark modules on white, in both themes: an inverted code is rejected by
-     * many scanners. Tokens too large for one code fall back to an animated QR.
+     * Checkout's QR: square modules, dark on white in both themes (an inverted code is
+     * rejected by many scanners). Tokens too large for one code fall back to an animated QR.
      */
     private fun renderQr(encoded: String) {
         animatedQrJob?.cancel()
         lifecycleScope.launch {
             val bitmap: Bitmap? = withContext(Dispatchers.Default) {
                 try {
-                    QrCodeGenerator.generate(encoded, QR_SIZE_PX, Color.BLACK, Color.WHITE)
+                    QrCodeGenerator.generate(encoded, QR_SIZE_PX, Color.BLACK, Color.WHITE, roundedDots = false)
                 } catch (e: Exception) {
                     Log.d(TAG, "Token too large for a single QR code; animating", e)
                     null
@@ -324,7 +324,7 @@ class WithdrawEcashActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     val frame = withContext(Dispatchers.Default) {
-                        QrCodeGenerator.generate(encoder.nextPart(), QR_SIZE_PX, Color.BLACK, Color.WHITE, roundedDots = false)
+                        QrCodeGenerator.generate(encoder.nextPart(), ANIMATED_QR_SIZE_PX, Color.BLACK, Color.WHITE, roundedDots = false)
                     }
                     binding.tokenQr.setImageBitmap(frame)
                     binding.fullscreenQr.setImageBitmap(frame)
@@ -387,7 +387,9 @@ class WithdrawEcashActivity : AppCompatActivity() {
         private const val STATE_TOKEN = "token"
         private const val STATE_AMOUNT = "token_amount"
         private const val CONFIRM_SHEET_TAG = "ConfirmationBottomSheet"
-        private const val QR_SIZE_PX = 512
+        // As checkout's unified QR; animated frames are redrawn many times a second, so smaller.
+        private const val QR_SIZE_PX = 1024
+        private const val ANIMATED_QR_SIZE_PX = 512
         private const val FADE_IN_MS = 200L
         private const val FADE_OUT_MS = 150L
         private const val DEFAULT_SPEED_INDEX = 1

@@ -63,50 +63,76 @@
 
                 </LinearLayout>
 
-                <!-- Result -->
+                <!-- Result: checkout's QR leads at the same size and frame (bare on white, a white
+                     rounded quiet zone in dark), with the amount beneath it in checkout's type. -->
                 <LinearLayout
                     android:id="@+id/result_container"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_horizontal"
                     android:orientation="vertical"
+                    android:paddingTop="@dimen/space_m"
                     android:visibility="gone"
-                    tools:visibility="gone">
+                    tools:visibility="visible">
+
+                    <androidx.constraintlayout.widget.ConstraintLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content">
+
+                        <!-- 8dp inside the 16dp page margin gives checkout's 24dp side margin -->
+                        <FrameLayout
+                            android:id="@+id/token_qr_card"
+                            android:layout_width="0dp"
+                            android:layout_height="0dp"
+                            android:layout_marginHorizontal="@dimen/space_s"
+                            android:background="@drawable/bg_qr_surface"
+                            android:padding="@dimen/payment_qr_surface_padding"
+                            app:layout_constraintDimensionRatio="1:1"
+                            app:layout_constraintEnd_toEndOf="parent"
+                            app:layout_constraintStart_toStartOf="parent"
+                            app:layout_constraintTop_toTopOf="parent"
+                            app:layout_constraintWidth_max="@dimen/payment_qr_max_size">
+
+                            <ImageView
+                                android:id="@+id/token_qr"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:adjustViewBounds="true"
+                                android:clickable="true"
+                                android:contentDescription="@string/withdraw_ecash_qr_description"
+                                android:focusable="true"
+                                android:foreground="?attr/selectableItemBackground"
+                                android:scaleType="fitCenter" />
+
+                        </FrameLayout>
+
+                    </androidx.constraintlayout.widget.ConstraintLayout>
 
                     <TextView
                         android:id="@+id/result_amount"
-                        style="@style/Text.DisplayAmount"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/space_2xl"
+                        android:layout_marginTop="@dimen/space_xl"
                         android:accessibilityLiveRegion="polite"
-                        tools:text="2,962 sat" />
+                        android:fontFamily="@font/inter_semi_bold"
+                        android:gravity="center"
+                        android:letterSpacing="-0.03"
+                        android:maxLines="1"
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="40sp"
+                        app:autoSizeMaxTextSize="40sp"
+                        app:autoSizeMinTextSize="24sp"
+                        app:autoSizeStepGranularity="2sp"
+                        app:autoSizeTextType="uniform"
+                        tools:text="150 sat" />
 
                     <TextView
-                        style="@style/Text.AmountSubtitle"
+                        style="@style/Text.PaymentCaption"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/space_xs"
+                        android:gravity="center"
                         android:text="@string/withdraw_ecash_result_caption" />
-
-                    <FrameLayout
-                        android:layout_width="240dp"
-                        android:layout_height="240dp"
-                        android:layout_marginTop="@dimen/space_2xl"
-                        android:background="@drawable/bg_qr_quiet_zone"
-                        android:padding="@dimen/space_l">
-
-                        <ImageView
-                            android:id="@+id/token_qr"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:clickable="true"
-                            android:contentDescription="@string/withdraw_ecash_qr_description"
-                            android:focusable="true"
-                            android:foreground="?attr/selectableItemBackground"
-                            android:scaleType="fitCenter" />
-
-                    </FrameLayout>
 
                     <TextView
                         android:id="@+id/token_text"
@@ -193,8 +219,8 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:layout_marginHorizontal="@dimen/space_l"
-            android:background="@drawable/bg_qr_quiet_zone"
-            android:padding="@dimen/space_xl">
+            android:background="@drawable/bg_qr_surface"
+            android:padding="@dimen/payment_qr_surface_padding">
 
             <ImageView
                 android:id="@+id/fullscreen_qr"
