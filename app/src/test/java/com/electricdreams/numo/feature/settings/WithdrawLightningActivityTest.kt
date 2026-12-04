@@ -1,5 +1,6 @@
 package com.electricdreams.numo.feature.settings
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -21,6 +22,7 @@ import com.google.android.material.textfield.TextInputLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,18 +44,27 @@ class WithdrawLightningActivityTest {
     }
 
     @Test
-    fun `saved lightning address is prefilled and asks for an amount`() {
-        LightningAddressManager.getInstance(context).setLightningAddress("shop@wallet.com")
-
-        launch { activity ->
-            assertEquals("shop@wallet.com", input(activity).text.toString())
-            assertEquals(activity.getString(R.string.withdraw_to_detected_address), toLayout(activity).helperText)
-            assertEquals(View.VISIBLE, amountSection(activity).visibility)
+    fun `the amount typed on the keypad heads the screen`() {
+        launch(amount = 1_500) { activity ->
+            assertEquals(
+                activity.getString(R.string.withdraw_to_amount_header, Amount(1_500, Amount.Currency.BTC).toString()),
+                activity.findViewById<android.widget.TextView>(R.id.amount_text).text.toString()
+            )
+            assertFalse(next(activity).isEnabled)
         }
     }
 
     @Test
-    fun `pasting a lightning link shows the invoice and its amount instead of an amount field`() {
+    fun `the current destination is filled in`() {
+        launch(current = "shop@wallet.com") { activity ->
+            assertEquals("shop@wallet.com", input(activity).text.toString())
+            assertEquals(activity.getString(R.string.withdraw_to_detected_address), toLayout(activity).helperText)
+            assertTrue(next(activity).isEnabled)
+        }
+    }
+
+    @Test
+    fun `pasting a lightning link shows the invoice and its amount`() {
         clipboard().setPrimaryClip(ClipData.newPlainText("invoice", "lightning:" + INVOICE.uppercase()))
 
         launch { activity ->
@@ -68,8 +79,18 @@ class WithdrawLightningActivityTest {
                 ),
                 toLayout(activity).helperText
             )
-            assertEquals(View.GONE, amountSection(activity).visibility)
         }
+    }
+
+    @Test
+    fun `Next hands the destination back to the keypad`() {
+        val scenario = ActivityScenario.launchActivityForResult<WithdrawLightningActivity>(intent(current = INVOICE))
+        idle()
+        scenario.onActivity { next(it).performClick() }
+
+        assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
+        assertEquals(INVOICE, scenario.result.resultData.getStringExtra(WithdrawLightningActivity.EXTRA_DESTINATION))
+        scenario.close()
     }
 
     @Test
@@ -77,12 +98,14 @@ class WithdrawLightningActivityTest {
         launch { activity ->
             input(activity).setText("shop@wallet")
             assertNull(toLayout(activity).error)
+            assertFalse(next(activity).isEnabled)
 
             input(activity).onEditorAction(EditorInfo.IME_ACTION_DONE)
             assertEquals(activity.getString(R.string.withdraw_to_invalid), toLayout(activity).error)
 
             input(activity).setText("shop@wallet.com")
             assertNull(toLayout(activity).error)
+            assertTrue(next(activity).isEnabled)
         }
     }
 
@@ -90,7 +113,6 @@ class WithdrawLightningActivityTest {
     fun `clear icon empties the field`() {
         launch { activity ->
             assertEquals(TextInputLayout.END_ICON_CLEAR_TEXT, toLayout(activity).endIconMode)
-            assertEquals(activity.getString(R.string.withdraw_to_clear), toLayout(activity).endIconContentDescription)
 
             input(activity).setText("shop@wallet.com")
             toLayout(activity).findViewById<View>(com.google.android.material.R.id.text_input_end_icon).performClick()
@@ -108,18 +130,13 @@ class WithdrawLightningActivityTest {
         }
     }
 
-    @Test
-    fun `review stays disabled while there is nothing to send from`() {
-        LightningAddressManager.getInstance(context).setLightningAddress("shop@wallet.com")
+    private fun intent(amount: Long = 0, current: String? = null) =
+        Intent(context, WithdrawLightningActivity::class.java)
+            .putExtra(WithdrawLightningActivity.EXTRA_AMOUNT, amount)
+            .putExtra(WithdrawLightningActivity.EXTRA_CURRENT, current)
 
-        launch { activity ->
-            assertFalse(activity.findViewById<Button>(R.id.review_button).isEnabled)
-        }
-    }
-
-    private fun launch(block: (WithdrawLightningActivity) -> Unit) {
-        val intent = Intent(context, WithdrawLightningActivity::class.java)
-        ActivityScenario.launch<WithdrawLightningActivity>(intent).use { scenario ->
+    private fun launch(amount: Long = 0, current: String? = null, block: (WithdrawLightningActivity) -> Unit) {
+        ActivityScenario.launch<WithdrawLightningActivity>(intent(amount, current)).use { scenario ->
             idle()
             scenario.onActivity(block)
         }
@@ -129,7 +146,7 @@ class WithdrawLightningActivityTest {
 
     private fun toLayout(activity: WithdrawLightningActivity): TextInputLayout = activity.findViewById(R.id.to_layout)
 
-    private fun amountSection(activity: WithdrawLightningActivity): View = activity.findViewById(R.id.amount)
+    private fun next(activity: WithdrawLightningActivity): Button = activity.findViewById(R.id.next_button)
 
     private fun clipboard() = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 

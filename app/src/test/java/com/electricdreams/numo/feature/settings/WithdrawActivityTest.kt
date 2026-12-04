@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Looper
 import android.view.View
-import android.view.ViewGroup
 import android.widget.Button
+import android.widget.GridLayout
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -15,11 +15,11 @@ import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.model.Amount
 import com.electricdreams.numo.core.util.LightningAddressManager
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
-import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawSettingsManager
-import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
-import com.electricdreams.numo.ui.components.SettingsRowView
 import java.util.concurrent.TimeUnit
+import org.cashudevkit.CurrencyUnit
+import org.cashudevkit.MintUrl
+import org.cashudevkit.WalletKey
 import org.cashudevkit.WalletRepository
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -28,10 +28,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(AndroidJUnit4::class)
@@ -46,7 +46,7 @@ class WithdrawActivityTest {
         BitcoinPriceWorker.isTesting = true
         ReflectionHelpers.setStaticField(LightningAddressManager::class.java, "instance", null)
         ReflectionHelpers.setStaticField(AutoWithdrawSettingsManager::class.java, "instance", null)
-        ReflectionHelpers.setStaticField(AutoWithdrawManager::class.java, "instance", null)
+        LightningAddressManager.getInstance(context).clearLightningAddress()
         AutoWithdrawSettingsManager.getInstance(context).setGloballyEnabled(false)
     }
 
@@ -56,91 +56,124 @@ class WithdrawActivityTest {
     }
 
     @Test
-    fun `without a wallet yet the headline waits instead of claiming zero`() {
+    fun `without a wallet yet the balance waits instead of claiming zero`() {
         ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", null)
 
         launch { activity ->
-            awaitBalance(activity)
-            assertEquals("", text(activity, R.id.balance_text))
-            assertFalse(activity.findViewById<Button>(R.id.send_button).isEnabled)
-            assertFalse(activity.findViewById<Button>(R.id.export_button).isEnabled)
+            assertEquals(View.INVISIBLE, activity.findViewById<View>(R.id.available_text).visibility)
+            assertFalse(button(activity, R.id.next_button).isEnabled)
+            assertFalse(button(activity, R.id.ecash_button).isEnabled)
         }
     }
 
     @Test
-    fun `with nothing to send the actions are disabled and the empty copy shows`() {
-        val wallet = mock<WalletRepository> { onBlocking { getBalances() } doReturn emptyMap() }
-        ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", wallet)
+    fun `the keys build the amount and Next waits for one`() {
+        withBalance(4_001)
 
         launch { activity ->
             awaitBalance(activity)
-            assertEquals(Amount(0, Amount.Currency.BTC).toString(), text(activity, R.id.balance_text))
-            assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.empty_hint).visibility)
-            assertFalse(activity.findViewById<Button>(R.id.send_button).isEnabled)
-            assertFalse(activity.findViewById<Button>(R.id.export_button).isEnabled)
-            assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.recent_empty_text).visibility)
-            assertEquals(View.GONE, activity.findViewById<View>(R.id.see_all_row).visibility)
+            assertEquals(activity.getString(R.string.withdraw_available, sats(4_001)), text(activity, R.id.available_text))
+            assertEquals(sats(0), text(activity, R.id.amount_text))
+            assertFalse(button(activity, R.id.next_button).isEnabled)
+
+            press(activity, "1", "5", "0", "0")
+
+            assertEquals(sats(1_500), text(activity, R.id.amount_text))
+            assertTrue(button(activity, R.id.next_button).isEnabled)
+            assertTrue(button(activity, R.id.ecash_button).isEnabled)
         }
     }
 
     @Test
-    fun `recent shows the three newest withdrawals with their status in words`() {
-        val manager = AutoWithdrawManager.getInstance(context)
-        manager.addManualWithdrawalEntry(MINT, 100, 1, "old@wallet.com", "manual_address", WithdrawHistoryEntry.STATUS_COMPLETED)
-        manager.addManualWithdrawalEntry(MINT, 200, 1, "shop@wallet.com", "manual_address", WithdrawHistoryEntry.STATUS_COMPLETED)
-        manager.addManualWithdrawalEntry(MINT, 300, 1, "lnbc3u1pxyz", "manual_invoice", WithdrawHistoryEntry.STATUS_PENDING)
-        manager.addManualWithdrawalEntry(MINT, 400, 0, "Ecash token", "manual_token", WithdrawHistoryEntry.STATUS_FAILED, token = "cashuBxyz")
+    fun `Max leaves room for routing fees`() {
+        withBalance(4_001)
 
         launch { activity ->
-            val list = activity.findViewById<ViewGroup>(R.id.recent_list)
-            assertEquals(3, list.childCount)
+            awaitBalance(activity)
+            press(activity, activity.getString(R.string.withdraw_amount_max))
 
-            val newest = list.getChildAt(0)
-            assertEquals(activity.getString(R.string.withdraw_recent_token), rowText(newest, R.id.recent_title))
-            assertEquals(activity.getString(R.string.auto_withdraw_status_failed), rowText(newest, R.id.recent_status))
-
-            val pending = list.getChildAt(1)
-            assertEquals(activity.getString(R.string.withdraw_recent_invoice), rowText(pending, R.id.recent_title))
-            assertEquals(activity.getString(R.string.auto_withdraw_status_pending), rowText(pending, R.id.recent_status))
-
-            val sent = list.getChildAt(2)
-            assertEquals(activity.getString(R.string.withdraw_recent_to, "shop@wallet.com"), rowText(sent, R.id.recent_title))
-            assertEquals(View.GONE, sent.findViewById<View>(R.id.recent_status).visibility)
-
-            assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.see_all_row).visibility)
-            assertEquals(View.GONE, activity.findViewById<View>(R.id.recent_empty_text).visibility)
+            assertEquals(sats(3_920), text(activity, R.id.amount_text))
         }
     }
 
     @Test
-    fun `auto-withdraw without an address says it cannot run`() {
+    fun `more than the balance says so and holds the actions back`() {
+        withBalance(4_001)
+
+        launch { activity ->
+            awaitBalance(activity)
+            press(activity, "9", "9", "9", "9", "9")
+
+            assertEquals(
+                activity.getString(R.string.withdraw_amount_too_large, sats(4_001)),
+                text(activity, R.id.available_text)
+            )
+            assertFalse(button(activity, R.id.next_button).isEnabled)
+            assertFalse(button(activity, R.id.ecash_button).isEnabled)
+        }
+    }
+
+    @Test
+    fun `Next without a saved address asks where to send`() {
+        withBalance(4_001)
+
+        launch { activity ->
+            awaitBalance(activity)
+            press(activity, "1", "0", "0")
+            button(activity, R.id.next_button).performClick()
+
+            val started = shadowOf(activity).nextStartedActivity
+            assertEquals(WithdrawLightningActivity::class.java.name, started.component?.className)
+            assertEquals(100L, started.getLongExtra(WithdrawLightningActivity.EXTRA_AMOUNT, 0))
+        }
+    }
+
+    @Test
+    fun `Next with a saved address opens the confirm sheet`() {
+        withBalance(4_001)
+        LightningAddressManager.getInstance(context).setLightningAddress("shop@wallet.com")
+
+        launch { activity ->
+            awaitBalance(activity)
+            press(activity, "1", "0", "0")
+            button(activity, R.id.next_button).performClick()
+            idle()
+
+            assertTrue(activity.supportFragmentManager.findFragmentByTag(WithdrawConfirmSheet.TAG) != null)
+        }
+    }
+
+    @Test
+    fun `auto-withdraw's state stays in sight`() {
         val settings = AutoWithdrawSettingsManager.getInstance(context)
+
+        launch { activity ->
+            assertEquals(activity.getString(R.string.withdraw_auto_status_off), text(activity, R.id.auto_withdraw_status))
+        }
+
         settings.setGloballyEnabled(true)
         settings.setDefaultLightningAddress("")
-
         launch { activity ->
-            val row = activity.findViewById<SettingsRowView>(R.id.auto_withdraw_row)
-            assertTrue(row.searchableText.contains(activity.getString(R.string.withdraw_hub_auto_needs_address)))
+            assertEquals(
+                activity.getString(R.string.withdraw_auto_status_needs_address),
+                text(activity, R.id.auto_withdraw_status)
+            )
+        }
+
+        settings.setDefaultLightningAddress("shop@wallet.com")
+        settings.setDefaultThreshold(50_000)
+        launch { activity ->
+            assertEquals(
+                activity.getString(R.string.withdraw_auto_status_on, sats(50_000)),
+                text(activity, R.id.auto_withdraw_status)
+            )
         }
     }
 
-    @Test
-    fun `auto-withdraw row summarises the rule`() {
-        val settings = AutoWithdrawSettingsManager.getInstance(context)
-        settings.setGloballyEnabled(true)
-        settings.setDefaultLightningAddress("shop@wallet.com")
-        settings.setDefaultPercentage(95)
-        settings.setDefaultThreshold(50_000)
-
-        launch { activity ->
-            val row = activity.findViewById<SettingsRowView>(R.id.auto_withdraw_row)
-            val expected = activity.getString(
-                R.string.withdraw_hub_auto_on,
-                95,
-                Amount(50_000, Amount.Currency.BTC).toString()
-            )
-            assertTrue(row.searchableText.contains(expected))
-        }
+    private fun withBalance(sats: Long) {
+        val balances = mapOf(WalletKey(MintUrl(MINT), CurrencyUnit.Sat) to org.cashudevkit.Amount(sats.toULong()))
+        val wallet = mock<WalletRepository> { onBlocking { getBalances() } doReturn balances }
+        ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", wallet)
     }
 
     private fun launch(block: (WithdrawActivity) -> Unit) {
@@ -150,18 +183,31 @@ class WithdrawActivityTest {
         }
     }
 
-    /** The balance loads off the main thread; wait for the headline to be filled in. */
+    /** Balances load off the main thread; wait for the balance line to fill in. */
     private fun awaitBalance(activity: WithdrawActivity) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-        while (text(activity, R.id.balance_text).isEmpty() && System.nanoTime() < deadline) {
+        while (!text(activity, R.id.available_text).contains(sats(4_001)) && System.nanoTime() < deadline) {
             Thread.sleep(10)
             idle()
         }
     }
 
+    /** Taps keypad keys by their label. */
+    private fun press(activity: WithdrawActivity, vararg labels: String) {
+        val keypad = activity.findViewById<GridLayout>(R.id.keypad)
+        labels.forEach { label ->
+            (0 until keypad.childCount)
+                .map { keypad.getChildAt(it) as Button }
+                .first { it.text.toString() == label }
+                .performClick()
+        }
+    }
+
+    private fun sats(value: Long) = Amount(value, Amount.Currency.BTC).toString()
+
     private fun text(activity: WithdrawActivity, id: Int) = activity.findViewById<TextView>(id).text.toString()
 
-    private fun rowText(row: View, id: Int) = row.findViewById<TextView>(id).text.toString()
+    private fun button(activity: WithdrawActivity, id: Int) = activity.findViewById<Button>(id)
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 

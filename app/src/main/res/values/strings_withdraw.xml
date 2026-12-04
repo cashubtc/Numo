@@ -1,19 +1,9 @@
 <resources>
     <string name="withdraw_hub_title">Withdraw</string>
     <string name="withdraw_hub_empty">Funds from sales show up here.</string>
-    <string name="withdraw_hub_send">Send to wallet</string>
-    <string name="withdraw_hub_export">Export as ecash</string>
     <string name="withdraw_hub_auto_title">Auto-withdraw</string>
-    <string name="withdraw_hub_auto_off">Off</string>
-    <string name="withdraw_hub_auto_on">Sends %1$d%% above %2$s</string>
-    <string name="withdraw_hub_recent">Recent</string>
-    <string name="withdraw_hub_see_all">See all activity</string>
-    <string name="withdraw_hub_recent_empty">Withdrawals you make show up here.</string>
-    <string name="withdraw_recent_to">To %1$s</string>
-    <string name="withdraw_recent_auto_to">Auto-withdraw to %1$s</string>
     <string name="withdraw_recent_token">Ecash token</string>
     <string name="withdraw_from_label">From</string>
-    <string name="withdraw_from_available">%1$s available</string>
     <string name="withdraw_send_title">Send to wallet</string>
     <string name="withdraw_to_label">Send to</string>
     <string name="withdraw_paste">Paste</string>
@@ -25,19 +15,12 @@
     <string name="withdraw_to_invalid">Enter a Lightning address or invoice.</string>
     <string name="withdraw_to_scan">Scan QR code</string>
     <string name="withdraw_to_clear">Clear</string>
-    <string name="withdraw_amount_label">Amount</string>
     <string name="withdraw_amount_max">Max</string>
-    <string name="withdraw_amount_fiat_available">≈ %1$s, %2$s available</string>
     <string name="withdraw_amount_too_large">More than the %1$s available.</string>
-    <string name="withdraw_review">Review</string>
-    <string name="withdraw_review_loading">Getting quote…</string>
     <string name="withdraw_error_insufficient">With fees, you can send up to %1$s.</string>
-    <string name="withdraw_error_insufficient_invoice">Not enough to cover this invoice and fees.</string>
     <string name="withdraw_paste_empty">Nothing to paste</string>
     <string name="withdraw_error_quote">Couldn\'t get a quote. Try again.</string>
     <string name="withdraw_error_wallet">Your wallet isn\'t ready yet. Try again in a moment.</string>
-    <string name="withdraw_error_no_source">There\'s nothing to withdraw right now.</string>
-    <string name="withdraw_review_title">Review</string>
     <string name="withdraw_row_from">From</string>
     <string name="withdraw_row_to">To</string>
     <string name="withdraw_row_fee">Network fee</string>
@@ -49,12 +32,10 @@
     <string name="withdraw_failed_title">Payment didn\'t go through</string>
     <string name="withdraw_failed_body">The mint couldn\'t complete this payment. Try again, or go back and change the destination.</string>
     <string name="withdraw_try_again">Try again</string>
-    <string name="withdraw_change_destination">Change destination</string>
     <string name="withdraw_pending_title">Still sending</string>
     <string name="withdraw_pending_body">The payment hasn\'t settled yet and may still go through. Check your wallet before you send again.</string>
     <string name="withdraw_done">Done</string>
     <string name="withdraw_ecash_title">Export as ecash</string>
-    <string name="withdraw_ecash_note">Creates a token you can hand to someone. Whoever has the token can claim the money.</string>
     <string name="withdraw_ecash_create">Create token</string>
     <string name="withdraw_ecash_creating">Creating token…</string>
     <string name="withdraw_ecash_confirm_title">Create a %1$s token?</string>
@@ -62,7 +43,7 @@
     <string name="withdraw_ecash_result_caption">Ecash token</string>
     <string name="withdraw_ecash_share">Share token</string>
     <string name="withdraw_ecash_copy">Copy</string>
-    <string name="withdraw_ecash_saved_note">Also saved in Recent on the Withdraw screen.</string>
+    <string name="withdraw_ecash_saved_note">Also saved in Activity.</string>
     <string name="withdraw_ecash_qr_description">Token QR code</string>
     <string name="withdraw_ecash_error">Couldn\'t create the token. Try again in a moment.</string>
     <string name="withdraw_ecash_qr_speed">QR speed: %1$s</string>
@@ -82,11 +63,28 @@
     <string name="withdraw_auto_threshold_range">Between %1$s and %2$s</string>
     <string name="withdraw_auto_address_hint">name@wallet.com</string>
     <string name="withdraw_ecash_error_fee">Leave room for the mint\'s fee.</string>
-    <string name="withdraw_from_available_host">%1$s available, %2$s</string>
-    <string name="withdraw_hub_auto_needs_address">Needs a Lightning address</string>
     <string name="withdraw_sent_to">Sent to %1$s</string>
     <string name="withdraw_sent_to_invoice">Sent to a Lightning invoice</string>
     <string name="withdraw_sent_fee">Network fee: %1$s</string>
     <!-- Money out, signed as in Activity -->
     <string name="withdraw_recent_amount" translatable="false">-%1$s</string>
+    <string name="withdraw_next">Next</string>
+    <string name="withdraw_ecash_button">Ecash</string>
+    <string name="withdraw_available">%1$s available</string>
+    <string name="withdraw_available_in">%1$s in %2$s</string>
+    <string name="withdraw_source_option">%1$s, %2$s</string>
+    <string name="withdraw_auto_status_off">Auto-withdraw off</string>
+    <string name="withdraw_auto_status_on">Auto-withdraw at %1$s</string>
+    <string name="withdraw_auto_status_needs_address">Auto-withdraw needs a Lightning address</string>
+    <string name="withdraw_scan_unusable">That QR code isn\'t a Lightning address or invoice.</string>
+    <string name="withdraw_to_value">To %1$s</string>
+    <string name="withdraw_keypad_delete">Delete</string>
+    <string name="withdraw_fee_loading">Getting fee…</string>
+    <string name="withdraw_change_amount">Change amount</string>
+    <string name="withdraw_insufficient_title">Not enough to cover the fee</string>
+    <string name="withdraw_quote_failed_title">Couldn\'t get a quote</string>
+    <string name="withdraw_quote_failed_body">The mint didn\'t answer. Try again in a moment.</string>
+    <string name="withdraw_failed_body_sheet">The mint couldn\'t complete this payment. Try again, or tap To and send it somewhere else.</string>
+    <string name="withdraw_to_amount_header">Sending %1$s</string>
+    <string name="withdraw_fee_unknown">Unknown</string>
 </resources>

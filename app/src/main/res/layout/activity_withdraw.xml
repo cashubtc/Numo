@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Withdraw opens on the amount, as Cash App's money flows do, typed on Numo's own POS keys.
+     The balance sits above it, auto-withdraw's state under it; Next asks where, Ecash makes a
+     token. Scan in the top bar goes straight to an invoice. -->
 <com.electricdreams.numo.ui.components.SettingsPageLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -16,121 +19,156 @@
             android:id="@+id/top_bar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            app:topBarActionContentDescription="@string/withdraw_to_scan"
+            app:topBarActionIcon="@drawable/ic_qr_scan"
             app:topBarSettingsStyle="true"
             app:topBarTitle="@string/withdraw_hub_title" />
 
-        <ScrollView
-            android:id="@+id/scroll"
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
-            android:clipToPadding="false"
-            android:fillViewport="true">
+            android:layout_weight="1">
 
-            <LinearLayout
-                android:layout_width="match_parent"
+            <!-- What can go, and from where when there is a choice -->
+            <TextView
+                android:id="@+id/available_text"
+                style="@style/Text.Body"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingHorizontal="@dimen/settings_page_margin"
-                android:paddingBottom="@dimen/space_xl">
+                android:layout_marginTop="@dimen/space_s"
+                android:background="?attr/selectableItemBackground"
+                android:drawablePadding="@dimen/space_xs"
+                android:gravity="center"
+                android:minHeight="48dp"
+                android:paddingHorizontal="@dimen/space_m"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                tools:text="4,001 sat available" />
 
-                <!-- The amount leads, with its fiat value; the lines keep their space while the
-                     balance loads, so nothing below them moves. -->
-                <TextView
-                    android:id="@+id/balance_text"
-                    style="@style/Text.DisplayAmount"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_2xl"
-                    tools:text="8,000 sat" />
+            <!-- A destination scanned before the amount is typed -->
+            <TextView
+                android:id="@+id/to_text"
+                style="@style/Text.BodyBold"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/space_2xl"
+                android:ellipsize="middle"
+                android:gravity="center"
+                android:singleLine="true"
+                android:visibility="gone"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/available_text"
+                tools:text="To shop@wallet.com"
+                tools:visibility="visible" />
 
-                <TextView
-                    android:id="@+id/fiat_text"
-                    style="@style/Text.AmountSubtitle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_xs"
-                    tools:text="$6.81" />
+            <!-- The amount, as on the POS: big, one line, shrinking to fit -->
+            <TextView
+                android:id="@+id/amount_text"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/space_xl"
+                android:accessibilityLiveRegion="polite"
+                android:autoSizeMaxTextSize="64sp"
+                android:autoSizeMinTextSize="24sp"
+                android:autoSizeStepGranularity="2sp"
+                android:autoSizeTextType="uniform"
+                android:ellipsize="none"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/color_text_primary"
+                android:textSize="64sp"
+                android:textStyle="bold"
+                app:layout_constraintBottom_toTopOf="@id/fiat_text"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/to_text"
+                app:layout_constraintVertical_chainStyle="packed"
+                tools:text="1,200 sat" />
 
-                <!-- Only an empty balance needs a word, to say why the actions are off -->
-                <TextView
-                    android:id="@+id/empty_hint"
-                    style="@style/Text.Body"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_m"
-                    android:gravity="center"
-                    android:text="@string/withdraw_hub_empty"
-                    android:visibility="gone" />
+            <TextView
+                android:id="@+id/fiat_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="@color/color_text_secondary"
+                android:textSize="22sp"
+                app:layout_constraintBottom_toTopOf="@id/auto_withdraw_status"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/amount_text"
+                tools:text="$0.64" />
 
-                <com.electricdreams.numo.ui.components.SettingsRowView
-                    android:id="@+id/auto_withdraw_row"
-                    style="@style/Widget.Numo.SettingsRow"
-                    android:layout_marginTop="@dimen/space_3xl"
-                    android:minHeight="@dimen/settings_row_height"
-                    app:rowIcon="@drawable/ic_autoplay"
-                    app:rowShowChevron="true"
-                    app:rowSubtitle="@string/withdraw_hub_auto_off"
-                    app:rowTitle="@string/withdraw_hub_auto_title" />
+            <!-- Auto-withdraw can move money on its own, so its state stays in sight -->
+            <TextView
+                android:id="@+id/auto_withdraw_status"
+                style="@style/Text.Caption"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_m"
+                android:background="?attr/selectableItemBackground"
+                android:drawablePadding="@dimen/space_2xs"
+                android:gravity="center_vertical"
+                android:minHeight="48dp"
+                android:paddingHorizontal="@dimen/space_m"
+                app:drawableEndCompat="@drawable/ic_chevron_forward"
+                app:drawableTint="@color/color_text_tertiary"
+                app:layout_constraintBottom_toTopOf="@id/keypad"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/fiat_text"
+                tools:text="Auto-withdraw off" />
 
-                <TextView
-                    android:id="@+id/recent_title"
-                    style="@style/Widget.Numo.SettingsSectionTitle"
-                    android:layout_marginTop="@dimen/settings_section_gap"
-                    android:layout_marginBottom="0dp"
-                    android:text="@string/withdraw_hub_recent" />
+            <!-- The POS's keys, with Max in place of C -->
+            <GridLayout
+                android:id="@+id/keypad"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_marginHorizontal="@dimen/space_2xl"
+                android:layout_marginBottom="@dimen/space_s"
+                android:alignmentMode="alignBounds"
+                android:columnCount="3"
+                android:rowCount="4"
+                android:useDefaultMargins="false"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintHeight_max="@dimen/pos_keypad_max_height"
+                app:layout_constraintHeight_min="@dimen/pos_keypad_min_height"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/auto_withdraw_status"
+                app:layout_constraintVertical_bias="1" />
 
-                <LinearLayout
-                    android:id="@+id/recent_list"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
-                <TextView
-                    android:id="@+id/recent_empty_text"
-                    style="@style/Text.SettingsCaption"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingVertical="@dimen/space_s"
-                    android:text="@string/withdraw_hub_recent_empty"
-                    android:visibility="gone" />
-
-                <com.electricdreams.numo.ui.components.SettingsRowView
-                    android:id="@+id/see_all_row"
-                    style="@style/Widget.Numo.SettingsRow"
-                    android:minHeight="@dimen/settings_row_height"
-                    android:visibility="gone"
-                    app:rowShowChevron="true"
-                    app:rowTitle="@string/withdraw_hub_see_all" />
-
-            </LinearLayout>
-
-        </ScrollView>
-
-        <!-- The quieter action sits above the primary one, as on checkout's result screen. -->
         <LinearLayout
             android:id="@+id/action_bar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
+            android:orientation="horizontal"
             android:paddingHorizontal="@dimen/settings_page_margin"
             android:paddingTop="@dimen/space_s"
             android:paddingBottom="@dimen/space_l">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/export_button"
-                style="@style/Widget.Numo.Button.Quiet"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/withdraw_hub_export" />
+                android:id="@+id/ecash_button"
+                style="@style/Widget.Button.Secondary.Outlined"
+                android:layout_width="0dp"
+                android:layout_height="@dimen/button_height"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:layout_weight="1"
+                android:text="@string/withdraw_ecash_button"
+                android:textAppearance="@style/Text.Button"
+                android:textColor="@color/text_button_primary"
+                android:textSize="16sp" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/send_button"
+                android:id="@+id/next_button"
                 style="@style/Widget.Button.Primary.Green"
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="@dimen/button_height"
-                android:layout_marginTop="@dimen/space_s"
-                android:text="@string/withdraw_hub_send" />
+                android:layout_marginStart="@dimen/space_xs"
+                android:layout_weight="1"
+                android:text="@string/withdraw_next" />
 
         </LinearLayout>
 

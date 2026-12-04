@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.View
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -45,28 +46,24 @@ import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.databinding.ActivityWithdrawEcashBinding
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
 import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
-import com.electricdreams.numo.ui.components.ConfirmationBottomSheet
-import com.electricdreams.numo.ui.util.DialogHelper
 import com.electricdreams.numo.ui.util.QrCodeGenerator
 import com.electricdreams.numo.ui.util.applySettingsWindowInsets
 
 /**
- * Export as ecash: turns part of the balance into a bearer token the merchant can
- * hand to someone. Creating it is confirmed first because it spends immediately, and
- * once started it always finishes and is saved, so a token can never be lost.
+ * An ecash token for an amount typed and confirmed on the withdraw keypad: a bearer token the
+ * merchant can hand to someone. Once started it always finishes and is saved, so a token can
+ * never be lost.
  */
 class WithdrawEcashActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityWithdrawEcashBinding
-    private lateinit var sourcePicker: WithdrawSourcePicker
-    private lateinit var amountField: WithdrawAmountField
+    private lateinit var mintUrl: String
+    private var amount: Long = 0
 
     private var token: String? = null
-    private var tokenAmount: Long = 0
     private var isCreating = false
 
     private var animatedQrJob: Job? = null
-    private var maxProbeJob: Job? = null
     private var qrSpeedIndex = DEFAULT_SPEED_INDEX
 
     private val backHandler = object : OnBackPressedCallback(false) {
@@ -85,17 +82,13 @@ class WithdrawEcashActivity : AppCompatActivity() {
         setContentView(binding.root)
         applySettingsWindowInsets(this, binding.root)
 
-        amountField = WithdrawAmountField(this, binding.amount) { updatePrimaryEnabled() }
-        sourcePicker = WithdrawSourcePicker(this, binding.source) { source ->
-            val balance = source?.balance ?: 0L
-            amountField.setAvailable(balance, maxSendable = balance)
-            updatePrimaryEnabled()
-            source?.let { probeMaxExportable(it) }
-        }
+        mintUrl = intent.getStringExtra(EXTRA_MINT_URL).orEmpty()
+        amount = intent.getLongExtra(EXTRA_AMOUNT, 0)
+        binding.resultAmount.text = WithdrawUi.sats(amount)
 
         onBackPressedDispatcher.addCallback(this, backHandler)
         binding.topBar.onNavClick { onBackPressedDispatcher.onBackPressed() }
-        binding.primaryButton.setOnClickListener { if (token == null) confirmCreate() else shareToken() }
+        binding.primaryButton.setOnClickListener { shareToken() }
         binding.copyButton.setOnClickListener { copyToken() }
         binding.tokenQr.setOnClickListener { setFullscreenQr(true) }
         ViewCompat.replaceAccessibilityAction(
@@ -112,80 +105,58 @@ class WithdrawEcashActivity : AppCompatActivity() {
         updateSpeedLabel()
 
         val restoredToken = savedInstanceState?.getString(STATE_TOKEN)
-        if (restoredToken != null) {
-            showResult(restoredToken, savedInstanceState.getLong(STATE_AMOUNT), animate = false)
-        } else {
-            sourcePicker.load()
+        when {
+            restoredToken != null -> showResult(restoredToken)
+            // Recreated while creating: the token finishes and is saved in the background,
+            // so it is in Activity; starting again here would spend twice.
+            savedInstanceState?.getBoolean(STATE_CREATING) == true -> finish()
+            mintUrl.isNotEmpty() && amount > 0 -> createToken()
+            else -> finish()
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        token?.let {
-            outState.putString(STATE_TOKEN, it)
-            outState.putLong(STATE_AMOUNT, tokenAmount)
-        }
+        token?.let { outState.putString(STATE_TOKEN, it) }
+        outState.putBoolean(STATE_CREATING, isCreating)
     }
 
-    private fun updatePrimaryEnabled() {
-        if (token != null) return
-        binding.primaryButton.isEnabled = !isCreating && sourcePicker.current != null && amountField.isValid
-    }
-
-    private fun confirmCreate() {
-        if (isCreating || supportFragmentManager.findFragmentByTag(CONFIRM_SHEET_TAG) != null) return
-        val amount = amountField.value
-        ConfirmationBottomSheet.show(
-            supportFragmentManager,
-            DialogHelper.ConfirmationConfig(
-                title = getString(R.string.withdraw_ecash_confirm_title, WithdrawUi.sats(amount)),
-                message = getString(R.string.withdraw_ecash_confirm_message),
-                confirmText = getString(R.string.withdraw_ecash_create),
-                onConfirm = { createToken(amount) }
-            )
-        )
-    }
-
-    private fun createToken(amountSats: Long) {
-        val source = sourcePicker.current ?: return
-        if (isCreating || amountSats <= 0 || amountSats > source.balance) return
+    /** Confirmed on the keypad, so the token is made as this screen opens. */
+    private fun createToken() {
         setCreating(true)
-
         lifecycleScope.launchPaymentOperation {
             val encoded = try {
                 // Spending and saving the token are one unit: once the mint has swapped the
                 // proofs, the token must reach history even if this screen goes away.
-                withContext(NonCancellable) { createAndSave(source, amountSats) }
+                withContext(NonCancellable) { createAndSave() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Error creating token", e)
-                setCreating(false)
-                if (isInsufficientFunds(e)) {
-                    amountField.setError(getString(R.string.withdraw_ecash_error_fee))
-                } else {
-                    WithdrawUi.snackbar(binding.primaryButton, getString(R.string.withdraw_ecash_error))
-                }
+                // Nothing was spent; back to the keypad with the reason.
+                val reason = if (isInsufficientFunds(e)) R.string.withdraw_ecash_error_fee else R.string.withdraw_ecash_error
+                Toast.makeText(this@WithdrawEcashActivity, reason, Toast.LENGTH_LONG).show()
+                isCreating = false
+                finish()
                 return@launchPaymentOperation
             }
             setCreating(false)
-            sourcePicker.load()
-            showResult(encoded, amountSats, animate = true)
+            showResult(encoded)
         }
     }
 
-    private suspend fun createAndSave(source: WithdrawSource, amountSats: Long): String {
+    private suspend fun createAndSave(): String {
         val wallet = CashuWalletManager.getWallet() ?: throw IllegalStateException("Wallet not initialized")
         val encoded = withContext(Dispatchers.IO) {
             val unit = MintManager.getInstance(applicationContext).getPreferredUnit()
-            val mintWallet = wallet.getWallet(MintUrl(source.mintUrl), CashuWalletManager.getCurrencyUnit(unit))
-                ?: throw IllegalStateException("No wallet for mint ${source.mintUrl}")
-            mintWallet.prepareSend(org.cashudevkit.Amount(amountSats.toULong()), sendOptions()).confirm(null).encode()
+            val mintWallet = wallet.getWallet(MintUrl(mintUrl), CashuWalletManager.getCurrencyUnit(unit))
+                ?: throw IllegalStateException("No wallet for mint $mintUrl")
+            mintWallet.prepareSend(org.cashudevkit.Amount(amount.toULong()), sendOptions()).confirm(null).encode()
         }
-        WalletLogger.log("OUT", amountSats, source.mintUrl, "Token created (export)")
+        WalletLogger.log("OUT", amount, mintUrl, "Token created (export)")
         AutoWithdrawManager.getInstance(applicationContext).addManualWithdrawalEntry(
-            mintUrl = source.mintUrl,
-            amountSats = amountSats,
+            mintUrl = mintUrl,
+            amountSats = amount,
             feeSats = 0L,
             destination = getString(R.string.withdraw_recent_token),
             destinationType = "manual_token",
@@ -194,50 +165,6 @@ class WithdrawEcashActivity : AppCompatActivity() {
         )
         BalanceRefreshBroadcast.send(applicationContext, BalanceRefreshBroadcast.REASON_WITHDRAWAL)
         return encoded
-    }
-
-    /**
-     * The mint charges a small per-proof fee on top of a token, so the whole balance can't
-     * be exported. Find the largest amount that fits by preparing sends and cancelling them
-     * (nothing is spent), stepping down from the full balance.
-     */
-    private fun probeMaxExportable(source: WithdrawSource) {
-        maxProbeJob?.cancel()
-        maxProbeJob = lifecycleScope.launchPaymentOperation {
-            // Every prepared send is cancelled even if the screen closes mid-probe.
-            val max = withContext(NonCancellable) { findMaxExportable(source) }
-            if (sourcePicker.current == source && token == null) {
-                amountField.setAvailable(source.balance, maxSendable = max)
-            }
-        }
-    }
-
-    private suspend fun findMaxExportable(source: WithdrawSource): Long = withContext(Dispatchers.IO) {
-        val wallet = CashuWalletManager.getWallet() ?: return@withContext source.balance
-        val unit = MintManager.getInstance(applicationContext).getPreferredUnit()
-        val mintWallet = wallet.getWallet(MintUrl(source.mintUrl), CashuWalletManager.getCurrencyUnit(unit))
-            ?: return@withContext source.balance
-        var amount = source.balance
-        var step = 1L
-        repeat(MAX_PROBES) {
-            if (amount <= 0) return@withContext 0L
-            val prepared = try {
-                mintWallet.prepareSend(org.cashudevkit.Amount(amount.toULong()), sendOptions())
-            } catch (e: Exception) {
-                null
-            }
-            if (prepared != null) {
-                try {
-                    prepared.cancel()
-                } catch (e: Exception) {
-                    Log.w(TAG, "Unable to release a probe send", e)
-                }
-                return@withContext amount
-            }
-            amount -= step
-            step *= 2
-        }
-        source.balance
     }
 
     private fun sendOptions() = SendOptions(
@@ -256,31 +183,28 @@ class WithdrawEcashActivity : AppCompatActivity() {
     private fun isInsufficientFunds(e: Exception): Boolean =
         e is FfiException.Cdk && e.errorMessage.contains("insufficient", ignoreCase = true)
 
+    /** While the mint makes the token, checkout's spinner holds the QR's place. */
     private fun setCreating(creating: Boolean) {
         isCreating = creating
         backHandler.isEnabled = creating || binding.fullscreenOverlay.isVisible
         binding.topBar.setNavEnabled(!creating)
-        amountField.setEnabled(!creating)
-        sourcePicker.setEnabled(!creating)
+        binding.qrLoading.visibility = if (creating) View.VISIBLE else View.GONE
         WithdrawUi.setButtonBusy(
             binding.primaryButton,
             creating,
-            getString(if (creating) R.string.withdraw_ecash_creating else R.string.withdraw_ecash_create)
+            getString(if (creating) R.string.withdraw_ecash_creating else R.string.withdraw_ecash_share)
         )
-        updatePrimaryEnabled()
-        if (creating) binding.primaryButton.isEnabled = true
+        binding.primaryButton.isEnabled = true
     }
 
-    private fun showResult(encoded: String, amountSats: Long, animate: Boolean) {
+    private fun showResult(encoded: String) {
         token = encoded
-        tokenAmount = amountSats
-
-        if (animate) WithdrawUi.animateLayoutChange(binding.root)
-        binding.formContainer.visibility = View.GONE
-        binding.resultContainer.visibility = View.VISIBLE
+        WithdrawUi.animateLayoutChange(binding.root)
+        binding.qrLoading.visibility = View.GONE
         binding.copyButton.visibility = View.VISIBLE
-        binding.resultAmount.text = WithdrawUi.sats(amountSats)
         binding.tokenText.text = encoded
+        binding.tokenText.visibility = View.VISIBLE
+        binding.savedNote.visibility = View.VISIBLE
         binding.primaryButton.isEnabled = true
         binding.primaryButton.text = getString(R.string.withdraw_ecash_share)
         renderQr(encoded)
@@ -385,15 +309,15 @@ class WithdrawEcashActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "WithdrawEcash"
         private const val STATE_TOKEN = "token"
-        private const val STATE_AMOUNT = "token_amount"
-        private const val CONFIRM_SHEET_TAG = "ConfirmationBottomSheet"
+        private const val STATE_CREATING = "creating"
+        const val EXTRA_MINT_URL = "mint_url"
+        const val EXTRA_AMOUNT = "amount"
         // As checkout's unified QR; animated frames are redrawn many times a second, so smaller.
         private const val QR_SIZE_PX = 1024
         private const val ANIMATED_QR_SIZE_PX = 512
         private const val FADE_IN_MS = 200L
         private const val FADE_OUT_MS = 150L
         private const val DEFAULT_SPEED_INDEX = 1
-        private const val MAX_PROBES = 8
         private val QR_SPEEDS = listOf(
             R.string.withdraw_animated_qr_speed_slow to 250L,
             R.string.withdraw_animated_qr_speed_normal to 100L,

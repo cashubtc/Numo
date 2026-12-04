@@ -1,6 +1,5 @@
 package com.electricdreams.numo.feature.settings
 
-import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -14,9 +13,7 @@ import com.google.android.material.progressindicator.CircularProgressIndicatorSp
 import com.google.android.material.progressindicator.IndeterminateDrawable
 import com.google.android.material.snackbar.Snackbar
 
-import com.electricdreams.numo.R
 import com.electricdreams.numo.core.model.Amount
-import com.electricdreams.numo.core.util.MintManager
 
 /** Shared presentation helpers for the withdraw screens. */
 internal object WithdrawUi {
@@ -24,22 +21,6 @@ internal object WithdrawUi {
     private const val TRANSITION_MS = 220L
 
     fun sats(value: Long): String = Amount(value, Amount.Currency.BTC).toString()
-
-    /**
-     * "21 sat available" for a mint the merchant can send from. When another funded mint
-     * shares its display name, the mint's host is added so the two can be told apart.
-     */
-    fun sourceCaption(context: Context, mintUrl: String, balance: Long, fundedMints: Collection<String>): String {
-        val mintManager = MintManager.getInstance(context)
-        val name = mintManager.getMintDisplayName(mintUrl)
-        val ambiguous = fundedMints.any { it != mintUrl && mintManager.getMintDisplayName(it) == name }
-        return if (ambiguous) {
-            val host = mintUrl.removePrefix("https://").removePrefix("http://").removeSuffix("/")
-            context.getString(R.string.withdraw_from_available_host, sats(balance), host)
-        } else {
-            context.getString(R.string.withdraw_from_available, sats(balance))
-        }
-    }
 
     /**
      * Animates the next layout change under [root]: views that appear or disappear fade
