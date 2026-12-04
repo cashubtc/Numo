@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -59,9 +60,22 @@ class WithdrawLightningActivity : AppCompatActivity() {
         binding.nextButton.setOnClickListener { returnDestination() }
 
         if (savedInstanceState == null) {
-            intent.getStringExtra(EXTRA_CURRENT)?.takeIf { it.isNotBlank() }?.let { setDestinationText(it) }
+            val current = intent.getStringExtra(EXTRA_CURRENT)?.takeIf { it.isNotBlank() }
+            if (current != null) setDestinationText(current) else openKeyboard()
         }
         onDestinationChanged(showInvalid = false)
+    }
+
+    /**
+     * Opened empty, this screen is one field, so it arrives ready to type, as a native To step
+     * does; Paste and Scan sit right under the field, above the keyboard. The window shows the
+     * keyboard once it has focus, which a direct show() from onCreate can't rely on.
+     */
+    private fun openKeyboard() {
+        binding.toInput.requestFocus()
+        window.setSoftInputMode(
+            WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        )
     }
 
     private fun setupDestinationField() {
