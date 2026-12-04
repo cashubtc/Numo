@@ -62,6 +62,7 @@
     <string name="transaction_detail_exchange_rate_label">Wechselkurs</string>
     <string name="transaction_detail_invoice_label">Rechnung</string>
     <string name="transaction_detail_transaction_id_label">Transaktions-ID</string>
+    <string name="transaction_detail_token_label">Token</string>
     <string name="transaction_detail_print_receipt">Beleg</string>
     <string name="transaction_detail_menu_label">Transaktion beschriften</string>
     <string name="transaction_detail_menu_copy_id">Transaktions-ID kopieren</string>
