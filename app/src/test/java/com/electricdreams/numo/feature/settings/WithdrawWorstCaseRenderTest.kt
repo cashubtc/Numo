@@ -183,7 +183,11 @@ class WithdrawWorstCaseRenderTest {
             idle()
             scenario.onActivity { activity ->
                 save(activity, name)
-                assertEquals(name, 1, activity.findViewById<TextView>(R.id.amount_text).lineCount)
+                val amount = activity.findViewById<TextView>(R.id.amount_text)
+                assertEquals(name, 1, amount.lineCount)
+                // Shrunk to fit, not cut off: the whole amount and its unit are inside the box.
+                val room = amount.width - amount.totalPaddingLeft - amount.totalPaddingRight
+                assertTrue("$name: amount fits", amount.paint.measureText(amount.text.toString()) <= room + 1)
                 assertOnScreen(activity, activity.findViewById(R.id.next_button))
                 assertOnScreen(activity, activity.findViewById(R.id.ecash_button))
                 val keypad = activity.findViewById<GridLayout>(R.id.keypad)
