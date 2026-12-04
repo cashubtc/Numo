@@ -111,6 +111,17 @@
         <item name="android:letterSpacing">-0.007</item>
     </style>
 
+    <!-- Text with no style of its own takes this: the platform's default small size, in the
+         primary ink the theme's textColor used to force on every TextView. A default style's
+         textAppearance gives way to a layout's own, so captions keep their gray. -->
+    <style name="TextAppearance.Numo.Default" parent="TextAppearance.AppCompat.Small">
+        <item name="android:textColor">?android:attr/textColorPrimary</item>
+    </style>
+
+    <style name="Widget.Numo.TextView" parent="android:Widget.Material.TextView">
+        <item name="android:textAppearance">@style/TextAppearance.Numo.Default</item>
+    </style>
+
     <!-- Body: Paragraph text, descriptions. Regular weight: Text sets the AppCompat fontFamily to
          medium, and AppCompat reads that one before android:fontFamily, so every style below that
          means regular sets both. No extra tracking at this size, as the rest of the scale. -->
@@ -186,7 +197,7 @@
         <item name="fontFamily">sans-serif</item>
         <item name="android:textSize">13sp</item>
         <item name="android:lineHeight">18sp</item>
-        <item name="android:textColor">@color/color_text_tertiary</item>
+        <item name="android:textColor">@color/color_text_secondary</item>
     </style>
 
     <!-- RowSubtitle: List item secondary text -->
@@ -195,7 +206,7 @@
         <item name="fontFamily">sans-serif</item>
         <item name="android:textSize">13sp</item>
         <item name="android:lineHeight">18sp</item>
-        <item name="android:textColor">@color/color_text_tertiary</item>
+        <item name="android:textColor">@color/color_text_secondary</item>
     </style>
 
     <!-- Helper: Form hints, contextual help -->
@@ -204,7 +215,7 @@
         <item name="fontFamily">sans-serif</item>
         <item name="android:textSize">13sp</item>
         <item name="android:lineHeight">18sp</item>
-        <item name="android:textColor">@color/color_text_tertiary</item>
+        <item name="android:textColor">@color/color_text_secondary</item>
     </style>
 
     <!-- Badge: Status indicators, counters -->
@@ -220,7 +231,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">11sp</item>
         <item name="android:lineHeight">14sp</item>
-        <item name="android:textColor">@color/color_text_tertiary</item>
+        <item name="android:textColor">@color/color_text_secondary</item>
         <item name="android:letterSpacing">0.06</item>
         <item name="android:textAllCaps">true</item>
     </style>
@@ -644,7 +655,7 @@
         <item name="fontFamily">sans-serif</item>
         <item name="android:textSize">15sp</item>
         <item name="android:letterSpacing">0</item>
-        <item name="android:textColor">@color/color_text_tertiary</item>
+        <item name="android:textColor">@color/color_text_secondary</item>
     </style>
 
     <!-- Shape Appearances -->

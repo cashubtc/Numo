@@ -89,7 +89,7 @@
                 android:textAppearance="@style/Text.Badge"
                 android:fontFamily="monospace"
                 android:maxLines="1"
-                android:textColor="@color/color_text_tertiary"
+                android:textColor="@color/color_text_secondary"
                 tools:text="mint.minibits.cash/Bitcoin" />
 
         </LinearLayout>

@@ -272,7 +272,7 @@ class SelectionItemsAdapter(
                 if (isCustomVariation) {
                     variationView.setTextColor(itemView.context.getColor(R.color.color_accent_blue))
                 } else {
-                    variationView.setTextColor(itemView.context.getColor(R.color.color_text_tertiary))
+                    variationView.setTextColor(itemView.context.getColor(R.color.color_text_secondary))
                 }
             } else {
                 variationView.visibility = View.GONE
