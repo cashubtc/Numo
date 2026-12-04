@@ -16,6 +16,7 @@ import com.electricdreams.numo.core.model.Amount
 import com.electricdreams.numo.core.util.LightningAddressManager
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawSettingsManager
+import com.google.android.material.chip.Chip
 import java.util.concurrent.TimeUnit
 import org.cashudevkit.CurrencyUnit
 import org.cashudevkit.MintUrl
@@ -274,6 +275,7 @@ class WithdrawActivityTest {
 
         launch { activity ->
             assertEquals(activity.getString(R.string.withdraw_auto_status_off), text(activity, R.id.auto_withdraw_status))
+            assertEquals(activity.getColor(R.color.color_text_tertiary), dot(activity))
         }
 
         settings.setGloballyEnabled(true)
@@ -283,6 +285,7 @@ class WithdrawActivityTest {
                 activity.getString(R.string.withdraw_auto_status_needs_address),
                 text(activity, R.id.auto_withdraw_status)
             )
+            assertEquals(activity.getColor(R.color.color_error), dot(activity))
         }
 
         settings.setDefaultLightningAddress("shop@wallet.com")
@@ -292,6 +295,7 @@ class WithdrawActivityTest {
                 activity.getString(R.string.withdraw_auto_status_on, sats(50_000)),
                 text(activity, R.id.auto_withdraw_status)
             )
+            assertEquals(activity.getColor(R.color.color_primary), dot(activity))
         }
     }
 
@@ -331,6 +335,10 @@ class WithdrawActivityTest {
     private fun sats(value: Long) = Amount(value, Amount.Currency.BTC).toString()
 
     private fun text(activity: WithdrawActivity, id: Int) = activity.findViewById<TextView>(id).text.toString()
+
+    /** The auto-withdraw chip's dot color. */
+    private fun dot(activity: WithdrawActivity) =
+        activity.findViewById<Chip>(R.id.auto_withdraw_status).chipIconTint?.defaultColor
 
     private fun button(activity: WithdrawActivity, id: Int) = activity.findViewById<Button>(id)
 
