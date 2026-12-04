@@ -106,7 +106,7 @@ class WithdrawActivity : AppCompatActivity() {
             bindBalance(total)
             if (!hasLoaded) {
                 hasLoaded = true
-                listOf(binding.balanceText, binding.fiatText, binding.destinationText).forEach {
+                listOf(binding.balanceText, binding.fiatText, binding.emptyHint).forEach {
                     it.animate().alpha(1f).setDuration(FADE_MS).setInterpolator(LinearOutSlowInInterpolator()).start()
                 }
             }
@@ -126,12 +126,7 @@ class WithdrawActivity : AppCompatActivity() {
             binding.fiatText.visibility = View.INVISIBLE
         }
 
-        val address = LightningAddressManager.getInstance(this).getLightningAddress()
-        binding.destinationText.text = when {
-            total <= 0 -> getString(R.string.withdraw_hub_empty)
-            address.isNotBlank() -> getString(R.string.withdraw_hub_ready_to_address, address)
-            else -> getString(R.string.withdraw_hub_ready_to_wallet)
-        }
+        binding.emptyHint.visibility = if (total <= 0) View.VISIBLE else View.GONE
         setActionsEnabled(total > 0)
     }
 
@@ -201,7 +196,7 @@ class WithdrawActivity : AppCompatActivity() {
     private fun setHeadlineAlpha(alpha: Float) {
         binding.balanceText.alpha = alpha
         binding.fiatText.alpha = alpha
-        binding.destinationText.alpha = alpha
+        binding.emptyHint.alpha = alpha
     }
 
     companion object {

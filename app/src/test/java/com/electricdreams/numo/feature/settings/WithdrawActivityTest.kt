@@ -75,7 +75,7 @@ class WithdrawActivityTest {
         launch { activity ->
             awaitBalance(activity)
             assertEquals(Amount(0, Amount.Currency.BTC).toString(), text(activity, R.id.balance_text))
-            assertEquals(activity.getString(R.string.withdraw_hub_empty), text(activity, R.id.destination_text))
+            assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.empty_hint).visibility)
             assertFalse(activity.findViewById<Button>(R.id.send_button).isEnabled)
             assertFalse(activity.findViewById<Button>(R.id.export_button).isEnabled)
             assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.recent_empty_text).visibility)

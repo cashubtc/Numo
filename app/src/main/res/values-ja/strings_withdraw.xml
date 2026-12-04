@@ -1,7 +1,5 @@
 <resources>
     <string name="withdraw_hub_title">出金</string>
-    <string name="withdraw_hub_ready_to_address">%1$s に送金できます</string>
-    <string name="withdraw_hub_ready_to_wallet">ウォレットに送金できます</string>
     <string name="withdraw_hub_empty">売上の資金はここに表示されます。</string>
     <string name="withdraw_hub_send">ウォレットに送金</string>
     <string name="withdraw_hub_export">ecashとしてエクスポート</string>
