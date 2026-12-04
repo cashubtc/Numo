@@ -42,7 +42,10 @@ import com.electricdreams.numo.ui.util.isAnimationEnabled
  * as it opens, sends in place, and keeps every outcome here: a refusal offers Try again, To
  * sends it somewhere else, and once a payment might have left (pending, or the mint stopped
  * answering) nothing offers to send again. A paid withdrawal goes on to checkout's result
- * screen. As an ecash token it says what a token means, and Create token goes on to the token.
+ * screen. An ecash token chosen on To (after its own sheet) goes straight on to the token.
+ *
+ * Opened from To, To stays behind it: Back returns there, and so does tapping To, which is
+ * how the destination changes. Opened from the keypad (a scanned invoice), To opens on top.
  *
  * The keypad hears back where the money went, and whether the withdrawal ended, so it shows
  * the destination it ended on and starts over after a withdrawal.
@@ -72,9 +75,6 @@ class WithdrawConfirmActivity : AppCompatActivity() {
     private lateinit var mintUrl: String
     private lateinit var destination: WithdrawDestination
 
-    /** An ecash token instead of [destination]; To can switch between the two. */
-    private var ecash = false
-
     /** The token screen was opened: the money is leaving as a token. */
     private var tokenStarted = false
     private var typedAmount = 0L
@@ -103,8 +103,9 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val data = result.data
             if (result.resultCode != RESULT_OK || data == null) return@registerForActivityResult
+            // A token, already confirmed on To's sheet: made now, for the amount typed.
             if (data.getBooleanExtra(WithdrawLightningActivity.EXTRA_ECASH, false)) {
-                changeToEcash()
+                createToken()
                 return@registerForActivityResult
             }
             val parsed = parse(data.getStringExtra(WithdrawLightningActivity.EXTRA_DESTINATION).orEmpty())
@@ -129,7 +130,6 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         balance = intent.getLongExtra(EXTRA_BALANCE, 0)
         val raw = savedInstanceState?.getString(STATE_DESTINATION) ?: intent.getStringExtra(EXTRA_DESTINATION)
         destination = parse(raw.orEmpty())
-        ecash = savedInstanceState?.getBoolean(STATE_ECASH) ?: intent.getBooleanExtra(EXTRA_ECASH, false)
         amount = amountFor(destination)
 
         binding.topBar.onNavClick { onBackPressedDispatcher.onBackPressed() }
@@ -159,7 +159,6 @@ class WithdrawConfirmActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_DESTINATION, raw(destination))
-        outState.putBoolean(STATE_ECASH, ecash)
         outState.putString(STATE_QUOTE_ID, quoteId)
         outState.putLong(STATE_FEE_RESERVE, feeReserve ?: -1)
         outState.putString(STATE_HISTORY_ID, historyEntryId)
@@ -175,18 +174,14 @@ class WithdrawConfirmActivity : AppCompatActivity() {
 
     /** The amount, its price and where it goes: what To can change. */
     private fun bindDestination() {
-        binding.topBar.setTitle(getString(if (ecash) R.string.withdraw_ecash_title else R.string.withdraw_send_title))
+        binding.topBar.setTitle(getString(R.string.withdraw_send_title))
         binding.amountText.text = WithdrawUi.sats(amount)
         // Without a price yet, no fiat line: "$0.00" under a real amount would be wrong.
         val priceWorker = BitcoinPriceWorker.getInstance(this)
         val hasPrice = priceWorker.getCurrentPrice() > 0
         binding.fiatText.visibility = if (hasPrice) View.VISIBLE else View.INVISIBLE
         if (hasPrice) binding.fiatText.text = priceWorker.formatFiatAmount(priceWorker.satoshisToFiat(amount))
-        binding.toValue.text = if (ecash) getString(R.string.withdraw_ecash_result_caption) else destinationLabel()
-        // A token goes over no network: no fee to fetch, so no fee or total rows. It is a
-        // bearer note, which the line over Create token says on every screen size.
-        binding.feeRow.isVisible = !ecash
-        binding.totalRow.isVisible = !ecash
+        binding.toValue.text = destinationLabel()
         bindFee()
     }
 
@@ -218,7 +213,13 @@ class WithdrawConfirmActivity : AppCompatActivity() {
     // ── Destination ───────────────────────────────────────────────────────────
 
     private fun openToScreen() {
-        // From a token back to Lightning, the field starts on the saved address.
+        if (intent.getBooleanExtra(EXTRA_FROM_TO, false)) {
+            // To is right behind this screen, still showing where it goes: changing that is
+            // going back to it. The row is off once money may have left, so nothing has.
+            setResult(RESULT_OK, Intent().putExtra(EXTRA_DESTINATION, raw(destination)).putExtra(EXTRA_ENDED, false))
+            finish()
+            return
+        }
         val current = raw(destination).ifBlank { lightningAddressManager.getLightningAddress() }
         toLauncher.launch(
             Intent(this, WithdrawLightningActivity::class.java)
@@ -230,16 +231,8 @@ class WithdrawConfirmActivity : AppCompatActivity() {
 
     /** Somewhere else, from To: a new quote, and a new record if this one was already tried. */
     private fun changeDestination(parsed: WithdrawDestination) {
-        if (parsed == destination && !ecash) return
+        if (parsed == destination) return
         destination = parsed
-        ecash = false
-        startOver()
-    }
-
-    /** A token instead, from To. */
-    private fun changeToEcash() {
-        if (ecash) return
-        ecash = true
         startOver()
     }
 
@@ -254,22 +247,18 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         startQuote()
     }
 
-    /** An invoice that names its own amount is paid for that amount; a token, the one typed. */
+    /** An invoice that names its own amount is paid for that amount. */
     private fun amountFor(d: WithdrawDestination): Long =
-        (d as? WithdrawDestination.Invoice)?.amountSats?.takeUnless { ecash } ?: typedAmount
+        (d as? WithdrawDestination.Invoice)?.amountSats ?: typedAmount
 
     // ── Quote ─────────────────────────────────────────────────────────────────
 
     /**
      * A quote for an amount the balance can't cover would only be refused, so it isn't asked
-     * for. A token needs none: it is ready at once.
+     * for.
      */
     private fun startQuote() {
-        when {
-            amount > balance -> setState(State.INSUFFICIENT)
-            ecash -> setState(State.READY)
-            else -> fetchQuote()
-        }
+        if (amount > balance) setState(State.INSUFFICIENT) else fetchQuote()
     }
 
     /** Asks the mint for a quote; [thenSend] carries on to the melt when the fee hasn't grown. */
@@ -325,7 +314,7 @@ class WithdrawConfirmActivity : AppCompatActivity() {
 
     private fun onPrimaryAction() {
         when (state) {
-            State.READY -> if (ecash) createToken() else melt()
+            State.READY -> melt()
             State.REFUSED -> fetchQuote(thenSend = true)
             State.QUOTE_FAILED -> if (quoteProblem == QuoteProblem.DECLINED) openToScreen() else fetchQuote()
             State.INSUFFICIENT, State.PENDING, State.UNCONFIRMED -> finish()
@@ -353,14 +342,18 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         }
     }
 
-    /** The token screen makes the token, saves it and shows it; the keypad starts over. */
+    /**
+     * The token screen makes the token, saves it and shows it; the keypad starts over. It is for
+     * the amount typed, even when the invoice that was here named its own.
+     */
     private fun createToken() {
+        quoteJob?.cancel()
         tokenStarted = true
         publishResult()
         startActivity(
             Intent(this, WithdrawEcashActivity::class.java)
                 .putExtra(WithdrawEcashActivity.EXTRA_MINT_URL, mintUrl)
-                .putExtra(WithdrawEcashActivity.EXTRA_AMOUNT, amount)
+                .putExtra(WithdrawEcashActivity.EXTRA_AMOUNT, typedAmount)
         )
         finish()
     }
@@ -418,7 +411,7 @@ class WithdrawConfirmActivity : AppCompatActivity() {
             RESULT_OK,
             Intent()
                 // A token has no destination for the keypad to show.
-                .putExtra(EXTRA_DESTINATION, if (ecash) "" else raw(destination))
+                .putExtra(EXTRA_DESTINATION, if (tokenStarted) "" else raw(destination))
                 .putExtra(EXTRA_ENDED, ended)
         )
     }
@@ -461,11 +454,7 @@ class WithdrawConfirmActivity : AppCompatActivity() {
             } else {
                 getString(R.string.withdraw_send_amount, WithdrawUi.sats(amount))
             }
-            State.READY -> if (ecash) {
-                getString(R.string.withdraw_ecash_create)
-            } else {
-                getString(R.string.withdraw_send_amount, WithdrawUi.sats(amount))
-            }
+            State.READY -> getString(R.string.withdraw_send_amount, WithdrawUi.sats(amount))
             State.SENDING -> getString(R.string.withdraw_sending)
             // Asking again can't change a no; the fix is somewhere else to send it.
             State.QUOTE_FAILED -> getString(
@@ -498,12 +487,7 @@ class WithdrawConfirmActivity : AppCompatActivity() {
             State.UNCONFIRMED -> showFootnote(getString(R.string.withdraw_outcome_unconfirmed), R.color.color_text_primary)
             // Keep an outcome visible while retrying; clear it only once ready again.
             State.SENDING, State.QUOTING -> Unit
-            // A token is a bearer note: said right over Create token.
-            State.READY -> if (ecash) {
-                showFootnote(getString(R.string.withdraw_ecash_confirm_message), R.color.color_text_secondary, reveal = false)
-            } else {
-                hideFootnote()
-            }
+            State.READY -> hideFootnote()
         }
     }
 
@@ -581,11 +565,10 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         /** Out: the withdrawal was sent, refused, or may have left, so the keypad starts over. */
         const val EXTRA_ENDED = "ended"
 
-        /** In: an ecash token instead of a Lightning destination. */
-        const val EXTRA_ECASH = "ecash"
+        /** In: opened from To, which stays behind this screen. */
+        const val EXTRA_FROM_TO = "from_to"
 
         private const val STATE_DESTINATION = "destination"
-        private const val STATE_ECASH = "ecash"
         private const val STATE_PROBLEM = "quote_problem"
         private const val STATE_QUOTE_ID = "quote_id"
         private const val STATE_FEE_RESERVE = "fee_reserve"
@@ -600,10 +583,15 @@ class WithdrawConfirmActivity : AppCompatActivity() {
             putBoolean(EXTRA_SHOW_FROM, showFrom)
         }
 
-        fun intent(context: Context, args: Bundle, destination: String, ecash: Boolean = false): Intent =
+        fun intent(
+            context: Context,
+            args: Bundle,
+            destination: String,
+            fromTo: Boolean = false,
+        ): Intent =
             Intent(context, WithdrawConfirmActivity::class.java)
                 .putExtras(args)
                 .putExtra(EXTRA_DESTINATION, destination)
-                .putExtra(EXTRA_ECASH, ecash)
+                .putExtra(EXTRA_FROM_TO, fromTo)
     }
 }
