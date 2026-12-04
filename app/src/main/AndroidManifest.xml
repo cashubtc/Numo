@@ -588,6 +588,7 @@
             android:exported="false"
             android:label="@string/stripe_card_settings_title"
             android:theme="@style/Theme.Numo.Settings"
+            android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:parentActivityName=".feature.settings.SettingsActivity"
             android:windowSoftInputMode="adjustResize">
@@ -600,6 +601,7 @@
             android:exported="false"
             android:label="@string/stripe_card_setup_title"
             android:theme="@style/Theme.Numo.Settings"
+            android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:parentActivityName=".feature.settings.StripeCardSettingsActivity"
             android:windowSoftInputMode="adjustResize">
@@ -612,6 +614,7 @@
             android:exported="false"
             android:label="@string/stripe_card_check_title"
             android:theme="@style/Theme.Numo.Settings"
+            android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:parentActivityName=".feature.settings.StripeCardSettingsActivity">
             <meta-data
@@ -623,6 +626,7 @@
             android:exported="false"
             android:label="@string/btcpay_settings_title"
             android:theme="@style/Theme.Numo.Settings"
+            android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:parentActivityName=".feature.settings.SettingsActivity"
             android:windowSoftInputMode="adjustResize">
