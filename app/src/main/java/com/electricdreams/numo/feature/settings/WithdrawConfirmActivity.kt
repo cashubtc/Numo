@@ -39,13 +39,15 @@ import com.electricdreams.numo.ui.util.isAnimationEnabled
 
 /**
  * Confirms a withdrawal on its own screen, the step after To. Over Lightning it fetches the fee
- * as it opens, sends in place, and keeps every outcome here: a refusal offers Try again, To
- * sends it somewhere else, and once a payment might have left (pending, or the mint stopped
- * answering) nothing offers to send again. A paid withdrawal goes on to checkout's result
+ * as it opens, the fee row's bolt a spinner until it lands, sends in place, and keeps every
+ * outcome here: a refusal offers Try again, an invoice the mint won't pay offers somewhere
+ * else, and once a payment might have left (pending, or the mint stopped answering) nothing
+ * offers to send again. A paid withdrawal goes on to checkout's result
  * screen. An ecash token chosen on To (after its own sheet) goes straight on to the token.
  *
- * Opened from To, To stays behind it: Back returns there, and so does tapping To, which is
- * how the destination changes. Opened from the keypad (a scanned invoice), To opens on top.
+ * To only says where it goes: it was chosen on the step before, and Back changes it. Opened
+ * from To, To stays behind this screen, so Back (or Send somewhere else) returns there; opened
+ * from the keypad (a scanned invoice), Send somewhere else opens To on top.
  *
  * The keypad hears back where the money went, and whether the withdrawal ended, so it shows
  * the destination it ended on and starts over after a withdrawal.
@@ -77,6 +79,9 @@ class WithdrawConfirmActivity : AppCompatActivity() {
 
     /** The token screen was opened: the money is leaving as a token. */
     private var tokenStarted = false
+
+    /** Whether the fee row shows its spinner, or null before it first draws. */
+    private var feeLoading: Boolean? = null
     private var typedAmount = 0L
     private var amount = 0L
     private var balance = 0L
@@ -134,7 +139,6 @@ class WithdrawConfirmActivity : AppCompatActivity() {
 
         binding.topBar.onNavClick { onBackPressedDispatcher.onBackPressed() }
         onBackPressedDispatcher.addCallback(this, holdWhileSending)
-        binding.toRow.setOnClickListener { openToScreen() }
         binding.sendButton.setOnClickListener { onPrimaryAction() }
         bindStatic(intent.getBooleanExtra(EXTRA_SHOW_FROM, false))
 
@@ -188,6 +192,9 @@ class WithdrawConfirmActivity : AppCompatActivity() {
     /** The mint reserves the fee up front and refunds what routing didn't use: both are upper bounds. */
     private fun bindFee() {
         val fee = feeReserve
+        val loading = fee == null && state == State.QUOTING
+        val landed = feeLoading == true && !loading
+        showFeeLoading(loading)
         when {
             fee == null -> {
                 binding.feeValue.text = getString(
@@ -208,6 +215,44 @@ class WithdrawConfirmActivity : AppCompatActivity() {
                 binding.feeNote.visibility = View.INVISIBLE
             }
         }
+        // What the fee changes arrives together, fading in where it stands: these are numbers
+        // to read, so they don't move.
+        if (landed && isAnimationEnabled()) {
+            WithdrawUi.settleIn(listOf(binding.feeValue, binding.feeNote, binding.totalValue), distancePx = 0f)
+        }
+    }
+
+    /**
+     * While the mint works out the fee, the fee row's bolt is a spinner. When the fee lands the
+     * spinner draws its ring in toward the centre, Material's own hide, and the bolt grows out
+     * of that centre; asking again turns it back. Remove animations swaps them at once.
+     */
+    private fun showFeeLoading(loading: Boolean) {
+        if (feeLoading == loading) return
+        val first = feeLoading == null
+        feeLoading = loading
+        val spinner = binding.feeSpinner
+        val bolt = binding.feeIcon
+        bolt.animate().cancel()
+        if (first || !isAnimationEnabled() || !binding.root.isAttachedToWindow) {
+            spinner.visibility = if (loading) View.VISIBLE else View.GONE
+            bolt.alpha = if (loading) 0f else 1f
+            bolt.scaleX = 1f
+            bolt.scaleY = 1f
+            return
+        }
+        if (loading) {
+            spinner.show()
+            bolt.animate().alpha(0f).scaleX(FEE_ICON_SCALE).scaleY(FEE_ICON_SCALE)
+                .setDuration(FEE_ICON_EXIT_MS).setInterpolator(standardInterpolator).start()
+        } else {
+            spinner.hide()
+            bolt.alpha = 0f
+            bolt.scaleX = FEE_ICON_SCALE
+            bolt.scaleY = FEE_ICON_SCALE
+            bolt.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(FEE_REVEAL_MS).setInterpolator(enterInterpolator).start()
+        }
     }
 
     // ── Destination ───────────────────────────────────────────────────────────
@@ -215,7 +260,7 @@ class WithdrawConfirmActivity : AppCompatActivity() {
     private fun openToScreen() {
         if (intent.getBooleanExtra(EXTRA_FROM_TO, false)) {
             // To is right behind this screen, still showing where it goes: changing that is
-            // going back to it. The row is off once money may have left, so nothing has.
+            // going back to it. Only a refused invoice asks, before anything has left.
             setResult(RESULT_OK, Intent().putExtra(EXTRA_DESTINATION, raw(destination)).putExtra(EXTRA_ENDED, false))
             finish()
             return
@@ -439,11 +484,6 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         // A payment in flight can't be backed out of, and nothing on this screen can change it.
         holdWhileSending.isEnabled = sending
         binding.topBar.setNavEnabled(!sending)
-        // To works until a payment is on its way (a new destination just asks for a new quote).
-        // Once one may have left, its chevron goes too, as nothing here can redirect it.
-        val mayHaveLeft = state == State.PENDING || state == State.UNCONFIRMED
-        binding.toRow.isEnabled = !sending && !mayHaveLeft
-        binding.toChevron.visibility = if (mayHaveLeft) View.INVISIBLE else View.VISIBLE
 
         // Asking again after a failed quote keeps the failure in view and works in the button,
         // so its line doesn't vanish and come back for a retry that may fail the same way.
@@ -546,6 +586,11 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         // Checkout's QR reveal: 180ms on Material 3's emphasized decelerate.
         private const val FOOTNOTE_REVEAL_MS = 180L
 
+        // The fee row's bolt grows back from a little under its size, as its spinner closes.
+        private const val FEE_REVEAL_MS = 180L
+        private const val FEE_ICON_EXIT_MS = 120L
+        private const val FEE_ICON_SCALE = 0.9f
+
         // NUT error codes: the mint answered and refused. CDK's own failures (a request that
         // never reached the mint, a Lightning address that didn't answer) are 50000 and up.
         private val NUT_ERROR_CODES = 10_000 until 50_000
@@ -553,6 +598,7 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         // How CDK names the Lightning address lookup when that step fails.
         private const val LIGHTNING_ADDRESS_STEP = "Lightning address"
         private val enterInterpolator = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
+        private val standardInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
 
         const val EXTRA_MINT_URL = "mint_url"
         const val EXTRA_AMOUNT = "amount"
