@@ -2,7 +2,7 @@ package com.electricdreams.numo.feature.settings
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Rect
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.util.Log
 import android.view.View
@@ -10,22 +10,22 @@ import android.view.animation.PathInterpolator
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.ColorRes
-import androidx.annotation.DrawableRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.HapticFeedbackConstantsCompat
 import androidx.core.view.ViewCompat
-import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.cashudevkit.FfiException
 import org.cashudevkit.MeltQuote
 
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.dev.WalletLogger
+import com.electricdreams.numo.core.network.ConnectivityMonitor
 import com.electricdreams.numo.core.update.holdPaymentScreen
 import com.electricdreams.numo.core.update.launchPaymentOperation
 import com.electricdreams.numo.core.util.LightningAddressManager
@@ -51,6 +51,21 @@ class WithdrawConfirmActivity : AppCompatActivity() {
 
     private enum class State { QUOTING, QUOTE_FAILED, INSUFFICIENT, READY, SENDING, REFUSED, PENDING, UNCONFIRMED }
 
+    /** Why there is no fee to show, in the merchant's terms rather than the mint's. */
+    private enum class QuoteProblem {
+        /** The device has no internet. */
+        OFFLINE,
+
+        /** The Lightning address's own server didn't answer (a typo, or it is down). */
+        ADDRESS,
+
+        /** The mint answered and won't pay it (an expired or paid invoice, an amount limit). */
+        DECLINED,
+
+        /** The mint itself didn't answer. */
+        MINT,
+    }
+
     private lateinit var binding: ActivityWithdrawConfirmBinding
     private lateinit var lightningAddressManager: LightningAddressManager
 
@@ -70,7 +85,14 @@ class WithdrawConfirmActivity : AppCompatActivity() {
     private var feeReserve: Long? = null
     private var historyEntryId: String? = null
     private var state = State.QUOTING
+    private var quoteProblem = QuoteProblem.MINT
     private var quoteJob: Job? = null
+
+    /** An outcome or a token's terms is showing over the button. */
+    private var footnoteShown = false
+
+    /** The rows' own value color, which a row at fault leaves for red and returns to. */
+    private lateinit var rowValueColors: ColorStateList
 
     /** While a payment is in flight Back waits: nothing on this screen can change it. */
     private val holdWhileSending = object : OnBackPressedCallback(false) {
@@ -98,6 +120,7 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         CashuWalletManager.init(this)
         binding = ActivityWithdrawConfirmBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        rowValueColors = binding.toValue.textColors
         applySettingsWindowInsets(this, binding.root)
         lightningAddressManager = LightningAddressManager.getInstance(this)
 
@@ -123,6 +146,7 @@ class WithdrawConfirmActivity : AppCompatActivity() {
             // Recreated mid-send: the melt finishes in the background, but this screen can no
             // longer know how, so it must not offer to send again.
             state = if (saved == State.SENDING) State.UNCONFIRMED else saved
+            quoteProblem = QuoteProblem.valueOf(savedInstanceState.getString(STATE_PROBLEM, QuoteProblem.MINT.name))
             bindFee()
             render()
             if (state == State.QUOTING) fetchQuote()
@@ -140,6 +164,7 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         outState.putLong(STATE_FEE_RESERVE, feeReserve ?: -1)
         outState.putString(STATE_HISTORY_ID, historyEntryId)
         outState.putString(STATE_NAME, state.name)
+        outState.putString(STATE_PROBLEM, quoteProblem.name)
     }
 
     private fun bindStatic(showFrom: Boolean) {
@@ -162,7 +187,6 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         // bearer note, which the line over Create token says on every screen size.
         binding.feeRow.isVisible = !ecash
         binding.totalRow.isVisible = !ecash
-        binding.ecashNote.isVisible = ecash
         bindFee()
     }
 
@@ -225,7 +249,7 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         quoteId = null
         feeReserve = null
         historyEntryId = null
-        clearStatus()
+        hideFootnote()
         bindDestination()
         startQuote()
     }
@@ -258,6 +282,7 @@ class WithdrawConfirmActivity : AppCompatActivity() {
                 WithdrawMelt.quote(this@WithdrawConfirmActivity, mintUrl, destination, amount)
             } catch (e: Exception) {
                 Log.e(TAG, "Unable to get melt quote", e)
+                quoteProblem = problemFor(e)
                 setState(if (thenSend) State.REFUSED else State.QUOTE_FAILED)
                 if (thenSend) WithdrawUi.snackbar(binding.sendButton, getString(R.string.withdraw_error_quote))
                 return@launchPaymentOperation
@@ -280,13 +305,29 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * What went wrong, from the failure's own words. A Lightning address is looked up on its
+     * own server before the mint is asked, and CDK names that step; a NUT code means the mint
+     * answered and said no; anything else is the mint not answering. Offline trumps them all.
+     */
+    private fun problemFor(error: Exception): QuoteProblem {
+        val code = (error as? FfiException.Cdk)?.code?.toInt()
+        return when {
+            !ConnectivityMonitor.getInstance(this).isOnlineNow() -> QuoteProblem.OFFLINE
+            code != null && code in NUT_ERROR_CODES -> QuoteProblem.DECLINED
+            destination is WithdrawDestination.LightningAddress &&
+                error.message.orEmpty().contains(LIGHTNING_ADDRESS_STEP, ignoreCase = true) -> QuoteProblem.ADDRESS
+            else -> QuoteProblem.MINT
+        }
+    }
+
     // ── Melt ──────────────────────────────────────────────────────────────────
 
     private fun onPrimaryAction() {
         when (state) {
             State.READY -> if (ecash) createToken() else melt()
             State.REFUSED -> fetchQuote(thenSend = true)
-            State.QUOTE_FAILED -> fetchQuote()
+            State.QUOTE_FAILED -> if (quoteProblem == QuoteProblem.DECLINED) openToScreen() else fetchQuote()
             State.INSUFFICIENT, State.PENDING, State.UNCONFIRMED -> finish()
             State.QUOTING, State.SENDING -> Unit
         }
@@ -398,7 +439,7 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         publishResult()
     }
 
-    private fun isRetryingQuote() = state == State.QUOTING && binding.statusCard.isVisible
+    private fun isRetryingQuote() = state == State.QUOTING && footnoteShown
 
     private fun render() {
         val sending = state == State.SENDING
@@ -412,7 +453,7 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         binding.toChevron.visibility = if (mayHaveLeft) View.INVISIBLE else View.VISIBLE
 
         // Asking again after a failed quote keeps the failure in view and works in the button,
-        // so the card doesn't vanish and come back for a retry that may fail the same way.
+        // so its line doesn't vanish and come back for a retry that may fail the same way.
         val retrying = isRetryingQuote()
         val label = when (state) {
             State.QUOTING -> if (retrying) {
@@ -426,7 +467,11 @@ class WithdrawConfirmActivity : AppCompatActivity() {
                 getString(R.string.withdraw_send_amount, WithdrawUi.sats(amount))
             }
             State.SENDING -> getString(R.string.withdraw_sending)
-            State.REFUSED, State.QUOTE_FAILED -> getString(R.string.withdraw_try_again)
+            // Asking again can't change a no; the fix is somewhere else to send it.
+            State.QUOTE_FAILED -> getString(
+                if (quoteProblem == QuoteProblem.DECLINED) R.string.withdraw_send_elsewhere else R.string.withdraw_try_again
+            )
+            State.REFUSED -> getString(R.string.withdraw_try_again)
             State.INSUFFICIENT -> getString(R.string.withdraw_change_amount)
             State.PENDING, State.UNCONFIRMED -> getString(R.string.withdraw_done)
         }
@@ -435,59 +480,68 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         if (sending) binding.sendButton.isEnabled = true
         binding.sendButton.isClickable = !sending && state != State.QUOTING
 
+        // The row at fault turns red, so the eye lands on what to fix.
+        val destinationAtFault = state == State.QUOTE_FAILED &&
+            (quoteProblem == QuoteProblem.ADDRESS || quoteProblem == QuoteProblem.DECLINED)
+        binding.toValue.setTextColor(if (destinationAtFault) errorColor() else rowValueColors)
+        binding.totalValue.setTextColor(if (state == State.INSUFFICIENT) errorColor() else rowValueColors)
+
         when (state) {
-            State.REFUSED -> showStatus(
-                R.drawable.ic_warning, R.color.color_error,
-                getString(R.string.withdraw_failed_title), getString(R.string.withdraw_failed_body_confirm)
+            State.QUOTE_FAILED -> showFootnote(getString(quoteProblemText()), R.color.color_error)
+            State.REFUSED -> showFootnote(getString(R.string.withdraw_outcome_refused), R.color.color_error)
+            State.INSUFFICIENT -> showFootnote(
+                getString(R.string.withdraw_outcome_insufficient, WithdrawUi.sats((balance - (feeReserve ?: 0L)).coerceAtLeast(0))),
+                R.color.color_error
             )
-            State.QUOTE_FAILED -> showStatus(
-                R.drawable.ic_warning, R.color.color_error,
-                getString(R.string.withdraw_quote_failed_title), getString(R.string.withdraw_quote_failed_body)
-            )
-            State.INSUFFICIENT -> showStatus(
-                R.drawable.ic_warning, R.color.color_warning,
-                getString(R.string.withdraw_insufficient_title),
-                getString(R.string.withdraw_error_insufficient, WithdrawUi.sats((balance - (feeReserve ?: 0L)).coerceAtLeast(0)))
-            )
-            State.PENDING -> showStatus(
-                R.drawable.ic_pending, R.color.color_warning,
-                getString(R.string.withdraw_pending_title), getString(R.string.withdraw_pending_body)
-            )
-            State.UNCONFIRMED -> showStatus(
-                R.drawable.ic_warning, R.color.color_warning,
-                getString(R.string.withdraw_unconfirmed_title), getString(R.string.withdraw_unconfirmed_body)
-            )
+            // Not errors: the money may be on its way, which is said plainly, not in red.
+            State.PENDING -> showFootnote(getString(R.string.withdraw_outcome_pending), R.color.color_text_primary)
+            State.UNCONFIRMED -> showFootnote(getString(R.string.withdraw_outcome_unconfirmed), R.color.color_text_primary)
             // Keep an outcome visible while retrying; clear it only once ready again.
             State.SENDING, State.QUOTING -> Unit
-            State.READY -> clearStatus()
+            // A token is a bearer note: said right over Create token.
+            State.READY -> if (ecash) {
+                showFootnote(getString(R.string.withdraw_ecash_confirm_message), R.color.color_text_secondary, reveal = false)
+            } else {
+                hideFootnote()
+            }
         }
     }
 
-    /**
-     * The card opens under the rows, into the space above the button, so nothing on the screen
-     * moves for it. It eases in, as checkout's QR does.
-     */
-    private fun showStatus(@DrawableRes icon: Int, @ColorRes tint: Int, title: String, body: String) {
-        binding.statusIcon.setImageResource(icon)
-        binding.statusIcon.imageTintList = ContextCompat.getColorStateList(this, tint)
-        binding.statusTitle.text = title
-        binding.statusBody.text = body
-        val card = binding.statusCard
-        val animate = isAnimationEnabled()
-        // On a small phone the rows can fill the screen; bring the outcome (new, or a new
-        // one in its place) into view, so the button's label never changes without its reason.
-        card.doOnLayout { it.requestRectangleOnScreen(Rect(0, 0, it.width, it.height), !animate) }
-        if (card.isVisible) return
-        card.isVisible = true
-        if (!animate) return
-        card.alpha = 0f
-        card.animate().alpha(1f).setDuration(STATUS_REVEAL_MS).setInterpolator(enterInterpolator).start()
+    private fun quoteProblemText(): Int = when (quoteProblem) {
+        QuoteProblem.OFFLINE -> R.string.withdraw_outcome_offline
+        QuoteProblem.ADDRESS -> R.string.withdraw_outcome_address
+        QuoteProblem.DECLINED -> if (destination is WithdrawDestination.Invoice) {
+            R.string.withdraw_outcome_invoice
+        } else {
+            R.string.withdraw_outcome_declined
+        }
+        QuoteProblem.MINT -> R.string.withdraw_outcome_mint
     }
 
-    private fun clearStatus() {
-        binding.statusCard.animate().cancel()
-        binding.statusCard.alpha = 1f
-        binding.statusCard.visibility = View.GONE
+    private fun errorColor(): ColorStateList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.color_error))
+
+    /**
+     * One plain line over the button: no card, no icon. It grows the pinned bottom upward, so
+     * nothing above it moves, and a new outcome eases in as checkout's QR does. [reveal] is
+     * off for what is there from the start, such as a token's terms.
+     */
+    private fun showFootnote(text: String, @ColorRes color: Int, reveal: Boolean = true) {
+        val footnote = binding.footnote
+        footnote.text = text
+        footnote.setTextColor(ContextCompat.getColor(this, color))
+        footnoteShown = true
+        if (footnote.isVisible) return
+        footnote.isVisible = true
+        if (!reveal || !isAnimationEnabled()) return
+        footnote.alpha = 0f
+        footnote.animate().alpha(1f).setDuration(FOOTNOTE_REVEAL_MS).setInterpolator(enterInterpolator).start()
+    }
+
+    private fun hideFootnote() {
+        footnoteShown = false
+        binding.footnote.animate().cancel()
+        binding.footnote.alpha = 1f
+        binding.footnote.visibility = View.GONE
     }
 
     private fun destinationLabel(): String = raw(destination)
@@ -506,7 +560,14 @@ class WithdrawConfirmActivity : AppCompatActivity() {
         private const val TAG = "WithdrawConfirm"
         private const val UI_WAIT_MS = 20_000L
         // Checkout's QR reveal: 180ms on Material 3's emphasized decelerate.
-        private const val STATUS_REVEAL_MS = 180L
+        private const val FOOTNOTE_REVEAL_MS = 180L
+
+        // NUT error codes: the mint answered and refused. CDK's own failures (a request that
+        // never reached the mint, a Lightning address that didn't answer) are 50000 and up.
+        private val NUT_ERROR_CODES = 10_000 until 50_000
+
+        // How CDK names the Lightning address lookup when that step fails.
+        private const val LIGHTNING_ADDRESS_STEP = "Lightning address"
         private val enterInterpolator = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
 
         const val EXTRA_MINT_URL = "mint_url"
@@ -525,6 +586,7 @@ class WithdrawConfirmActivity : AppCompatActivity() {
 
         private const val STATE_DESTINATION = "destination"
         private const val STATE_ECASH = "ecash"
+        private const val STATE_PROBLEM = "quote_problem"
         private const val STATE_QUOTE_ID = "quote_id"
         private const val STATE_FEE_RESERVE = "fee_reserve"
         private const val STATE_HISTORY_ID = "history_entry_id"

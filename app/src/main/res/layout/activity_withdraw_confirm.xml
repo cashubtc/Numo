@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Confirm a withdrawal on its own screen, after the To step: the amount as the headline, the
-     record's rows (To changes the destination), any outcome in the attention card under them,
-     and one button that says what happens. The card opens into the space above the button, so
-     nothing on the screen moves for it. An ecash token has no fee or total, and the line over
-     its button says what a token means. -->
+     record's rows (To changes the destination), and one button that says what happens. Over
+     the button, one plain line says why it changed (an address that didn't answer, a payment
+     that didn't go through) or, for an ecash token, what a token means; the row at fault
+     turns red. An ecash token has no fee or total. -->
 <com.electricdreams.numo.ui.components.SettingsPageLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -225,61 +225,6 @@
 
                 </LinearLayout>
 
-                <!-- An outcome, under what it is about and above the button that acts on it -->
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/status_card"
-                    style="@style/Widget.Numo.SettingsCard"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_m"
-                    android:accessibilityLiveRegion="polite"
-                    android:visibility="gone"
-                    app:cardBackgroundColor="@color/color_bg_surface"
-                    tools:visibility="visible">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:padding="@dimen/space_l">
-
-                        <ImageView
-                            android:id="@+id/status_icon"
-                            android:layout_width="24dp"
-                            android:layout_height="24dp"
-                            android:importantForAccessibility="no"
-                            android:src="@drawable/ic_warning"
-                            app:tint="@color/color_error" />
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="@dimen/space_l"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:id="@+id/status_title"
-                                style="@style/Text.BodyBold"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                tools:text="@string/withdraw_failed_title" />
-
-                            <TextView
-                                android:id="@+id/status_body"
-                                style="@style/Text.SettingsCaption"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="@dimen/space_xs"
-                                tools:text="@string/withdraw_failed_body_confirm" />
-
-                        </LinearLayout>
-
-                    </LinearLayout>
-
-                </com.google.android.material.card.MaterialCardView>
-
             </LinearLayout>
 
         </ScrollView>
@@ -292,16 +237,20 @@
             android:paddingTop="@dimen/space_m"
             android:paddingBottom="@dimen/space_l">
 
-            <!-- A token is a bearer note: said right over Create token, never scrolled away -->
+            <!-- One plain line over the button says what it is about to do, or why it
+                 changed: a token's terms, or what happened to the payment. Never scrolled
+                 away, and it grows the bottom upward, so nothing above it moves. -->
             <TextView
-                android:id="@+id/ecash_note"
+                android:id="@+id/footnote"
                 style="@style/Text.SettingsCaption"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="@dimen/space_m"
+                android:accessibilityLiveRegion="polite"
                 android:gravity="center"
-                android:text="@string/withdraw_ecash_confirm_message"
                 android:visibility="gone"
+                tools:text="@string/withdraw_outcome_address"
+                tools:textColor="@color/color_error"
                 tools:visibility="visible" />
 
             <com.google.android.material.button.MaterialButton
