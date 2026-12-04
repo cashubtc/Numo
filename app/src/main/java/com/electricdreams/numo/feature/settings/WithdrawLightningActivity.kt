@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,9 +21,9 @@ import com.electricdreams.numo.ui.util.applySettingsWindowInsets
 
 /**
  * Where a withdrawal goes: one field for a Lightning address or an invoice, with Paste and Scan
- * under it. From the keypad, with an amount ready to send, Next carries on to the confirm
- * screen in this screen's place, so Back from there returns to the keypad. Otherwise (from To
- * on the confirm screen, or before an amount is typed) it hands the destination back.
+ * under it, or an ecash token instead. From the keypad, with an amount ready to send, either
+ * carries on to the confirm screen in this screen's place, so Back from there returns to the
+ * keypad. From To on the confirm screen it hands the choice back.
  */
 class WithdrawLightningActivity : AppCompatActivity() {
 
@@ -60,6 +61,10 @@ class WithdrawLightningActivity : AppCompatActivity() {
             )
         }
         binding.nextButton.setOnClickListener { returnDestination() }
+        // A token needs an amount to be made for: offered on the way to Confirm, or from it.
+        val offerEcash = intent.hasExtra(EXTRA_CONFIRM_ARGS) || intent.getBooleanExtra(EXTRA_OFFER_ECASH, false)
+        binding.ecashRow.visibility = if (offerEcash) View.VISIBLE else View.GONE
+        binding.ecashRow.setOnClickListener { chooseEcash() }
 
         if (savedInstanceState == null) {
             val current = intent.getStringExtra(EXTRA_CURRENT)?.takeIf { it.isNotBlank() }
@@ -197,6 +202,19 @@ class WithdrawLightningActivity : AppCompatActivity() {
         finish()
     }
 
+    private fun chooseEcash() {
+        val confirm = intent.getBundleExtra(EXTRA_CONFIRM_ARGS)
+        if (confirm != null) {
+            startActivity(
+                WithdrawConfirmActivity.intent(this, confirm, destination = "", ecash = true)
+                    .addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT)
+            )
+        } else {
+            setResult(RESULT_OK, Intent().putExtra(EXTRA_ECASH, true))
+        }
+        finish()
+    }
+
     private fun parse(raw: String): WithdrawDestination =
         WithdrawDestination.parse(raw) { lightningAddressManager.isValidLightningAddress(it) }
 
@@ -208,5 +226,11 @@ class WithdrawLightningActivity : AppCompatActivity() {
 
         /** The confirm screen's arguments: when set, Next goes on to it instead of back. */
         const val EXTRA_CONFIRM_ARGS = "confirm_args"
+
+        /** In: offer an ecash token even without [EXTRA_CONFIRM_ARGS] (from Confirm). */
+        const val EXTRA_OFFER_ECASH = "offer_ecash"
+
+        /** Out: an ecash token was chosen instead of a Lightning destination. */
+        const val EXTRA_ECASH = "ecash"
     }
 }

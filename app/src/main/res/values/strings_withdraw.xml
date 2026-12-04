@@ -30,7 +30,6 @@
     <string name="withdraw_send_amount">Send %1$s</string>
     <string name="withdraw_sending">Sending…</string>
     <string name="withdraw_failed_title">Payment didn\'t go through</string>
-    <string name="withdraw_failed_body">The mint couldn\'t complete this payment. Try again, or go back and change the destination.</string>
     <string name="withdraw_try_again">Try again</string>
     <string name="withdraw_pending_title">Still sending</string>
     <string name="withdraw_pending_body">The payment hasn\'t settled yet and may still go through. Check your wallet before you send again.</string>
@@ -38,9 +37,9 @@
     <string name="withdraw_ecash_title">Export as ecash</string>
     <string name="withdraw_ecash_create">Create token</string>
     <string name="withdraw_ecash_creating">Creating token…</string>
-    <string name="withdraw_ecash_confirm_title">Create a %1$s token?</string>
     <string name="withdraw_ecash_confirm_message">It leaves your balance now. Anyone with the token can claim it, so share it only with the person it\'s for.</string>
     <string name="withdraw_ecash_result_caption">Ecash token</string>
+    <string name="withdraw_to_ecash_subtitle">Instead of Lightning, a token to scan or share</string>
     <string name="withdraw_ecash_share">Share token</string>
     <string name="withdraw_ecash_copy">Copy</string>
     <string name="withdraw_ecash_saved_note">Also saved in Activity.</string>
@@ -69,7 +68,6 @@
     <!-- Money out, signed as in Activity -->
     <string name="withdraw_recent_amount" translatable="false">-%1$s</string>
     <string name="withdraw_next">Next</string>
-    <string name="withdraw_ecash_button">Ecash</string>
     <string name="withdraw_available">%1$s available</string>
     <string name="withdraw_available_in">%1$s in %2$s</string>
     <string name="withdraw_source_option">%1$s, %2$s</string>

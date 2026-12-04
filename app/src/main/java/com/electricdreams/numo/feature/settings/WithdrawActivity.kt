@@ -24,8 +24,6 @@ import com.electricdreams.numo.databinding.ActivityWithdrawBinding
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawSettingsActivity
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawSettingsManager
 import com.electricdreams.numo.feature.scanner.QRScannerActivity
-import com.electricdreams.numo.ui.components.ConfirmationBottomSheet
-import com.electricdreams.numo.ui.util.DialogHelper
 import com.electricdreams.numo.ui.util.applySettingsWindowInsets
 
 /** A mint the merchant can withdraw from, with its current balance in sats. */
@@ -33,9 +31,9 @@ data class WithdrawSource(val mintUrl: String, val balance: Long)
 
 /**
  * Withdraw: the amount first, on the POS's keys, with the balance above it and auto-withdraw's
- * state under it. Next goes on to the confirm screen for the saved Lightning address (or asks
- * where first), Ecash turns it into a token, and scanning an invoice with an amount goes
- * straight to the confirm screen.
+ * state under it. Next asks where it goes (the saved Lightning address filled in, another
+ * address or invoice, or an ecash token), then Confirm. A destination already chosen here, by
+ * scanning, goes straight to Confirm, and an invoice that names its amount goes there at once.
  */
 class WithdrawActivity : AppCompatActivity() {
 
@@ -103,7 +101,6 @@ class WithdrawActivity : AppCompatActivity() {
         }
         binding.toText.setOnClickListener { openToScreen() }
         binding.nextButton.setOnClickListener { onNext() }
-        binding.ecashButton.setOnClickListener { confirmEcash() }
 
         savedInstanceState?.let { state ->
             state.getString(STATE_DESTINATION)?.let { destination = parse(it).takeIf(::isPayable) }
@@ -221,8 +218,12 @@ class WithdrawActivity : AppCompatActivity() {
             .takeIf { lightningAddressManager.isValidLightningAddress(it) }
             ?.let { WithdrawDestination.LightningAddress(it) }
 
+    /**
+     * Next asks where it goes, with the saved address filled in, so an ecash token is always
+     * on offer; only a destination already chosen here (scanned) goes straight to Confirm.
+     */
     private fun onNext() {
-        if (destination == null && savedAddress() == null) openToScreen() else openConfirm()
+        if (destination != null) openConfirm() else openToScreen()
     }
 
     /** With an amount ready to send, To's Next carries on to Confirm; otherwise it comes back. */
@@ -251,31 +252,6 @@ class WithdrawActivity : AppCompatActivity() {
         val amount = (target as? WithdrawDestination.Invoice)?.amountSats ?: keypad.value
         if (amount <= 0 || amount > from.balance) return null
         return WithdrawConfirmActivity.args(from.mintUrl, keypad.value, from.balance, showFrom = funded.size > 1)
-    }
-
-    // ── Ecash ─────────────────────────────────────────────────────────────────
-
-    private fun confirmEcash() {
-        val from = source ?: return
-        val amount = keypad.value
-        if (amount <= 0 || amount > from.balance) return
-        if (supportFragmentManager.findFragmentByTag(ECASH_SHEET_TAG) != null) return
-        ConfirmationBottomSheet.show(
-            supportFragmentManager,
-            DialogHelper.ConfirmationConfig(
-                title = getString(R.string.withdraw_ecash_confirm_title, WithdrawUi.sats(amount)),
-                message = getString(R.string.withdraw_ecash_confirm_message),
-                confirmText = getString(R.string.withdraw_ecash_create),
-                onConfirm = {
-                    startActivity(
-                        Intent(this, WithdrawEcashActivity::class.java)
-                            .putExtra(WithdrawEcashActivity.EXTRA_MINT_URL, from.mintUrl)
-                            .putExtra(WithdrawEcashActivity.EXTRA_AMOUNT, amount)
-                    )
-                    keypad.set(0)
-                }
-            )
-        )
     }
 
     // ── After a withdrawal ────────────────────────────────────────────────────
@@ -332,7 +308,6 @@ class WithdrawActivity : AppCompatActivity() {
 
         val sendable = from != null && amount in 1..from.balance
         binding.nextButton.isEnabled = sendable
-        binding.ecashButton.isEnabled = sendable
     }
 
     private fun bindAutoWithdraw() {
@@ -364,7 +339,6 @@ class WithdrawActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "WithdrawActivity"
-        private const val ECASH_SHEET_TAG = "ConfirmationBottomSheet"
         private const val FEE_BUFFER_PERCENT = 0.02
         private const val STATE_AMOUNT = "amount"
         private const val STATE_DESTINATION = "destination"

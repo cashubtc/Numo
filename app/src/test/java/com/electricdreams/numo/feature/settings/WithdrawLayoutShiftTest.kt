@@ -273,7 +273,6 @@ class WithdrawLayoutShiftTest {
             "auto_withdraw_status" to activity.findViewById(R.id.auto_withdraw_status),
             "key_1" to keypad.getChildAt(0),
             "key_delete" to keypad.getChildAt(keypad.childCount - 1),
-            "ecash_button" to activity.findViewById(R.id.ecash_button),
             "next_button" to activity.findViewById(R.id.next_button),
         )
     }
@@ -426,7 +425,7 @@ class WithdrawLayoutShiftTest {
     companion object {
         private const val MINT = "https://testnut.cashu.space"
         private const val BALANCE = 4_001L
-        private val KEYPAD_HOLD = setOf("key_1", "key_delete", "ecash_button", "next_button", "auto_withdraw_status")
+        private val KEYPAD_HOLD = setOf("key_1", "key_delete", "next_button", "auto_withdraw_status")
         // The whole screen: an outcome opens below the rows, so nothing on it may move.
         private val CONFIRM_HOLD = setOf("top_bar", "amount_text", "to_row", "fee_value", "total_value", "send_button")
         private val TO_HOLD = setOf("to_layout", "paste_button", "scan_button", "next_button")

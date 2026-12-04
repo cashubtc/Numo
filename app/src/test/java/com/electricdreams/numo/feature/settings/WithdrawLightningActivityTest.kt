@@ -140,6 +140,48 @@ class WithdrawLightningActivityTest {
     }
 
     @Test
+    fun `on the way to confirm, an ecash token is the other way to send it`() {
+        val args = WithdrawConfirmActivity.args("https://mint.example.com", 1_500, 4_001, showFrom = false)
+        val intent = intent(amount = 1_500, current = "shop@wallet.com")
+            .putExtra(WithdrawLightningActivity.EXTRA_CONFIRM_ARGS, args)
+        ActivityScenario.launch<WithdrawLightningActivity>(intent).use { scenario ->
+            idle()
+            scenario.onActivity { activity ->
+                val row = activity.findViewById<View>(R.id.ecash_row)
+                assertEquals(View.VISIBLE, row.visibility)
+                row.performClick()
+
+                val started = shadowOf(activity).nextStartedActivity
+                assertEquals(WithdrawConfirmActivity::class.java.name, started.component?.className)
+                assertTrue(started.getBooleanExtra(WithdrawConfirmActivity.EXTRA_ECASH, false))
+                assertEquals(1_500L, started.getLongExtra(WithdrawConfirmActivity.EXTRA_AMOUNT, 0))
+                assertTrue(started.flags and Intent.FLAG_ACTIVITY_FORWARD_RESULT != 0)
+                assertTrue(activity.isFinishing)
+            }
+        }
+    }
+
+    @Test
+    fun `from confirm, choosing an ecash token hands that back`() {
+        val intent = intent(amount = 1_500, current = "shop@wallet.com")
+            .putExtra(WithdrawLightningActivity.EXTRA_OFFER_ECASH, true)
+        val scenario = ActivityScenario.launchActivityForResult<WithdrawLightningActivity>(intent)
+        idle()
+        scenario.onActivity { it.findViewById<View>(R.id.ecash_row).performClick() }
+
+        assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
+        assertTrue(scenario.result.resultData.getBooleanExtra(WithdrawLightningActivity.EXTRA_ECASH, false))
+        scenario.close()
+    }
+
+    @Test
+    fun `with no amount to make a token for, no ecash token is offered`() {
+        launch { activity ->
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.ecash_row).visibility)
+        }
+    }
+
+    @Test
     fun `malformed destination is only flagged once editing is done`() {
         launch { activity ->
             input(activity).setText("shop@wallet")
