@@ -29,14 +29,15 @@
             android:layout_height="0dp"
             android:layout_weight="1">
 
-            <!-- What can go, and from where when there is a choice -->
+            <!-- What can go, and from where when there is a choice (then underlined, a link).
+                 Every line here but the amount shares Text.WithdrawCaption, so only the
+                 amount stands apart. -->
             <TextView
                 android:id="@+id/available_text"
-                style="@style/Text.Body"
+                style="@style/Text.WithdrawCaption"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="?attr/selectableItemBackground"
-                android:drawablePadding="@dimen/space_xs"
                 android:ellipsize="end"
                 android:gravity="center"
                 android:minHeight="48dp"
@@ -53,7 +54,8 @@
                  moves nothing, and it is a full 48dp touch target like the balance above. -->
             <TextView
                 android:id="@+id/to_text"
-                style="@style/Text.BodyBold"
+                style="@style/Text.WithdrawCaption"
+                android:textColor="@color/color_text_primary"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="@dimen/space_xl"
@@ -84,11 +86,12 @@
                 app:autoSizeStepGranularity="2sp"
                 app:autoSizeTextType="uniform"
                 android:ellipsize="none"
+                android:fontFamily="sans-serif-medium"
                 android:gravity="center"
+                android:letterSpacing="-0.02"
                 android:maxLines="1"
                 android:textColor="@color/color_text_primary"
                 android:textSize="64sp"
-                android:textStyle="bold"
                 app:layout_constraintBottom_toTopOf="@id/fiat_text"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
@@ -98,31 +101,27 @@
 
             <TextView
                 android:id="@+id/fiat_text"
+                style="@style/Text.WithdrawCaption"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="@color/color_text_secondary"
-                android:textSize="22sp"
                 app:layout_constraintBottom_toTopOf="@id/auto_withdraw_status"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toBottomOf="@id/amount_text"
                 tools:text="$0.64" />
 
-            <!-- Auto-withdraw can move money on its own, so its state stays in sight -->
-            <TextView
+            <!-- Auto-withdraw can move money on its own, so its state stays in sight: a chip
+                 that opens its settings, its dot gray when off, green when on and red when
+                 it is on with nowhere to send. The words say the state too. -->
+            <com.google.android.material.chip.Chip
                 android:id="@+id/auto_withdraw_status"
-                style="@style/Text.Caption"
+                style="@style/Widget.Numo.Chip.Status"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/settings_page_margin"
                 android:layout_marginTop="@dimen/space_s"
-                android:background="?attr/selectableItemBackground"
-                android:drawablePadding="@dimen/space_2xs"
-                android:gravity="center_vertical"
-                android:minHeight="48dp"
-                android:paddingHorizontal="@dimen/space_m"
+                app:chipIcon="@drawable/ic_status_dot"
                 app:layout_constrainedWidth="true"
-                app:drawableEndCompat="@drawable/ic_chevron_forward"
-                app:drawableTint="@color/color_text_tertiary"
                 app:layout_constraintBottom_toTopOf="@id/keypad"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"

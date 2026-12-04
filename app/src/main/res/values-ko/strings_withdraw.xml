@@ -70,7 +70,7 @@
     <string name="withdraw_source_option">%1$s, %2$s</string>
     <string name="withdraw_auto_status_off">자동 출금 꺼짐</string>
     <string name="withdraw_auto_status_on">%1$s에서 자동 출금</string>
-    <string name="withdraw_auto_status_needs_address">자동 출금에는 라이트닝 주소가 필요합니다</string>
+    <string name="withdraw_auto_status_needs_address">자동 출금에는 주소가 필요합니다</string>
     <string name="withdraw_scan_unusable">이 QR 코드는 라이트닝 주소나 인보이스가 아닙니다.</string>
     <string name="withdraw_to_value">받는 곳: %1$s</string>
     <string name="withdraw_keypad_delete">삭제</string>

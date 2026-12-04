@@ -70,7 +70,7 @@
     <string name="withdraw_source_option">%1$s、%2$s</string>
     <string name="withdraw_auto_status_off">自動出金オフ</string>
     <string name="withdraw_auto_status_on">%1$s で自動出金</string>
-    <string name="withdraw_auto_status_needs_address">自動出金にはライトニングアドレスが必要です</string>
+    <string name="withdraw_auto_status_needs_address">自動出金にはアドレスが必要です</string>
     <string name="withdraw_scan_unusable">このQRコードはライトニングアドレスでもインボイスでもありません。</string>
     <string name="withdraw_to_value">送金先: %1$s</string>
     <string name="withdraw_keypad_delete">削除</string>

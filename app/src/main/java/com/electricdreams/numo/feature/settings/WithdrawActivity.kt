@@ -2,6 +2,8 @@ package com.electricdreams.numo.feature.settings
 
 import android.content.BroadcastReceiver
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Paint
 import android.os.Bundle
 import android.util.Log
 import android.view.View
@@ -282,9 +284,13 @@ class WithdrawActivity : AppCompatActivity() {
         }
         binding.availableText.setTextColor(getColor(if (tooMuch) R.color.color_error else R.color.color_text_secondary))
         binding.availableText.isClickable = funded.size > 1
-        binding.availableText.setCompoundDrawablesRelativeWithIntrinsicBounds(
-            0, 0, if (funded.size > 1 && !tooMuch) R.drawable.ic_chevron_down else 0, 0
-        )
+        // Picking a mint makes the line a link: underlined, as links are, rather than a chevron.
+        val flags = binding.availableText.paintFlags
+        binding.availableText.paintFlags = if (funded.size > 1 && !tooMuch) {
+            flags or Paint.UNDERLINE_TEXT_FLAG
+        } else {
+            flags and Paint.UNDERLINE_TEXT_FLAG.inv()
+        }
 
         val target = destination
         binding.toText.visibility = if (target != null) View.VISIBLE else View.INVISIBLE
@@ -314,12 +320,16 @@ class WithdrawActivity : AppCompatActivity() {
     private fun bindAutoWithdraw() {
         val settings = AutoWithdrawSettingsManager.getInstance(this)
         val hasAddress = lightningAddressManager.isValidLightningAddress(settings.getDefaultLightningAddress())
-        binding.autoWithdrawStatus.text = when {
-            !settings.isGloballyEnabled() -> getString(R.string.withdraw_auto_status_off)
+        // The dot shows the state at a glance; the words say it too, for TalkBack and color blindness.
+        val (status, dot) = when {
+            !settings.isGloballyEnabled() -> getString(R.string.withdraw_auto_status_off) to R.color.color_text_tertiary
             // Switched on but with nowhere to send, the rule never runs; say so.
-            !hasAddress -> getString(R.string.withdraw_auto_status_needs_address)
-            else -> getString(R.string.withdraw_auto_status_on, WithdrawUi.sats(settings.getDefaultThreshold()))
+            !hasAddress -> getString(R.string.withdraw_auto_status_needs_address) to R.color.color_error
+            else -> getString(R.string.withdraw_auto_status_on, WithdrawUi.sats(settings.getDefaultThreshold())) to
+                R.color.color_primary
         }
+        binding.autoWithdrawStatus.text = status
+        binding.autoWithdrawStatus.chipIconTint = ColorStateList.valueOf(getColor(dot))
     }
 
     private fun scanIntent() = Intent(this, QRScannerActivity::class.java)

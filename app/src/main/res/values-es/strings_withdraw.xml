@@ -70,7 +70,7 @@
     <string name="withdraw_source_option">%1$s, %2$s</string>
     <string name="withdraw_auto_status_off">Retiro automático desactivado</string>
     <string name="withdraw_auto_status_on">Retiro automático a partir de %1$s</string>
-    <string name="withdraw_auto_status_needs_address">El retiro automático necesita una dirección Lightning</string>
+    <string name="withdraw_auto_status_needs_address">El retiro automático necesita una dirección</string>
     <string name="withdraw_scan_unusable">Ese código QR no es una dirección ni una factura Lightning.</string>
     <string name="withdraw_to_value">Para %1$s</string>
     <string name="withdraw_keypad_delete">Borrar</string>

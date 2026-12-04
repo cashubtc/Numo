@@ -69,7 +69,7 @@
     <string name="withdraw_source_option">%1$s, %2$s</string>
     <string name="withdraw_auto_status_off">Auto-Abhebung aus</string>
     <string name="withdraw_auto_status_on">Auto-Abhebung ab %1$s</string>
-    <string name="withdraw_auto_status_needs_address">Auto-Abhebung braucht eine Lightning-Adresse</string>
+    <string name="withdraw_auto_status_needs_address">Auto-Abhebung braucht eine Adresse</string>
     <string name="withdraw_scan_unusable">Dieser QR-Code ist keine Lightning-Adresse oder -Rechnung.</string>
     <string name="withdraw_to_value">An %1$s</string>
     <string name="withdraw_keypad_delete">Löschen</string>
