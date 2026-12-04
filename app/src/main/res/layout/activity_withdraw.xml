@@ -34,8 +34,8 @@
                 android:paddingHorizontal="@dimen/settings_page_margin"
                 android:paddingBottom="@dimen/space_xl">
 
-                <!-- The amount leads; one line says where it is headed. The three lines keep
-                     their space while the balance loads, so nothing below them moves. -->
+                <!-- The amount leads, with its fiat value; the lines keep their space while the
+                     balance loads, so nothing below them moves. -->
                 <TextView
                     android:id="@+id/balance_text"
                     style="@style/Text.DisplayAmount"
@@ -52,16 +52,16 @@
                     android:layout_marginTop="@dimen/space_xs"
                     tools:text="$6.81" />
 
+                <!-- Only an empty balance needs a word, to say why the actions are off -->
                 <TextView
-                    android:id="@+id/destination_text"
+                    android:id="@+id/empty_hint"
                     style="@style/Text.Body"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_m"
-                    android:ellipsize="middle"
                     android:gravity="center"
-                    android:singleLine="true"
-                    tools:text="Ready to send to shop@wallet.com" />
+                    android:text="@string/withdraw_hub_empty"
+                    android:visibility="gone" />
 
                 <com.electricdreams.numo.ui.components.SettingsRowView
                     android:id="@+id/auto_withdraw_row"

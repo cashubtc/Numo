@@ -1,7 +1,5 @@
 <resources>
     <string name="withdraw_hub_title">출금</string>
-    <string name="withdraw_hub_ready_to_address">%1$s(으)로 보낼 준비가 되었습니다</string>
-    <string name="withdraw_hub_ready_to_wallet">지갑으로 보낼 준비가 되었습니다</string>
     <string name="withdraw_hub_empty">판매 대금이 여기에 표시됩니다.</string>
     <string name="withdraw_hub_send">지갑으로 보내기</string>
     <string name="withdraw_hub_export">ecash로 내보내기</string>

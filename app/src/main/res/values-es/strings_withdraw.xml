@@ -1,7 +1,5 @@
 <resources>
     <string name="withdraw_hub_title">Retirar</string>
-    <string name="withdraw_hub_ready_to_address">Listo para enviar a %1$s</string>
-    <string name="withdraw_hub_ready_to_wallet">Listo para enviar a tu cartera</string>
     <string name="withdraw_hub_empty">Los fondos de tus ventas aparecen aquí.</string>
     <string name="withdraw_hub_send">Enviar a la cartera</string>
     <string name="withdraw_hub_export">Exportar como ecash</string>
