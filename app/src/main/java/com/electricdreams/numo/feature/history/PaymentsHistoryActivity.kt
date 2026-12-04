@@ -217,14 +217,18 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                         val offline = !com.electricdreams.numo.core.util.NetworkUtils.isNetworkAvailable(this)
                         // A stored Lightning invoice can be shown and paid offline; Numo confirms
                         // it on reconnect. Anything that needs a new invoice or the mint can't.
-                        val canResumeOffline = entry.lightningQuoteId != null &&
+                        val canResumeOffline = !entry.cardPaymentReviewRequired &&
+                            entry.lightningQuoteId != null &&
                             entry.lightningInvoice != null && entry.lightningMintUrl != null
                         when {
+                            entry.cardPaymentReviewRequired ->
+                                if (offline) OfflineExplainerActivity.start(this) else resumePendingPayment(entry)
                             entry.getSwapLightningQuoteId() != null ->
                                 if (offline) OfflineExplainerActivity.start(this) else checkAndFinalizeSwap(entry)
-                            // BTCPay pending entries have no lightning/nostr resume data —
-                            // resuming would create a new invoice, so just show details.
-                            entry.lightningQuoteId == null && entry.nostrNprofile == null -> showTransactionDetails(entry, row)
+                            // Entries without Lightning, Nostr, or a saved card attempt cannot
+                            // resume without creating a new invoice, so just show details.
+                            entry.lightningQuoteId == null && entry.nostrNprofile == null &&
+                                entry.cardPaymentClientSecret == null -> showTransactionDetails(entry, row)
                             offline && !canResumeOffline -> OfflineExplainerActivity.start(this)
                             else -> resumePendingPayment(entry)
                         }
@@ -589,6 +593,11 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
      * - BTCPay entries when BTCPay is disabled (they store the BTCPay invoice ID
      *   in [PaymentHistoryEntry.lightningQuoteId] but have no lightningMintUrl/nostrNprofile;
      *   without an active BTCPay connection these can never settle)
+     *
+     * A card attempt expires like any other sale unless it requires review
+     * ([PaymentHistoryEntry.cardPaymentReviewRequired]). Numo sets that flag before Stripe
+     * confirms a charge and clears it once the attempt settles or is discarded, so only
+     * attempts whose outcome could not be confirmed stay pending until checked at Stripe.
      */
     private fun expireStaleBtcPayEntries() {
         val appContext = applicationContext
@@ -598,7 +607,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
 
         var modified = false
         history.forEachIndexed { index, entry ->
-            if (entry.isPending() && (
+            if (entry.isPending() && !entry.cardPaymentReviewRequired && (
                 // Ark addresses can still receive funds after quote expiry.
                 // Keep their pending entries resumable so late payments can be claimed.
                 (entry.date.time < cutoff && entry.arkoorQuoteId == null) ||
@@ -619,6 +628,11 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                     bitcoinPrice = entry.bitcoinPrice,
                     mintUrl = entry.mintUrl,
                     paymentRequest = entry.paymentRequest,
+                    cardPaymentIntentId = entry.cardPaymentIntentId,
+                    cardPaymentClientSecret = entry.cardPaymentClientSecret,
+                    cardPaymentReviewRequired = entry.cardPaymentReviewRequired,
+                    cardAmountMinorUnits = entry.cardAmountMinorUnits,
+                    cardCurrency = entry.cardCurrency,
                     rawStatus = PaymentHistoryEntry.STATUS_EXPIRED,
                     paymentType = entry.paymentType,
                     lightningInvoice = entry.lightningInvoice,
@@ -737,6 +751,8 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
             lightningMintUrl: String? = null,
             btcPayInvoiceId: String? = null,
             paymentRequest: String? = null,
+            cardAmountMinorUnits: Long? = null,
+            cardCurrency: String? = null,
         ) {
             val history = getPaymentHistory(context).toMutableList()
             // Only complete entries that are still pending — never overwrite expired/cancelled status
@@ -755,6 +771,15 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                     bitcoinPrice = existing.bitcoinPrice,
                     mintUrl = mintUrl ?: existing.mintUrl,
                     paymentRequest = paymentRequest ?: existing.paymentRequest,
+                    cardPaymentIntentId = if (paymentType == PaymentHistoryEntry.TYPE_CARD) {
+                        paymentRequest ?: existing.cardPaymentIntentId
+                    } else {
+                        existing.cardPaymentIntentId
+                    },
+                    cardPaymentClientSecret = existing.cardPaymentClientSecret,
+                    cardPaymentReviewRequired = false,
+                    cardAmountMinorUnits = cardAmountMinorUnits ?: existing.cardAmountMinorUnits,
+                    cardCurrency = cardCurrency ?: existing.cardCurrency,
                     rawStatus = PaymentHistoryEntry.STATUS_COMPLETED,
                     paymentType = paymentType,
                     lightningInvoice = lightningInvoice ?: existing.lightningInvoice,
@@ -779,6 +804,66 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                 val prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 prefs.edit().putString(KEY_HISTORY, Gson().toJson(history)).apply()
             }
+        }
+
+        /** Saves the Stripe attempt synchronously before the SDK can collect or confirm a card. */
+        @JvmStatic
+        fun updatePendingWithCardPaymentAttempt(
+            context: Context,
+            paymentId: String,
+            paymentIntentId: String?,
+            clientSecret: String,
+        ): Boolean {
+            val history = getPaymentHistory(context).toMutableList()
+            val index = history.indexOfFirst { it.id == paymentId && it.isPending() }
+            if (index < 0) return false
+
+            history[index] = history[index].copy(
+                cardPaymentIntentId = paymentIntentId,
+                cardPaymentClientSecret = clientSecret,
+            )
+            return context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putString(KEY_HISTORY, Gson().toJson(history))
+                .commit()
+        }
+
+        /** Clears a discarded Stripe PaymentIntent so the sale starts fresh on the next card attempt. */
+        @JvmStatic
+        fun clearPendingCardPaymentAttempt(
+            context: Context,
+            paymentId: String,
+        ): Boolean {
+            val history = getPaymentHistory(context).toMutableList()
+            val index = history.indexOfFirst { it.id == paymentId && it.isPending() }
+            if (index < 0) return false
+
+            history[index] = history[index].copy(
+                cardPaymentIntentId = null,
+                cardPaymentClientSecret = null,
+                cardPaymentReviewRequired = false,
+            )
+            return context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putString(KEY_HISTORY, Gson().toJson(history))
+                .commit()
+        }
+
+        @JvmStatic
+        fun updatePendingCardPaymentReview(
+            context: Context,
+            paymentId: String,
+            reviewRequired: Boolean,
+        ): Boolean {
+            val history = getPaymentHistory(context).toMutableList()
+            val index = history.indexOfFirst { it.id == paymentId && it.isPending() }
+            if (index < 0) return false
+
+            history[index] = history[index].copy(cardPaymentReviewRequired = reviewRequired)
+            return context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putString(KEY_HISTORY, Gson().toJson(history))
+                .commit()
         }
 
         /**
@@ -810,6 +895,11 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                     bitcoinPrice = existing.bitcoinPrice,
                     mintUrl = existing.mintUrl,
                     paymentRequest = existing.paymentRequest,
+                    cardPaymentIntentId = existing.cardPaymentIntentId,
+                    cardPaymentClientSecret = existing.cardPaymentClientSecret,
+                    cardPaymentReviewRequired = existing.cardPaymentReviewRequired,
+                    cardAmountMinorUnits = existing.cardAmountMinorUnits,
+                    cardCurrency = existing.cardCurrency,
                     rawStatus = existing.status,
                     paymentType = paymentType ?: existing.paymentType,
                     lightningInvoice = lightningInvoice ?: existing.lightningInvoice,
@@ -882,6 +972,11 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                     bitcoinPrice = existing.bitcoinPrice,
                     mintUrl = existing.mintUrl,
                     paymentRequest = existing.paymentRequest,
+                    cardPaymentIntentId = existing.cardPaymentIntentId,
+                    cardPaymentClientSecret = existing.cardPaymentClientSecret,
+                    cardPaymentReviewRequired = existing.cardPaymentReviewRequired,
+                    cardAmountMinorUnits = existing.cardAmountMinorUnits,
+                    cardCurrency = existing.cardCurrency,
                     rawStatus = existing.status,
                     paymentType = existing.paymentType,
                     lightningInvoice = existing.lightningInvoice,
@@ -934,6 +1029,11 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                     bitcoinPrice = existing.bitcoinPrice,
                     mintUrl = existing.mintUrl,
                     paymentRequest = existing.paymentRequest,
+                    cardPaymentIntentId = existing.cardPaymentIntentId,
+                    cardPaymentClientSecret = existing.cardPaymentClientSecret,
+                    cardPaymentReviewRequired = existing.cardPaymentReviewRequired,
+                    cardAmountMinorUnits = existing.cardAmountMinorUnits,
+                    cardCurrency = existing.cardCurrency,
                     rawStatus = existing.status,
                     paymentType = existing.paymentType,
                     lightningInvoice = existing.lightningInvoice,
@@ -980,6 +1080,11 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                 bitcoinPrice = existing.bitcoinPrice,
                 mintUrl = existing.mintUrl,
                 paymentRequest = existing.paymentRequest,
+                cardPaymentIntentId = existing.cardPaymentIntentId,
+                cardPaymentClientSecret = existing.cardPaymentClientSecret,
+                cardPaymentReviewRequired = existing.cardPaymentReviewRequired,
+                cardAmountMinorUnits = existing.cardAmountMinorUnits,
+                cardCurrency = existing.cardCurrency,
                 rawStatus = PaymentHistoryEntry.STATUS_EXPIRED,
                 paymentType = existing.paymentType,
                 lightningInvoice = existing.lightningInvoice,
@@ -1021,6 +1126,11 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                 bitcoinPrice = existing.bitcoinPrice,
                 mintUrl = existing.mintUrl,
                 paymentRequest = existing.paymentRequest,
+                cardPaymentIntentId = existing.cardPaymentIntentId,
+                cardPaymentClientSecret = existing.cardPaymentClientSecret,
+                cardPaymentReviewRequired = existing.cardPaymentReviewRequired,
+                cardAmountMinorUnits = existing.cardAmountMinorUnits,
+                cardCurrency = existing.cardCurrency,
                 rawStatus = PaymentHistoryEntry.STATUS_FAILED,
                 paymentType = existing.paymentType,
                 lightningInvoice = existing.lightningInvoice,
@@ -1091,6 +1201,11 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                     bitcoinPrice = existing.bitcoinPrice,
                     mintUrl = existing.mintUrl,
                     paymentRequest = existing.paymentRequest,
+                    cardPaymentIntentId = existing.cardPaymentIntentId,
+                    cardPaymentClientSecret = existing.cardPaymentClientSecret,
+                    cardPaymentReviewRequired = existing.cardPaymentReviewRequired,
+                    cardAmountMinorUnits = existing.cardAmountMinorUnits,
+                    cardCurrency = existing.cardCurrency,
                     rawStatus = existing.status,
                     paymentType = existing.paymentType,
                     lightningInvoice = existing.lightningInvoice,

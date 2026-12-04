@@ -10,6 +10,7 @@ import com.google.android.material.radiobutton.MaterialRadioButton
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -17,10 +18,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+import com.electricdreams.numo.BuildConfig
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.prefs.PreferenceStore
-import com.electricdreams.numo.payment.DefaultPaymentMethodManager
-import com.electricdreams.numo.payment.PaymentTabManager.PaymentTab
+import com.electricdreams.numo.payment.card.StripeCardConfig
+import com.electricdreams.numo.payment.card.StripeTerminalManager
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -30,11 +32,6 @@ class SettingsPreferencesUiTest {
 
     @Before
     fun resetPreferences() {
-        DefaultPaymentMethodManager::class.java.getDeclaredField("instance").apply {
-            isAccessible = true
-            set(null, null)
-        }
-        DefaultPaymentMethodManager.getInstance(context).setDefaultPaymentMethod(PaymentTab.UNIFIED)
         PreferenceStore.app(context).putString(ThemeSettingsActivity.PREF_THEME, ThemeSettingsActivity.THEME_GREEN)
         PreferenceStore.app(context).putBoolean("darkMode", false)
         DeveloperPrefs.setLightningInvoiceDelayed(context, false)
@@ -44,23 +41,6 @@ class SettingsPreferencesUiTest {
     fun restoreAppearance() {
         AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList())
         AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-    }
-
-    @Test
-    fun `payment choices restore the saved option and persist row taps`() {
-        DefaultPaymentMethodManager.getInstance(context).setDefaultPaymentMethod(PaymentTab.LIGHTNING)
-        ActivityScenario.launch(DefaultPaymentMethodSettingsActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                val lightning = activity.findViewById<MaterialRadioButton>(R.id.radio_lightning)
-                val cashu = activity.findViewById<MaterialRadioButton>(R.id.radio_cashu)
-                assertTrue(lightning.isChecked)
-                cashu.performClick()
-                assertTrue(cashu.isChecked)
-                assertFalse(lightning.isChecked)
-                assertEquals(PaymentTab.CASHU,
-                    DefaultPaymentMethodManager.getInstance(activity).getDefaultPaymentMethod())
-            }
-        }
     }
 
     @Test
@@ -135,5 +115,46 @@ class SettingsPreferencesUiTest {
                 assertFalse(DeveloperPrefs.isLightningInvoiceDelayed(activity))
             }
         }
+    }
+
+    @Test
+    fun `Stripe reader defaults for the build type and uses the saved developer switch`() {
+        val config = StripeCardConfig("rk_test_example", "tml_example")
+        DeveloperPrefs.setDeveloperModeEnabled(context, true)
+        ActivityScenario.launch(DeveloperSettingsActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val toggle = activity.findViewById<MaterialSwitch>(R.id.simulate_stripe_reader_switch)
+                assertEquals(BuildConfig.DEBUG, toggle.isChecked)
+                assertEquals(BuildConfig.DEBUG,
+                    StripeTerminalManager.readerDiscoveryConfig(activity, config).isSimulated)
+
+                activity.findViewById<android.view.View>(R.id.simulate_stripe_reader_item).performClick()
+                assertEquals(!BuildConfig.DEBUG, toggle.isChecked)
+            }
+            scenario.recreate()
+            scenario.onActivity { activity ->
+                val toggle = activity.findViewById<MaterialSwitch>(R.id.simulate_stripe_reader_switch)
+                assertEquals(!BuildConfig.DEBUG, toggle.isChecked)
+                assertEquals(!BuildConfig.DEBUG,
+                    StripeTerminalManager.readerDiscoveryConfig(activity, config).isSimulated)
+
+                toggle.performClick()
+                assertEquals(BuildConfig.DEBUG,
+                    StripeTerminalManager.readerDiscoveryConfig(activity, config).isSimulated)
+            }
+        }
+    }
+
+    @Test
+    fun `simulated Stripe reader rejects live credentials before discovery`() {
+        val config = StripeCardConfig("rk_live_example", "tml_example")
+        DeveloperPrefs.setDeveloperModeEnabled(context, true)
+        DeveloperPrefs.setStripeReaderSimulated(context, true)
+        val failure = assertThrows(StripeTerminalManager.CardPaymentException::class.java) {
+            StripeTerminalManager.readerDiscoveryConfig(context, config)
+        }
+        assertEquals(StripeTerminalManager.FailureReason.SIMULATION_REQUIRES_TEST_KEY, failure.reason)
+        DeveloperPrefs.setDeveloperModeEnabled(context, false)
+        assertFalse(StripeTerminalManager.readerDiscoveryConfig(context, config).isSimulated)
     }
 }

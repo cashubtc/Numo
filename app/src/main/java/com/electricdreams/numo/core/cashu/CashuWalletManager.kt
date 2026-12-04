@@ -11,6 +11,13 @@ import com.electricdreams.numo.core.dev.WalletLogger
 import com.electricdreams.numo.core.wallet.TemporaryMintWalletFactory
 import com.electricdreams.numo.core.wallet.WalletProvider
 import com.electricdreams.numo.core.wallet.impl.CdkWalletProvider
+import com.electricdreams.numo.ui.seed.Bip39Wordlist
+import java.util.Locale
+import java.util.UUID
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,6 +53,12 @@ object CashuWalletManager : MintManager.MintChangeListener {
     private const val TAG = "CashuWalletManager"
     private const val KEY_MNEMONIC = "wallet_mnemonic"
     private const val DB_FILE_NAME = "cashu_wallet.db"
+    private const val KEY_DATABASE_FILE = "wallet_database_file"
+    private val walletMutex = Mutex()
+    internal var repositoryFactory: (String, WalletStore) -> WalletRepository = ::WalletRepository
+
+    private fun databaseFileName(context: Context): String =
+        PreferenceStore.wallet(context).getString(KEY_DATABASE_FILE) ?: DB_FILE_NAME
 
     fun getCurrencyUnit(unit: String): CurrencyUnit {
         return when (val unitId = UnitId.of(unit)) {
@@ -84,7 +97,7 @@ object CashuWalletManager : MintManager.MintChangeListener {
 
     /** Initialize from ModernPOSActivity. Safe to call multiple times. */
     fun init(context: Context) {
-        if (this::appContext.isInitialized) return
+        if (this::appContext.isInitialized && wallet != null) return
 
         appContext = context.applicationContext
         val mintManager = MintManager.getInstance(appContext)
@@ -95,7 +108,7 @@ object CashuWalletManager : MintManager.MintChangeListener {
         // Build initial wallet
         val initialMints = mintManager.getAllowedMints()
         scope.launchPaymentOperation {
-            rebuildWallet(initialMints)
+            rebuildWallet(initialMints, onlyIfMissing = true)
         }
     }
 
@@ -106,11 +119,11 @@ object CashuWalletManager : MintManager.MintChangeListener {
     fun wipeDatabase(context: Context) {
         closeResources()
         val appCtx = context.applicationContext
-        val deleted = appCtx.deleteDatabase(DB_FILE_NAME)
+        val deleted = appCtx.deleteDatabase(databaseFileName(appCtx))
         if (deleted) {
             Log.d(TAG, "Deleted existing wallet database via deleteDatabase")
         } else {
-            val dbFile = appCtx.getDatabasePath(DB_FILE_NAME)
+            val dbFile = appCtx.getDatabasePath(databaseFileName(appCtx))
             if (dbFile.exists()) {
                 dbFile.delete()
                 Log.d(TAG, "Deleted existing wallet database via file deletion")
@@ -134,126 +147,136 @@ object CashuWalletManager : MintManager.MintChangeListener {
      * This will replace the current wallet with one derived from the provided seed phrase.
      * @param newMnemonic The 12-word seed phrase to restore from
      * @param context Optional context to initialize the manager if not already initialized
+     * @param selectedMintUrls Mints to restore; defaults to all configured mints
+     * @param preferredMintUrl Preferred Lightning mint after a successful restore
      * @param onMintProgress Callback for progress updates: (mintUrl, status, balanceBefore, balanceAfter)
      * @return Map of mint URLs to their balance changes (newBalance - oldBalance)
      */
     suspend fun restoreFromMnemonic(
         newMnemonic: String,
         context: Context? = null,
+        selectedMintUrls: List<String>? = null,
+        preferredMintUrl: String? = null,
         onMintProgress: suspend (mintUrl: String, status: String, balanceBefore: Long, balanceAfter: Long) -> Unit
-    ): Map<String, Pair<Long, Long>> {
+    ): Map<String, Pair<Long, Long>> = walletMutex.withLock {
+        val mnemonic = newMnemonic.trim().lowercase(Locale.ROOT)
+            .split(Regex("\\s+")).joinToString(" ")
+        require(Bip39Wordlist.isValidMnemonic(mnemonic)) { "Invalid recovery phrase" }
         if (!this::appContext.isInitialized) {
-            if (context != null) {
-                appContext = context.applicationContext
-                val mintManager = MintManager.getInstance(appContext)
-                mintManager.setMintChangeListener(this)
-            } else {
-                throw IllegalStateException("CashuWalletManager not initialized")
-            }
+            appContext = context?.applicationContext
+                ?: throw IllegalStateException("CashuWalletManager not initialized")
+            MintManager.getInstance(appContext).setMintChangeListener(this)
         }
 
         val mintManager = MintManager.getInstance(appContext)
-        val mints = mintManager.getAllowedMints()
+        val mints = selectedMintUrls?.distinct() ?: mintManager.getAllowedMints()
+        require(mints.isNotEmpty()) { "Select at least one mint to restore" }
         val preferredUnit = UnitId.of(mintManager.getPreferredUnit()).value
+        val balancesBefore = mints.associateWith { getBalanceForMint(it, preferredUnit) }
         val balanceChanges = mutableMapOf<String, Pair<Long, Long>>()
-
-        // The existing restore UI reports the selected display unit. Every advertised unit is
-        // still restored below; unlike amounts cannot be meaningfully summed into this map.
-        val balancesBefore = mutableMapOf<String, Long>()
-        for (mintUrl in mints) {
-            balancesBefore[mintUrl] = getBalanceForMint(mintUrl, preferredUnit)
+        val stagedName = "cashu_wallet_restore_${UUID.randomUUID()}.db"
+        val stagedFile = appContext.getDatabasePath(stagedName)
+        check(stagedFile.parentFile?.let { it.isDirectory || it.mkdirs() } == true) {
+            "Could not create wallet directory"
         }
-
-        // Delete existing database to start fresh
-        wipeDatabase(appContext)
-
-        // Save new mnemonic
-        val prefs = PreferenceStore.wallet(appContext)
-        prefs.putString(KEY_MNEMONIC, newMnemonic)
-        Log.i(TAG, "Saved new mnemonic for restore")
-        DeviceRecoveryBackup.updateIfEnabled(appContext)
-
-        // Recreate database
-        val dbFile = appContext.getDatabasePath(DB_FILE_NAME)
-        dbFile.apply {
-            parentFile?.let { parent ->
-                if (!parent.exists()) {
-                    parent.mkdirs()
+        val stagedDatabase = WalletStore.Sqlite(stagedFile.absolutePath)
+        var stagedWallet: WalletRepository? = null
+        var committed = false
+        try {
+            val replacement = repositoryFactory(mnemonic, stagedDatabase)
+            stagedWallet = replacement
+            for (mintUrl in mints) {
+                val oldBalance = balancesBefore[mintUrl] ?: 0L
+                val advertisedUnits = mintManager.getMintUnits(mintUrl)
+                val unitsToRestore = if (advertisedUnits.isEmpty()) {
+                    listOf(preferredUnit)
+                } else {
+                    advertisedUnits.map { it.value }
                 }
-            }
-        }
-        val db = WalletStore.Sqlite(dbFile.absolutePath)
-
-        // Create new wallet with restored mnemonic
-        val newWallet = WalletRepository(newMnemonic, db)
-
-        // Add every advertised mint/unit wallet and restore each independently. One broken
-        // keyset must not prevent recovery of other units at the same mint.
-        for (mintUrl in mints) {
-            val oldBalance = balancesBefore[mintUrl] ?: 0L
-            onMintProgress(mintUrl, "Connecting...", oldBalance, 0L)
-
-            val advertisedUnits = mintManager.getMintUnits(mintUrl)
-            val unitsToRestore = if (advertisedUnits.isEmpty()) {
-                listOf(preferredUnit)
-            } else {
-                advertisedUnits.map { it.value }
-            }
-            var preferredRecovered = 0L
-            var restoredUnitCount = 0
-            var lastFailure: Throwable? = null
-
-            unitsToRestore.forEach { unitString ->
+                var preferredRecovered = 0L
+                var restoredUnitCount = 0
+                var lastFailure: Exception? = null
                 try {
-                    val unit = getCurrencyUnit(unitString)
-                    newWallet.createWallet(MintUrl(mintUrl), unit, 10u)
-                    onMintProgress(
-                        mintUrl,
-                        "Restoring proofs ($unitString)...",
-                        oldBalance,
-                        preferredRecovered,
-                    )
-
-                    val mintWallet = newWallet.getWallet(MintUrl(mintUrl), unit)
-                        ?: throw IllegalStateException("Wallet not found for $mintUrl ($unitString)")
-                    val recoveredAmount = mintWallet.restore().unspent.value.toLong()
-                    if (recoveredAmount > 0) {
-                        WalletLogger.log(
-                            "IN",
-                            recoveredAmount,
-                            mintUrl,
-                            "Mint restored ($unitString)",
-                        )
+                    onMintProgress(mintUrl, "Connecting...", oldBalance, 0L)
+                    for (unitString in unitsToRestore) {
+                        try {
+                            val unit = getCurrencyUnit(unitString)
+                            replacement.createWallet(MintUrl(mintUrl), unit, 10u)
+                            onMintProgress(mintUrl, "Restoring proofs...", oldBalance, preferredRecovered)
+                            val mintWallet = replacement.getWallet(MintUrl(mintUrl), unit)
+                                ?: throw IllegalStateException("Restored mint wallet is unavailable")
+                            val recovered = mintWallet.restore().unspent.value.toLong()
+                            if (recovered > 0) {
+                                WalletLogger.log("IN", recovered, mintUrl, "Mint restored ($unitString)")
+                            }
+                            if (unitString == preferredUnit) {
+                                preferredRecovered = recovered
+                            }
+                            restoredUnitCount++
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (exception: Exception) {
+                            coroutineContext.ensureActive()
+                            lastFailure = exception
+                            Log.e(TAG, "Failed to restore mint $mintUrl ($unitString)", exception)
+                        }
                     }
-                    if (unitString == preferredUnit) {
-                        preferredRecovered = recoveredAmount
+                    if (restoredUnitCount == 0) {
+                        throw lastFailure ?: IllegalStateException("No supported units")
                     }
-                    restoredUnitCount++
-                    Log.d(TAG, "Restored mint $mintUrl ($unitString): $recoveredAmount")
-                } catch (t: Throwable) {
-                    lastFailure = t
-                    Log.e(TAG, "Failed to restore mint $mintUrl ($unitString)", t)
+                    balanceChanges[mintUrl] = oldBalance to preferredRecovered
+                    onMintProgress(mintUrl, "Complete", oldBalance, preferredRecovered)
+                } catch (exception: Exception) {
+                    coroutineContext.ensureActive()
+                    Log.e(TAG, "Could not complete wallet restore", exception)
+                    onMintProgress(mintUrl, "Failed: ${exception.message}", oldBalance, 0L)
+                    throw exception
                 }
             }
+            coroutineContext.ensureActive()
+            val prefs = PreferenceStore.wallet(appContext)
+            val oldName = databaseFileName(appContext)
+            val oldMnemonic = prefs.getString(KEY_MNEMONIC)
+            val values = mutableMapOf(
+                KEY_MNEMONIC to mnemonic,
+                KEY_DATABASE_FILE to stagedName,
+            )
+            // Retain the previous wallet locally for recovery after an intentional replacement.
+            oldMnemonic?.let { values["wallet_archive_$oldName"] = it }
+            mintManager.commitRestoredMints(mints, preferredMintUrl) {
+                check(prefs.commitStrings(values)) { "Could not save restored wallet" }
+            }
 
-            balanceChanges[mintUrl] = oldBalance to preferredRecovered
-            if (restoredUnitCount > 0) {
-                onMintProgress(mintUrl, "Complete", oldBalance, preferredRecovered)
-            } else {
-                val message = lastFailure?.message ?: "No supported units"
-                onMintProgress(mintUrl, "Failed: $message", oldBalance, 0L)
+            val oldWallet = wallet
+            val oldDatabase = database
+            wallet = replacement
+            database = stagedDatabase
+            committed = true
+            _walletState.value = WalletState.READY
+            try {
+                oldWallet?.close()
+                oldDatabase?.destroy()
+            } catch (exception: Exception) {
+                Log.w(TAG, "Could not close previous wallet resources", exception)
+            }
+            try {
+                DeviceRecoveryBackup.updateIfEnabled(appContext)
+            } catch (exception: Exception) {
+                Log.e(TAG, "Could not refresh recovery backup", exception)
+            }
+            BalanceRefreshBroadcast.send(appContext, "wallet_restored")
+            balanceChanges
+        } finally {
+            if (!committed) {
+                try {
+                    stagedWallet?.close()
+                    stagedDatabase.destroy()
+                } catch (exception: Exception) {
+                    Log.w(TAG, "Could not close staged wallet resources", exception)
+                }
+                appContext.deleteDatabase(stagedName)
             }
         }
-
-        database = db
-        wallet = newWallet
-        _walletState.value = WalletState.READY
-
-        Log.d(TAG, "Wallet restore complete. Restored ${mints.size} mints.")
-        
-        // Notify UI that wallet is ready after restore
-        BalanceRefreshBroadcast.send(appContext, "wallet_restored")
-        return balanceChanges
     }
 
     /**
@@ -620,7 +643,11 @@ object CashuWalletManager : MintManager.MintChangeListener {
      * Rebuild wallet + database using the provided mint URLs.
      * Runs on our IO coroutine scope.
      */
-    private suspend fun rebuildWallet(mints: List<String>) {
+    private suspend fun rebuildWallet(
+        mints: List<String>,
+        onlyIfMissing: Boolean = false,
+    ): Unit = walletMutex.withLock {
+        if (onlyIfMissing && wallet != null) return@withLock
         _walletState.value = WalletState.LOADING
         try {
             // Close any previous instances
@@ -632,7 +659,7 @@ object CashuWalletManager : MintManager.MintChangeListener {
             }
 
             // 1) Open or create the on-disk SQLite database.
-            val dbFile = appContext.getDatabasePath(DB_FILE_NAME).apply {
+            val dbFile = appContext.getDatabasePath(databaseFileName(appContext)).apply {
                 parentFile?.let { parent ->
                     if (!parent.exists()) {
                         parent.mkdirs()
@@ -654,7 +681,7 @@ object CashuWalletManager : MintManager.MintChangeListener {
             }
 
             // 3) Construct one repository and register every advertised unit for every mint.
-            val newWallet = WalletRepository(mnemonic, db)
+            val newWallet = repositoryFactory(mnemonic, db)
             val mintManager = MintManager.getInstance(appContext)
             val preferredUnit = mintManager.getPreferredUnit()
 

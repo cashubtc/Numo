@@ -48,7 +48,7 @@ class ReceiptPrinter(private val context: Context) {
      */
     data class ReceiptData(
         val basket: CheckoutBasket?, // null for transactions without basket
-        val paymentType: String?, // "cashu" or "lightning"
+        val paymentType: String?, // "cashu", "lightning", "arkoor", or "card"
         val paymentDate: Date,
         val transactionId: String?,
         val mintUrl: String?,
@@ -65,6 +65,9 @@ class ReceiptPrinter(private val context: Context) {
         val tipPercentage: Int = 0,
         val paymentUnit: String = "sat",
         val paymentIssuerScope: String? = null,
+        // Exact Stripe charge, which may not equal a later conversion of totalSatoshis
+        val cardAmountMinorUnits: Long? = null,
+        val cardCurrency: String? = null,
     )
 
     private fun resolvePaymentAsset(data: ReceiptData): AssetId {
@@ -117,6 +120,23 @@ class ReceiptPrinter(private val context: Context) {
         return fiatTotal + satsInFiat
     }
 
+    private fun formatCardPaidAmount(data: ReceiptData): String? {
+        if (data.paymentType != "card") return null
+        val minorUnits = data.cardAmountMinorUnits ?: return null
+        val code = data.cardCurrency ?: return null
+        return try {
+            val currency = java.util.Currency.getInstance(code.uppercase(Locale.US))
+            val digits = currency.defaultFractionDigits.coerceAtLeast(0)
+            java.text.NumberFormat.getCurrencyInstance().apply {
+                this.currency = currency
+                minimumFractionDigits = digits
+                maximumFractionDigits = digits
+            }.format(java.math.BigDecimal.valueOf(minorUnits).movePointLeft(digits))
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
+
     /**
      * Generate a plain-text receipt suitable for thermal printers.
      */
@@ -148,6 +168,7 @@ class ReceiptPrinter(private val context: Context) {
         val paidAmount = resolvePaidAmount(data)
         val totalSats = paidAmount.value
         val hasExplicitCharge = data.basket?.chargeUnit != null || !paidAmount.unit.isSat
+        val formattedPaidAmount = formatCardPaidAmount(data) ?: UnitAmountFormatter.formatAsset(paidAmount)
 
         // ═══════════════════════════════════════════
         // HEADER
@@ -307,7 +328,7 @@ class ReceiptPrinter(private val context: Context) {
                     UnitAmountFormatter.formatAsset(AtomicAmount(data.tipAmountSats, paidAmount.asset)),
                 ),
             )
-            sb.appendLine(leftRight("TOTAL PAID:", UnitAmountFormatter.formatAsset(paidAmount)))
+            sb.appendLine(leftRight("TOTAL PAID:", formattedPaidAmount))
             sb.appendLine()
         }
 
@@ -338,11 +359,11 @@ class ReceiptPrinter(private val context: Context) {
         val paymentMethod = when (data.paymentType) {
             "lightning" -> "Lightning Network"
             "cashu" -> "Cashu (ecash)"
+            "card" -> "Card (Stripe)"
             else -> "Bitcoin"
         }
         sb.appendLine(leftRight("Payment:", paymentMethod))
-        
-        sb.appendLine(leftRight("Paid:", UnitAmountFormatter.formatAsset(paidAmount)))
+        sb.appendLine(leftRight("Paid:", formattedPaidAmount))
         sb.appendLine(leftRight("Status:", "✓ PAID"))
 
         data.mintUrl?.let { url ->
@@ -396,6 +417,7 @@ class ReceiptPrinter(private val context: Context) {
         val hasExplicitCharge = basket?.chargeUnit != null || !paidAmount.unit.isSat
         val totalFiat = getTotalFiatIncludingSatsConversion(data)
         fun htmlEncode(value: String): String = android.text.TextUtils.htmlEncode(value)
+        val formattedPaidAmount = formatCardPaidAmount(data) ?: UnitAmountFormatter.formatAsset(paidAmount)
         
         // Build items HTML
         val itemsHtml = if (basket != null && basket.items.isNotEmpty()) {
@@ -515,7 +537,7 @@ class ReceiptPrinter(private val context: Context) {
             </div>
             <div class="row total-row">
                 <span>TOTAL PAID:</span>
-                <span>${htmlEncode(UnitAmountFormatter.formatAsset(paidAmount))}</span>
+                <span>${htmlEncode(formattedPaidAmount)}</span>
             </div>
             """
         } else ""
@@ -660,12 +682,13 @@ class ReceiptPrinter(private val context: Context) {
         <span>${when (data.paymentType) {
             "lightning" -> "Lightning"
             "cashu" -> "Cashu"
+            "card" -> "Card (Stripe)"
             else -> "Bitcoin"
         }}</span>
     </div>
     <div class="row">
         <span>Paid:</span>
-        <span>${htmlEncode(UnitAmountFormatter.formatAsset(paidAmount))}</span>
+        <span>${htmlEncode(formattedPaidAmount)}</span>
     </div>
     <div class="row">
         <span>Status:</span>

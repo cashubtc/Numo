@@ -1,49 +1,19 @@
 package com.electricdreams.numo.payment
 
-import android.animation.LayoutTransition
-import android.content.res.Resources
 import android.view.View
-import android.view.ViewGroup
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
-import com.electricdreams.numo.R
 
 /**
- * Manages the payment method tab UI (Unified vs Cashu vs Lightning).
+ * Tracks which bitcoin payment request the checkout screen shows.
  *
- * Handles visual state switching between tabs and visibility of QR containers.
+ * Checkout always shows the unified (Cashu + Lightning) request. The Cashu-only and
+ * Lightning-only methods remain as stored preferences but resolve to the unified one.
  */
 class PaymentTabManager(
-    private val unifiedTab: LinearLayout,
-    private val cashuTab: LinearLayout,
-    private val lightningTab: LinearLayout,
-    
-    private val unifiedTabText: TextView,
-    private val cashuTabText: TextView,
-    private val lightningTabText: TextView,
-
-    private val unifiedTabIcon: TextView,
-    private val cashuTabIcon: ImageView,
-    private val lightningTabIcon: ImageView,
-
     private val unifiedQrContainer: View,
     private val cashuQrContainer: View,
     private val lightningQrContainer: View,
-    
-    private val unifiedQrImageView: View,
-    private val unifiedLoadingSpinner: View,
-    private val lightningLoadingSpinner: View,
-    private val cashuLoadingSpinner: View,
-    private val cashuQrImageView: View,
-    private val lightningQrImageView: View,
-    
-    private val resources: Resources,
-    private val theme: Resources.Theme
 ) {
-    enum class PaymentTab {
-        UNIFIED, CASHU, LIGHTNING
-    }
+    enum class PaymentTab { UNIFIED, CASHU, LIGHTNING }
 
     /**
      * Callback for tab selection events.
@@ -57,162 +27,30 @@ class PaymentTabManager(
     private var listener: TabSelectionListener? = null
     private var currentTab: PaymentTab? = null
 
-    /**
-     * Set up tab click listeners.
-     */
     fun setup(listener: TabSelectionListener) {
         this.listener = listener
-
-        // Enable layout transitions for smooth text appearance/disappearance
-        val container = unifiedTab.parent as? ViewGroup
-        container?.layoutTransition = LayoutTransition().apply {
-            enableTransitionType(LayoutTransition.CHANGING)
-        }
-        
-        // Setup long click listeners to change default payment method
-        unifiedTab.setOnLongClickListener {
-            setDefaultTab(PaymentTab.UNIFIED)
-            true
-        }
-        cashuTab.setOnLongClickListener {
-            setDefaultTab(PaymentTab.CASHU)
-            true
-        }
-        lightningTab.setOnLongClickListener {
-            setDefaultTab(PaymentTab.LIGHTNING)
-            true
-        }
-        
-        // Reorder tabs based on default payment method
-        reorderTabs()
-
-        // Default: show the default payment method
-        selectTab(DefaultPaymentMethodManager.getInstance(unifiedTab.context).getDefaultPaymentMethod())
-
-        unifiedTab.setOnClickListener { selectTab(PaymentTab.UNIFIED) }
-        cashuTab.setOnClickListener { selectTab(PaymentTab.CASHU) }
-        lightningTab.setOnClickListener { selectTab(PaymentTab.LIGHTNING) }
-    }
-    
-    private fun setDefaultTab(tab: PaymentTab) {
-        DefaultPaymentMethodManager.getInstance(unifiedTab.context).setDefaultPaymentMethod(tab)
-        reorderTabs()
-        selectTab(tab)
-        android.widget.Toast.makeText(
-            unifiedTab.context, 
-            unifiedTab.context.getString(com.electricdreams.numo.R.string.payment_request_default_method_set, tab.name.lowercase().replaceFirstChar { it.uppercase() }), 
-            android.widget.Toast.LENGTH_SHORT
-        ).show()
-    }
-    
-    fun reorderTabs() {
-        val container = unifiedTab.parent as? ViewGroup ?: return
-        val defaultTab = DefaultPaymentMethodManager.getInstance(unifiedTab.context).getDefaultPaymentMethod()
-        
-        container.removeView(unifiedTab)
-        container.removeView(cashuTab)
-        container.removeView(lightningTab)
-        
-        when (defaultTab) {
-            PaymentTab.UNIFIED -> {
-                container.addView(unifiedTab)
-                container.addView(cashuTab)
-                container.addView(lightningTab)
-            }
-            PaymentTab.CASHU -> {
-                container.addView(cashuTab)
-                container.addView(unifiedTab)
-                container.addView(lightningTab)
-            }
-            PaymentTab.LIGHTNING -> {
-                container.addView(lightningTab)
-                container.addView(unifiedTab)
-                container.addView(cashuTab)
-            }
-        }
+        selectTab(PaymentTab.UNIFIED)
     }
 
     fun selectTab(tab: PaymentTab) {
+        if (tab != PaymentTab.UNIFIED) {
+            selectTab(PaymentTab.UNIFIED)
+            return
+        }
         if (currentTab == tab) return
         currentTab = tab
 
-        val primaryBg = R.drawable.bg_button_primary_green
-        val transparentBg = android.R.color.transparent
-        val whiteColor = resources.getColor(R.color.color_bg_white, theme)
-        val secondaryColor = resources.getColor(R.color.color_text_secondary, theme)
-
-        // Reset all
-        unifiedTab.setBackgroundResource(transparentBg)
-        cashuTab.setBackgroundResource(transparentBg)
-        lightningTab.setBackgroundResource(transparentBg)
-        
-        unifiedTabText.visibility = View.GONE
-        cashuTabText.visibility = View.GONE
-        lightningTabText.visibility = View.GONE
-        
-        unifiedTabIcon.visibility = View.VISIBLE
-        cashuTabIcon.visibility = View.VISIBLE
-        lightningTabIcon.visibility = View.VISIBLE
-
-        unifiedTabText.setTextColor(secondaryColor)
-        cashuTabText.setTextColor(secondaryColor)
-        lightningTabText.setTextColor(secondaryColor)
-
-        unifiedTabIcon.setTextColor(secondaryColor)
-        cashuTabIcon.setColorFilter(secondaryColor)
-        lightningTabIcon.setColorFilter(secondaryColor)
-
-        unifiedQrContainer.visibility = View.INVISIBLE
         cashuQrContainer.visibility = View.INVISIBLE
         lightningQrContainer.visibility = View.INVISIBLE
-
-        // Set selected
-        when (tab) {
-            PaymentTab.UNIFIED -> {
-                unifiedTab.setBackgroundResource(primaryBg)
-                unifiedTabText.visibility = View.VISIBLE
-                unifiedTabText.setTextColor(whiteColor)
-                unifiedTabIcon.visibility = View.GONE
-                
-                unifiedQrContainer.visibility = View.VISIBLE
-            }
-            PaymentTab.CASHU -> {
-                cashuTab.setBackgroundResource(primaryBg)
-                cashuTabText.visibility = View.VISIBLE
-                cashuTabText.setTextColor(whiteColor)
-                cashuTabIcon.visibility = View.GONE
-                
-                cashuQrContainer.visibility = View.VISIBLE
-            }
-            PaymentTab.LIGHTNING -> {
-                lightningTab.setBackgroundResource(primaryBg)
-                lightningTabText.visibility = View.VISIBLE
-                lightningTabText.setTextColor(whiteColor)
-                lightningTabIcon.visibility = View.GONE
-                
-                lightningQrContainer.visibility = View.VISIBLE
-            }
-        }
+        unifiedQrContainer.visibility = View.VISIBLE
 
         listener?.onTabSelected(tab)
     }
 
     fun getCurrentTab(): PaymentTab = currentTab ?: PaymentTab.UNIFIED
 
-    /**
-     * Disable a tab (e.g. when BTCPay returns no cashuPR, disable [Tab.CASHU]).
-     * Greys it out, removes its click listener, and auto-selects the other tab.
-     */
-    fun disableTab(tab: Tab) {
-        val view = if (tab == Tab.CASHU) cashuTab else lightningTab
-        view.isEnabled = false
-        view.alpha = 0.35f
-        view.setOnClickListener(null)
-        if (tab == Tab.CASHU) selectTab(PaymentTab.LIGHTNING) else selectTab(PaymentTab.CASHU)
+    /** A legacy method that turned out to be unavailable falls back to the unified request. */
+    fun disableTab(@Suppress("UNUSED_PARAMETER") tab: Tab) {
+        selectTab(PaymentTab.UNIFIED)
     }
-
-    /**
-     * Check if Lightning tab is currently visible/selected.
-     */
-    fun isLightningTabSelected(): Boolean = currentTab == PaymentTab.LIGHTNING
 }

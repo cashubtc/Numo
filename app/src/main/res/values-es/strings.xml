@@ -44,14 +44,12 @@
     <string name="tip_selection_main_confirm">Confirmar</string>
     <string name="payment_request_close_content_description">Cerrar</string>
     <string name="payment_request_share_content_description">Compartir</string>
-    <string name="payment_request_pay_label">Pagar</string>
     <string name="payment_request_instruction_scan_or_tap">Escanea o acerca para pagar</string>
     <string name="payment_request_nfc_reading">Leyendo desde NFC...</string>
     <string name="payment_request_animation_close">Listo</string>
     <string name="payment_request_error_invalid_amount">Importe de pago no válido</string>
     <string name="payment_request_error_ndef_prepare">No se pudo preparar los datos de pago NDEF</string>
     <string name="payment_request_error_nothing_to_share">Nada que compartir todavía</string>
-    <string name="payment_request_status_preparing">Preparando la solicitud de pago...</string>
     <string name="payment_request_status_waiting_for_payment">Esperando el pago...</string>
     <string name="payment_request_status_error_qr">Error al generar el código QR</string>
     <string name="payment_request_status_error_generic">Error: %1$s</string>
@@ -235,9 +233,9 @@ Estos términos pueden actualizarse. El uso continuado implica la aceptación.
     <string name="nfc_dialog_content_description_cashu">Cashu</string>
     <string name="nfc_dialog_subtitle_or_scan_qr">o escanea el código QR</string>
     <string name="nfc_dialog_waiting_message">Esperando NFC...</string>
-    <string name="nfc_enable_title">Activar NFC</string>
-    <string name="nfc_enable_message">Se necesita NFC para el pago por acercamiento. Actívalo en los ajustes.</string>
-    <string name="nfc_enable_button">Ajustes</string>
+    <string name="nfc_off_strip_title">NFC desactivado</string>
+    <string name="nfc_off_strip_subtitle">Los pagos por acercamiento necesitan NFC</string>
+    <string name="nfc_off_strip_action">Abrir ajustes de NFC</string>
     <string name="common_cancel">Cancelar</string>
     <string name="dialog_title_enter_pin">Introduce el PIN</string>
     <string name="dialog_pin_hint">PIN</string>
@@ -252,6 +250,7 @@ Estos términos pueden actualizarse. El uso continuado implica la aceptación.
     <string name="nfc_payment_error_unexpected">Se produjo un error inesperado: %1$s</string>
     <string name="nfc_payment_hint_keep_close">Mantén el teléfono cerca</string>
     <string name="nfc_payment_hint_processing">Procesando pago...\nPuedes levantar tu teléfono</string>
+    <string name="nfc_payment_hint_tap_lost">Se perdió el contacto: mantén el teléfono quieto e inténtalo de nuevo</string>
     <string name="common_ok">Aceptar</string>
     <string name="common_or">o</string>
     <string name="withdraw_lightning_toolbar_back">Atrás</string>
@@ -693,7 +692,6 @@ Estos términos pueden actualizarse. El uso continuado implica la aceptación.
     <string name="pin_reset_recovery_phrase">Frase de recuperación</string>
     <string name="pin_reset_paste_clipboard">Pegar del portapapeles</string>
     <string name="pin_reset_button">Restablecer PIN</string>
-    <string name="payment_request_tab_unified">Unificado</string>
     <string name="payment_request_default_description">Pago de %1$s</string>
     <string name="payment_request_lightning_description">Pago Numo POS de %1$s</string>
     <string name="auto_withdraw_lightning_address_valid">Dirección Lightning válida</string>
@@ -798,7 +796,6 @@ Estos términos pueden actualizarse. El uso continuado implica la aceptación.
     <string name="payment_request_arkoor_address">Dirección Ark</string>
     <string name="payment_request_arkoor_waiting">Envía el importe mostrado a esta dirección Ark</string>
     <string name="payment_request_arkoor_retrying">Reconectando con la mint…</string>
-    <string name="payment_request_arkoor_failed">Error en el pago Arkoor: %1$s</string>
     <string name="payment_request_arkoor_requires_mint">Selecciona una mint Arkoor y usa sats como unidad base.</string>
 
     <!-- Sales screen -->

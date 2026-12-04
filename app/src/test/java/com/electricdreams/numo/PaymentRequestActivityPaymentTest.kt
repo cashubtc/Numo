@@ -107,8 +107,8 @@ class PaymentRequestActivityPaymentTest {
     }
 
     @Test
-    fun `sat checkout with fiat input shows exact sats`() {
-        assertLocalCheckoutAmount("sat", 1_000L, "$1.00", "1,000 sat")
+    fun `sat checkout with fiat input keeps the fiat amount above exact sats`() {
+        assertLocalCheckoutAmount("sat", 1_000L, "$1.00", "$1.00", expectedSats = "1,000 sat")
     }
 
     @Test
@@ -120,14 +120,18 @@ class PaymentRequestActivityPaymentTest {
     @Test
     fun `resumed sat checkout uses sats for every payment option after preference changes`() {
         activity.intent = resumeIntent("sat", 1_000L)
-        assertLocalCheckoutAmount("usd", 1_000L, "$1.00", "1,000 sat", expectedUnit = "sat")
+        assertLocalCheckoutAmount(
+            "usd", 1_000L, "$1.00", "$1.00", expectedUnit = "sat", expectedSats = "1,000 sat",
+        )
     }
 
     @Test
     fun `old arkoor resume intent without unit still uses sats`() {
         activity.intent = Intent().putExtra(PaymentRequestActivity.EXTRA_ARKOOR_QUOTE_ID, "saved-quote")
         ReflectionHelpers.setField(activity, "resumeArkoorQuoteId", "saved-quote")
-        assertLocalCheckoutAmount("usd", 1_000L, "$1.00", "1,000 sat", expectedUnit = "sat")
+        assertLocalCheckoutAmount(
+            "usd", 1_000L, "$1.00", "$1.00", expectedUnit = "sat", expectedSats = "1,000 sat",
+        )
     }
 
     @Test
@@ -274,7 +278,7 @@ class PaymentRequestActivityPaymentTest {
 
     private fun assertLocalCheckoutAmount(
         unit: String, amount: Long, formatted: String, expected: String,
-        expectedUnit: String = unit,
+        expectedUnit: String = unit, expectedSats: String? = null,
     ) {
         val mintManager = mock<MintManager>()
         whenever(mintManager.getPreferredUnit()).thenReturn(unit)
@@ -293,6 +297,10 @@ class PaymentRequestActivityPaymentTest {
         ReflectionHelpers.setField(activity, "largeAmountDisplay", amountDisplay)
         ReflectionHelpers.setField(activity, "convertedAmountDisplay", convertedDisplay)
         ReflectionHelpers.setField(activity, "tabManager", mock<PaymentTabManager>())
+        // onCreate renders the amounts before the checkout starts.
+        PaymentRequestActivity::class.java.getDeclaredMethod(
+            "updateConvertedAmount", String::class.java,
+        ).apply { isAccessible = true }.invoke(activity, formatted)
 
         // Exercise checkout initialization while keeping payment services offline.
         mockConstruction(LightningMintHandler::class.java) { _, constructor ->
@@ -308,7 +316,12 @@ class PaymentRequestActivityPaymentTest {
         }
 
         assertEquals(expected, amountDisplay.text.toString())
-        assertEquals(View.GONE, convertedDisplay.visibility)
+        if (expectedSats == null) {
+            assertEquals(View.GONE, convertedDisplay.visibility)
+        } else {
+            assertEquals(View.VISIBLE, convertedDisplay.visibility)
+            assertEquals(expectedSats, convertedDisplay.text.toString())
+        }
     }
 
     private fun resumeIntent(unit: String, amount: Long): Intent {
@@ -324,6 +337,37 @@ class PaymentRequestActivityPaymentTest {
         PaymentRequestActivity::class.java.getDeclaredMethod(
             "handleLightningPaymentSuccess", String::class.java, String::class.java,
         ).apply { isAccessible = true }.invoke(activity, type, null)
+    }
+
+    @Test
+    fun `success shows the amount with a small caption`() {
+        PaymentRequestActivity::class.java.getDeclaredMethod(
+            "showNfcAnimationSuccess", String::class.java, Boolean::class.javaPrimitiveType,
+        ).apply { isAccessible = true }.invoke(activity, "1,000 sats", false)
+
+        val amount: TextView = ReflectionHelpers.getField(activity, "animationResultAmountText")
+        val caption: TextView = ReflectionHelpers.getField(activity, "animationResultLabelText")
+        assertEquals("1,000 sats", amount.text.toString())
+        assertEquals(activity.getString(R.string.transaction_detail_type_payment_received), caption.text.toString())
+        assertEquals(18f, resultTextSizeSp(caption), 0.01f)
+    }
+
+    @Test
+    fun `failure shows its title as the headline`() {
+        PaymentRequestActivity::class.java.getDeclaredMethod(
+            "showNfcAnimationError", String::class.java,
+        ).apply { isAccessible = true }.invoke(activity, "Payment failed")
+
+        val amount: TextView = ReflectionHelpers.getField(activity, "animationResultAmountText")
+        val title: TextView = ReflectionHelpers.getField(activity, "animationResultLabelText")
+        assertEquals("", amount.text.toString())
+        assertEquals(activity.getString(R.string.payment_failure_title), title.text.toString())
+        assertEquals(28f, resultTextSizeSp(title), 0.01f)
+    }
+
+    private fun resultTextSizeSp(text: TextView): Float {
+        val metrics = activity.resources.displayMetrics
+        return text.textSize / (metrics.density * activity.resources.configuration.fontScale)
     }
 
     private fun displaySuccess() {

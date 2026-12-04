@@ -27,8 +27,7 @@ import com.electricdreams.numo.feature.pin.PinEntryActivity
 import com.electricdreams.numo.feature.pin.PinManager
 import com.electricdreams.numo.feature.pin.PinProtectionHelper
 import com.electricdreams.numo.feature.tips.TipsSettingsActivity
-import com.electricdreams.numo.payment.DefaultPaymentMethodManager
-import com.electricdreams.numo.payment.PaymentTabManager.PaymentTab
+import com.electricdreams.numo.payment.card.StripeTerminalManager
 import com.electricdreams.numo.ui.components.SettingsRowView
 import com.electricdreams.numo.util.startActivityForResultCompat
 
@@ -88,6 +87,10 @@ class SettingsActivity : AppCompatActivity() {
         binding.btcpaySettingsItem.setSubtitle(getString(
             if (btcPayEnabled) R.string.settings_btcpay_enabled else R.string.settings_btcpay_disabled
         ))
+        binding.stripeCardSettingsItem.setSubtitle(getString(
+            if (StripeTerminalManager.isDeviceSupported(this)) R.string.settings_stripe_card_subtitle
+            else R.string.settings_stripe_card_unsupported
+        ))
         updateAvailability(binding.mintsSettingsItem, !btcPayEnabled,
             R.string.settings_item_mints_subtitle, R.string.settings_unavailable_btcpay)
         updateAvailability(binding.withdrawalsSettingsItem, !btcPayEnabled,
@@ -103,13 +106,6 @@ class SettingsActivity : AppCompatActivity() {
         } else {
             getString(R.string.settings_fiat_conversion_disabled_custom_unit)
         })
-
-        val method = DefaultPaymentMethodManager.getInstance(this).getDefaultPaymentMethod()
-        binding.defaultPaymentMethodSettingsItem.setSubtitle(getString(when (method) {
-            PaymentTab.UNIFIED -> R.string.default_payment_method_option_unified
-            PaymentTab.CASHU -> R.string.default_payment_method_option_cashu
-            PaymentTab.LIGHTNING -> R.string.default_payment_method_option_lightning
-        }))
 
         val theme = when (prefs.getString(ThemeSettingsActivity.PREF_THEME)) {
             ThemeSettingsActivity.THEME_OBSIDIAN -> R.string.theme_settings_option_obsidian
@@ -168,9 +164,6 @@ class SettingsActivity : AppCompatActivity() {
         currencySettingsItem.setOnClickListener {
             if (currencySettingsItem.isEnabled) openActivity(CurrencySettingsActivity::class.java)
         }
-        defaultPaymentMethodSettingsItem.setOnClickListener {
-            openActivity(DefaultPaymentMethodSettingsActivity::class.java)
-        }
         mintsSettingsItem.setOnClickListener {
             if (mintsSettingsItem.isEnabled) openProtectedActivity(MintsSettingsActivity::class.java)
         }
@@ -183,6 +176,9 @@ class SettingsActivity : AppCompatActivity() {
             if (webhooksSettingsItem.isEnabled) openProtectedActivity(WebhookSettingsActivity::class.java)
         }
         btcpaySettingsItem.setOnClickListener { openProtectedActivity(BtcPaySettingsActivity::class.java) }
+        stripeCardSettingsItem.setOnClickListener {
+            openProtectedActivity(StripeCardSettingsActivity::class.java)
+        }
         securitySettingsItem.setOnClickListener { openActivity(SecuritySettingsActivity::class.java) }
         languageSettingsItem.setOnClickListener { openActivity(LanguageSettingsActivity::class.java) }
         themeSettingsItem.setOnClickListener { openActivity(ThemeSettingsActivity::class.java) }
