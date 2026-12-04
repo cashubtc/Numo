@@ -155,7 +155,28 @@ class WithdrawActivityTest {
     }
 
     @Test
-    fun `Next with a destination chosen here goes straight to confirm`() {
+    fun `Next with a scanned invoice goes straight to confirm`() {
+        withBalance(4_001)
+
+        launch { activity ->
+            awaitBalance(activity)
+            ReflectionHelpers.callInstanceMethod<Unit>(
+                activity, "useDestination",
+                ReflectionHelpers.ClassParameter.from(
+                    WithdrawDestination::class.java,
+                    WithdrawDestination.Invoice(INVOICE_1K, 1_000)
+                )
+            )
+            button(activity, R.id.next_button).performClick()
+
+            val started = shadowOf(activity).nextStartedActivity
+            assertEquals(WithdrawConfirmActivity::class.java.name, started.component?.className)
+            assertEquals(INVOICE_1K, started.getStringExtra(WithdrawConfirmActivity.EXTRA_DESTINATION))
+        }
+    }
+
+    @Test
+    fun `a scanned address is looked up on To before Confirm`() {
         withBalance(4_001)
 
         launch { activity ->
@@ -171,9 +192,8 @@ class WithdrawActivityTest {
             button(activity, R.id.next_button).performClick()
 
             val started = shadowOf(activity).nextStartedActivity
-            assertEquals(WithdrawConfirmActivity::class.java.name, started.component?.className)
-            assertEquals("till@wallet.com", started.getStringExtra(WithdrawConfirmActivity.EXTRA_DESTINATION))
-            assertEquals(100L, started.getLongExtra(WithdrawConfirmActivity.EXTRA_AMOUNT, 0))
+            assertEquals(WithdrawLightningActivity::class.java.name, started.component?.className)
+            assertEquals("till@wallet.com", started.getStringExtra(WithdrawLightningActivity.EXTRA_CURRENT))
         }
     }
 
@@ -318,5 +338,9 @@ class WithdrawActivityTest {
 
     companion object {
         private const val MINT = "https://mint.example.com"
+
+        /** A signed invoice for 1,000 sat (a throwaway key). */
+        private const val INVOICE_1K =
+            "lnbc10u1p439dcupp5p23th3he3ru6emeny7l9nanm8jldvtgfez64qajss346scsczpqssp564rcq5s5jtrtnh3xy9hcd4eq3m4pdsk5e6pa0ntj52fe9v3v5t6sdqade6k6meqwa5hg6rywfshwgr5v4ehgcqpjxqrrss9qrsgqymugw83urtsx2g7wdleucdxazsqesagek6ekzljspvylhaxyjzwkkxays42zdud82rkaqgm0a4f95cqthaysuy6334h5lu9c3cr3eysp8pp33g"
     }
 }

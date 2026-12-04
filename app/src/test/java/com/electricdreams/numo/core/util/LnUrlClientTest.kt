@@ -96,6 +96,41 @@ class LnUrlClientTest {
         }
     }
 
+    @Test
+    fun `a lookup finds a wallet and its limits in whole sats`() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(PAY_REQUEST))
+            assertEquals(
+                LnUrlClient.AddressLookup.Found(minSats = 2, maxSats = 1_000),
+                LnUrlClient.lookUp("alice@example.com", clientFor(server))
+            )
+        }
+    }
+
+    @Test
+    fun `a lookup tells no wallet apart from no answer`() {
+        MockWebServer().use { server ->
+            val client = clientFor(server)
+            server.enqueue(MockResponse().setResponseCode(404))
+            assertEquals(LnUrlClient.AddressLookup.NotFound, LnUrlClient.lookUp("alice@example.com", client))
+            // LUD-06 errors come back as 200 with a status, not a pay request.
+            server.enqueue(MockResponse().setBody("""{"status":"ERROR","reason":"Unable to find user"}"""))
+            assertEquals(LnUrlClient.AddressLookup.NotFound, LnUrlClient.lookUp("alice@example.com", client))
+            server.enqueue(MockResponse().setBody("{broken"))
+            assertEquals(LnUrlClient.AddressLookup.NotFound, LnUrlClient.lookUp("alice@example.com", client))
+            server.enqueue(MockResponse().setResponseCode(503))
+            assertEquals(LnUrlClient.AddressLookup.Unreachable, LnUrlClient.lookUp("alice@example.com", client))
+        }
+        val offline = OkHttpClient.Builder().addInterceptor { throw IOException("No address associated with hostname") }.build()
+        assertEquals(LnUrlClient.AddressLookup.Unreachable, LnUrlClient.lookUp("alice@example.com", offline))
+    }
+
+    @Test
+    fun `a lookup that is cancelled stays cancelled`() {
+        val client = OkHttpClient.Builder().addInterceptor { throw CancellationException("Cancelled") }.build()
+        assertThrows(CancellationException::class.java) { LnUrlClient.lookUp("alice@example.com", client) }
+    }
+
     private fun clientFor(server: MockWebServer): OkHttpClient =
         OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request().newBuilder()
@@ -103,4 +138,10 @@ class LnUrlClientTest {
                 .build()
             chain.proceed(request)
         }.build()
+
+    companion object {
+        // 1,500 msat rounds up to 2 sat; 1,000,000 msat is 1,000 sat.
+        private const val PAY_REQUEST =
+            """{"callback":"https://example.com/cb","minSendable":1500,"maxSendable":1000000,"metadata":"[]","tag":"payRequest"}"""
+    }
 }

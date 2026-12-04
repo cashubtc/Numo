@@ -90,4 +90,9 @@
     <string name="withdraw_outcome_pending">아직 보내는 중입니다. 라이트닝은 몇 분 걸릴 수 있으니 다시 보내기 전에 지갑을 확인하세요.</string>
     <string name="withdraw_outcome_unconfirmed">민트가 확인하기 전에 연결이 끊겼습니다. 결제가 아직 완료될 수 있으니 다시 보내기 전에 지갑을 확인하세요.</string>
     <string name="withdraw_send_elsewhere">다른 곳으로 보내기</string>
+    <string name="withdraw_to_checking">주소 확인 중…</string>
+    <string name="withdraw_to_not_found">이 주소에는 지갑이 없습니다.</string>
+    <string name="withdraw_to_unreachable">이 주소가 응답하지 않습니다. 오타가 없는지 확인하세요.</string>
+    <string name="withdraw_to_min">이 지갑은 최소 %1$s부터 받습니다.</string>
+    <string name="withdraw_to_max">이 지갑은 최대 %1$s까지 받습니다.</string>
 </resources>
