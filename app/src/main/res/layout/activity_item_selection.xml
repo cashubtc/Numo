@@ -241,7 +241,7 @@
                                 android:layout_marginTop="@dimen/space_xs"
                                 android:text="@string/item_selection_empty_subtitle"
                                 android:textAppearance="@style/Text.Body"
-                                android:textColor="@color/color_text_tertiary"
+                                android:textColor="@color/color_text_secondary"
                                 android:gravity="center" />
 
                         </LinearLayout>
@@ -278,7 +278,7 @@
                                 android:layout_marginTop="@dimen/space_xs"
                                 android:text="@string/item_selection_no_results_subtitle"
                                 android:textAppearance="@style/Text.Body"
-                                android:textColor="@color/color_text_tertiary" />
+                                android:textColor="@color/color_text_secondary" />
 
                         </LinearLayout>
 
@@ -348,6 +348,7 @@
 
                         <TextView
                             android:id="@+id/basket_item_count"
+                            android:textColor="@color/color_text_primary"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="@dimen/space_s"
