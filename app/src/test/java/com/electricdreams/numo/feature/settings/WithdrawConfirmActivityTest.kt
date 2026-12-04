@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Looper
+import android.provider.Settings
 import android.view.View
 import android.widget.Button
 import android.widget.TextView
@@ -13,6 +14,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.electricdreams.numo.R
+import com.electricdreams.numo.core.model.Amount
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.network.ConnectivityMonitor
 import com.electricdreams.numo.core.util.LightningAddressManager
@@ -25,6 +27,7 @@ import org.cashudevkit.PreparedMelt
 import org.cashudevkit.QuoteState
 import org.cashudevkit.Wallet
 import org.cashudevkit.WalletRepository
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,6 +41,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doSuspendableAnswer
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verifyBlocking
@@ -156,7 +160,6 @@ class WithdrawConfirmActivityTest {
             setState(activity, "SENDING")
             setState(activity, "PENDING")
             assertEquals(activity.getString(R.string.withdraw_done), text(activity, R.id.send_button))
-            assertFalse(activity.findViewById<View>(R.id.to_row).isEnabled)
             activity.findViewById<Button>(R.id.send_button).performClick()
         }
 
@@ -187,10 +190,12 @@ class WithdrawConfirmActivityTest {
 
     @Test
     fun `an ecash token confirmed on To is made at once, for the amount typed`() {
-        val scenario = ActivityScenario.launchActivityForResult<WithdrawConfirmActivity>(intent())
+        withQuoteFailing(FfiException.Cdk(20_007u, "Quote expired"))
+        val scenario = ActivityScenario.launchActivityForResult<WithdrawConfirmActivity>(intent(destination = INVOICE_1K))
         settle()
         scenario.onActivity { activity ->
-            activity.findViewById<View>(R.id.to_row).performClick()
+            // The mint won't pay this invoice: Send somewhere else opens To, which offers a token.
+            activity.findViewById<Button>(R.id.send_button).performClick()
             val to = shadowOf(activity).nextStartedActivity
             assertTrue(to.getBooleanExtra(WithdrawLightningActivity.EXTRA_OFFER_ECASH, false))
 
@@ -200,6 +205,7 @@ class WithdrawConfirmActivityTest {
             val started = shadowOf(activity).nextStartedActivity
             assertEquals(WithdrawEcashActivity::class.java.name, started.component?.className)
             assertEquals(MINT, started.getStringExtra(WithdrawEcashActivity.EXTRA_MINT_URL))
+            // The amount typed, not the invoice's own 1,000 sat.
             assertEquals(1_500L, started.getLongExtra(WithdrawEcashActivity.EXTRA_AMOUNT, 0))
             assertTrue(activity.isFinishing)
         }
@@ -210,11 +216,14 @@ class WithdrawConfirmActivityTest {
     }
 
     @Test
-    fun `opened from To, tapping To goes back to it rather than opening another`() {
-        val scenario = ActivityScenario.launchActivityForResult<WithdrawConfirmActivity>(intent(fromTo = true))
+    fun `opened from To, Send somewhere else goes back to it rather than opening another`() {
+        withQuoteFailing(FfiException.Cdk(20_007u, "Quote expired"))
+        val scenario = ActivityScenario.launchActivityForResult<WithdrawConfirmActivity>(
+            intent(destination = INVOICE_1K, fromTo = true)
+        )
         settle()
         scenario.onActivity { activity ->
-            activity.findViewById<View>(R.id.to_row).performClick()
+            activity.findViewById<Button>(R.id.send_button).performClick()
 
             assertNull(shadowOf(activity).nextStartedActivity)
             assertTrue(activity.isFinishing)
@@ -222,19 +231,20 @@ class WithdrawConfirmActivityTest {
 
         // Nothing was sent, so To stays and the keypad doesn't start over.
         assertFalse(scenario.result.resultData.getBooleanExtra(WithdrawConfirmActivity.EXTRA_ENDED, true))
-        assertEquals("shop@wallet.com", scenario.result.resultData.getStringExtra(WithdrawConfirmActivity.EXTRA_DESTINATION))
+        assertEquals(INVOICE_1K, scenario.result.resultData.getStringExtra(WithdrawConfirmActivity.EXTRA_DESTINATION))
         scenario.close()
     }
 
     @Test
-    fun `To sends it somewhere else, asks again, and tells the keypad`() {
-        val scenario = ActivityScenario.launchActivityForResult<WithdrawConfirmActivity>(intent())
+    fun `Send somewhere else opens To, asks again for the new destination, and tells the keypad`() {
+        withQuoteFailing(FfiException.Cdk(20_007u, "Quote expired"))
+        val scenario = ActivityScenario.launchActivityForResult<WithdrawConfirmActivity>(intent(destination = INVOICE_1K))
         settle()
         scenario.onActivity { activity ->
-            activity.findViewById<View>(R.id.to_row).performClick()
+            activity.findViewById<Button>(R.id.send_button).performClick()
             val started = shadowOf(activity).nextStartedActivity
             assertEquals(WithdrawLightningActivity::class.java.name, started.component?.className)
-            assertEquals("shop@wallet.com", started.getStringExtra(WithdrawLightningActivity.EXTRA_CURRENT))
+            assertEquals(INVOICE_1K, started.getStringExtra(WithdrawLightningActivity.EXTRA_CURRENT))
             assertEquals(null, started.getBundleExtra(WithdrawLightningActivity.EXTRA_CONFIRM_ARGS))
 
             shadowOf(activity).receiveResult(
@@ -246,8 +256,6 @@ class WithdrawConfirmActivityTest {
         settle()
         scenario.onActivity { activity ->
             assertEquals("till@wallet.com", text(activity, R.id.to_value))
-            // Asked again for the new address (and failed again, with this mint).
-            assertEquals(activity.getString(R.string.withdraw_outcome_mint), text(activity, R.id.footnote))
             activity.onBackPressedDispatcher.onBackPressed()
         }
 
@@ -257,8 +265,40 @@ class WithdrawConfirmActivityTest {
         scenario.close()
     }
 
-    /** A mint that quotes 20 sat for the fee and pays, spending 2. */
-    private fun withMintThatPays() {
+    @Test
+    fun `To only says where it goes, as it was chosen on the step before`() {
+        launch { activity ->
+            val row = activity.findViewById<View>(R.id.to_row)
+            assertFalse(row.isClickable)
+            row.performClick()
+            assertNull(shadowOf(activity).nextStartedActivity)
+        }
+    }
+
+    @Test
+    fun `the fee row's bolt is a spinner until the fee lands`() {
+        Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        val quoteGate = CompletableDeferred<Unit>()
+        withMintThatPays(quoteGate)
+        ActivityScenario.launch<WithdrawConfirmActivity>(intent()).use { scenario ->
+            settle()
+            scenario.onActivity { activity ->
+                // Still asking the mint.
+                assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.fee_spinner).visibility)
+                assertEquals(0f, activity.findViewById<View>(R.id.fee_icon).alpha)
+            }
+            quoteGate.complete(Unit)
+            settle()
+            scenario.onActivity { activity ->
+                assertTrue(text(activity, R.id.fee_value).contains(sats(20)))
+                assertEquals(View.GONE, activity.findViewById<View>(R.id.fee_spinner).visibility)
+                assertEquals(1f, activity.findViewById<View>(R.id.fee_icon).alpha)
+            }
+        }
+    }
+
+    /** A mint that quotes 20 sat for the fee and pays, spending 2; the quote waits for [quoteGate]. */
+    private fun withMintThatPays(quoteGate: CompletableDeferred<Unit>? = null) {
         val quote = mock<MeltQuote> {
             on { id } doReturn "quote"
             on { amount } doReturn org.cashudevkit.Amount(1_500uL)
@@ -270,7 +310,10 @@ class WithdrawConfirmActivityTest {
         }
         val prepared = mock<PreparedMelt> { onBlocking { confirm() } doReturn finalized }
         val mintWallet = mock<Wallet> {
-            onBlocking { meltLightningAddressQuote(any(), any()) } doReturn quote
+            onBlocking { meltLightningAddressQuote(any(), any()) } doSuspendableAnswer {
+                quoteGate?.await()
+                quote
+            }
             onBlocking { prepareMelt(any()) } doReturn prepared
         }
         val repository = mock<WalletRepository> { onBlocking { getWallet(any(), any()) } doReturn mintWallet }
@@ -320,6 +363,8 @@ class WithdrawConfirmActivityTest {
     private fun text(activity: Activity, id: Int) = activity.findViewById<TextView>(id).text.toString()
 
     /** The quote is asked for off the main thread; let its answer land. */
+    private fun sats(value: Long) = Amount(value, Amount.Currency.BTC).toString()
+
     private fun settle() {
         repeat(40) {
             Thread.sleep(15)

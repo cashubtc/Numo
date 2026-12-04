@@ -76,13 +76,12 @@
                     android:layout_marginTop="@dimen/space_xl"
                     android:orientation="vertical">
 
-                    <!-- To: tap to send somewhere else -->
+                    <!-- To: where it goes, chosen on the step before. Back changes it, so this
+                         row only says it, with no chevron to suggest another page. -->
                     <LinearLayout
                         android:id="@+id/to_row"
                         style="@style/Widget.Numo.WithdrawDetailRow"
-                        android:background="@drawable/bg_row_ripple"
-                        android:clickable="true"
-                        android:focusable="true">
+                        android:screenReaderFocusable="true">
 
                         <ImageView
                             style="@style/Widget.Numo.WithdrawDetailIcon"
@@ -108,15 +107,6 @@
                                 tools:text="shop@wallet.com" />
 
                         </LinearLayout>
-
-                        <ImageView
-                            android:id="@+id/to_chevron"
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:layout_marginStart="@dimen/space_s"
-                            android:importantForAccessibility="no"
-                            android:src="@drawable/ic_chevron_forward"
-                            app:tint="@color/color_text_tertiary" />
 
                     </LinearLayout>
 
@@ -160,10 +150,33 @@
                         style="@style/Widget.Numo.WithdrawDetailRow"
                         android:screenReaderFocusable="true">
 
-                        <ImageView
-                            style="@style/Widget.Numo.WithdrawDetailIcon"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_lightning_bolt" />
+                        <!-- While the mint works out the fee, the bolt is a spinner in its place,
+                             Material's extra small one, which fills the same 24dp. -->
+                        <FrameLayout
+                            android:layout_width="@dimen/icon_size_small"
+                            android:layout_height="@dimen/icon_size_small"
+                            android:importantForAccessibility="noHideDescendants">
+
+                            <ImageView
+                                android:id="@+id/fee_icon"
+                                style="@style/Widget.Numo.WithdrawDetailIcon"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_lightning_bolt" />
+
+                            <com.google.android.material.progressindicator.CircularProgressIndicator
+                                android:id="@+id/fee_spinner"
+                                style="@style/Widget.Material3.CircularProgressIndicator.ExtraSmall"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="center"
+                                android:indeterminate="true"
+                                android:visibility="gone"
+                                app:hideAnimationBehavior="inward"
+                                app:indicatorColor="@color/color_text_secondary"
+                                app:showAnimationBehavior="outward"
+                                app:trackColor="@android:color/transparent" />
+
+                        </FrameLayout>
 
                         <LinearLayout style="@style/Widget.Numo.WithdrawDetailText">
 
