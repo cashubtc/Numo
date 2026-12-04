@@ -239,57 +239,26 @@ class AmountDisplayManagerTest {
     }
 
     @Test
-    fun `direct custom charge keeps atomic amount and issuer`() {
-        manager = AmountDisplayManager(
-            mockContext,
-            amountDisplay,
-            secondaryAmountDisplay,
-            switchCurrencyButton,
-            submitButton,
-            bitcoinPriceWorker,
-        )
+    fun `custom charge keeps atomic amount hides conversion row and restores it for sats`() {
+        val secondary = TextView(realContext)
+        val container = LinearLayout(realContext).apply { id = R.id.secondary_amount_container; addView(secondary) }
+        manager = AmountDisplayManager(mockContext, amountDisplay, secondary, switchCurrencyButton, submitButton, bitcoinPriceWorker)
         val points = AssetId.mintScoped(UnitId.of("points"), "https://mint.example")
         manager.setChargeAsset(points)
         manager.initializeInputMode()
-
-        manager.updateDisplay(
-            StringBuilder("42"),
-            StringBuilder(),
-            AmountDisplayManager.AnimationType.NONE,
-        )
-
-        verify(amountDisplay).text = "42 POINTS"
-        assert(manager.requestedAmount == 42L)
-        assert(manager.getChargeAsset() == points)
-        assert(!manager.canSwitchToUsd())
-    }
-
-    @Test
-    fun `secondary conversion row hides for custom units and returns for sats`() {
-        val secondary = TextView(realContext)
-        val container = LinearLayout(realContext).apply {
-            id = R.id.secondary_amount_container
-            addView(secondary)
-        }
-        manager = AmountDisplayManager(
-            mockContext, amountDisplay, secondary, switchCurrencyButton, submitButton,
-            bitcoinPriceWorker,
-        )
-        manager.setChargeAsset(AssetId.mintScoped(UnitId.of("points"), "https://mint.example"))
         manager.updateDisplay(StringBuilder("42"), StringBuilder(), AmountDisplayManager.AnimationType.NONE)
 
-        assertEquals(View.GONE, container.visibility)
-        assertEquals(View.GONE, secondary.visibility)
-        assertFalse(container.isClickable)
-        assertFalse(container.isFocusable)
+        verify(amountDisplay).text = "42 POINTS"
+        assertEquals(42L, manager.requestedAmount)
+        assertEquals(points, manager.getChargeAsset())
+        assertFalse(manager.canSwitchToUsd())
+        assertEquals(View.GONE to View.GONE, container.visibility to secondary.visibility)
+        assertFalse(container.isClickable || container.isFocusable)
 
         manager.setChargeAsset(AssetId.global(UnitId.SAT))
         manager.updateDisplay(StringBuilder("1000"), StringBuilder(), AmountDisplayManager.AnimationType.NONE)
-
-        assertEquals(View.VISIBLE, container.visibility)
-        assertEquals(View.VISIBLE, secondary.visibility)
+        assertEquals(View.VISIBLE to View.VISIBLE, container.visibility to secondary.visibility)
         assertEquals("¥100", secondary.text.toString())
-        assertTrue(container.isClickable)
-        assertTrue(container.isFocusable)
+        assertTrue(container.isClickable && container.isFocusable)
     }
 }

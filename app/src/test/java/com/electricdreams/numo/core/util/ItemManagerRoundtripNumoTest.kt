@@ -72,24 +72,12 @@ class ItemManagerRoundtripNumoTest {
 
     @Test
     fun `custom unit metadata survives CSV roundtrip`() {
-        itemManager.addItem(
-            Item(
-                name = "Arcade credit",
-                priceType = PriceType.FIAT,
-                priceUnit = "credit",
-                priceAtomic = 42L,
-                priceIssuerScope = "https://arcade.example",
-            ),
-        )
-
+        itemManager.addItem(Item(name = "Arcade credit", priceType = PriceType.FIAT, priceUnit = "credit", priceAtomic = 42L, priceIssuerScope = "https://arcade.example"))
         val file = File(context.cacheDir, "test_custom_unit.csv")
         FileOutputStream(file).use { itemManager.exportItemsToCsv(it) }
         itemManager.clearItems()
-
         assertEquals(1, itemManager.importItemsFromCsv(file.absolutePath, true))
         val imported = itemManager.getAllItems().single()
-        assertEquals("credit", imported.priceUnit)
-        assertEquals(42L, imported.priceAtomic)
-        assertEquals("https://arcade.example", imported.priceIssuerScope)
+        assertEquals(Triple("credit", 42L, "https://arcade.example"), Triple(imported.priceUnit, imported.priceAtomic, imported.priceIssuerScope))
     }
 }

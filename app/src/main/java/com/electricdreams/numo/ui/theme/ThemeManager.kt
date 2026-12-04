@@ -57,7 +57,7 @@ class ThemeManager(
         amountDisplay.setTextColor(textColor)
         secondaryAmountDisplay.setTextColor(textColor)
         errorMessage.setTextColor(textColor)
-
+        
         // Update currency switch icon tint
         (switchCurrencyButton as? ImageButton)?.setColorFilter(textColor)
         
@@ -93,29 +93,25 @@ class ThemeManager(
         windowInsetsController.isAppearanceLightStatusBars = isWhiteTheme
         windowInsetsController.isAppearanceLightNavigationBars = isWhiteTheme
         
-        applyChargeButtonTheme(submitButton, theme)
-        activity.findViewById<TextView>(R.id.charge_unit_selector)?.let { selector ->
-            applyChargeButtonTheme(selector, theme)
-            TextViewCompat.setCompoundDrawableTintList(selector, selector.textColors)
-        }
-    }
-
-    /** Keep the unit selector and Charge button on the same day/night theme resources. */
-    private fun applyChargeButtonTheme(button: TextView, theme: String) {
-        when (theme) {
-            "white" -> {
-                button.setBackgroundResource(R.drawable.bg_button_black)
-                button.setTextColor(android.graphics.Color.WHITE)
-            }
-            "obsidian" -> {
-                button.setBackgroundResource(R.drawable.bg_button_white)
-                button.setTextColor(ContextCompat.getColorStateList(activity, R.color.button_text_obsidian))
-            }
-            else -> {
-                button.setBackgroundResource(R.drawable.bg_button_charge)
-                button.setTextColor(android.graphics.Color.WHITE)
+        // Special button handling for different themes
+        val selector = activity.findViewById<TextView>(R.id.charge_unit_selector)
+        for (button in listOfNotNull(submitButton, selector)) {
+            when (theme) {
+                "white" -> {
+                    button.setBackgroundResource(R.drawable.bg_button_black)
+                    button.setTextColor(android.graphics.Color.WHITE)
+                }
+                "obsidian" -> {
+                    button.setBackgroundResource(R.drawable.bg_button_white)
+                    button.setTextColor(ContextCompat.getColorStateList(activity, R.color.button_text_obsidian))
+                }
+                else -> {
+                    button.setBackgroundResource(R.drawable.bg_button_charge)
+                    button.setTextColor(android.graphics.Color.WHITE)
+                }
             }
         }
+        selector?.let { TextViewCompat.setCompoundDrawableTintList(it, it.textColors) }
     }
 
     companion object {

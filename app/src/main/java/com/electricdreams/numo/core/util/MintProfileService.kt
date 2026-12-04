@@ -215,12 +215,9 @@ class MintProfileService private constructor(context: Context) {
             Log.d("MintProfileService", "Skipped storing mint info in cache for $normalizedUrl (storeInCache=false)")
         }
 
-        // NUT-01/NUT-02 are authoritative for the units a mint actually has keysets for. A failed
-        // discovery stays unknown; an intentionally empty successful response is cached as empty.
-        val supportedUnits = fetchMintUnitsFromNetwork(normalizedUrl)
-        if (supportedUnits != null) {
-            mintManager.setMintUnits(normalizedUrl, supportedUnits)
-        }
+        // NUT-01/NUT-02 are authoritative for keyset units; failed discovery stays unknown.
+        val supportedUnits = (fetchUnitsEndpoint("$normalizedUrl/v1/keysets") ?: fetchUnitsEndpoint("$normalizedUrl/v1/keys"))
+            ?.also { mintManager.setMintUnits(normalizedUrl, it) }
 
         var iconCached = false
         if (!iconUrl.isNullOrBlank()) {
@@ -276,35 +273,19 @@ class MintProfileService private constructor(context: Context) {
             }
         }
 
-    private fun fetchMintUnitsFromNetwork(mintUrl: String): Set<String>? {
-        return fetchUnitsEndpoint("$mintUrl/v1/keysets")
-            ?: fetchUnitsEndpoint("$mintUrl/v1/keys")
-    }
-
-    private fun fetchUnitsEndpoint(url: String): Set<String>? {
-        return try {
-            val request = Request.Builder().url(url).get().build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
-                val body = response.body?.string().orEmpty()
-                if (body.isBlank()) return null
-
-                val root = JSONObject(body)
-                val keysets = root.optJSONArray("keysets") ?: return null
-                buildSet {
-                    for (index in 0 until keysets.length()) {
-                        val unit = keysets.optJSONObject(index)
-                            ?.optString("unit", "")
-                            ?.trim()
-                            .orEmpty()
-                        if (unit.isNotEmpty()) add(unit)
-                    }
+    private fun fetchUnitsEndpoint(url: String): Set<String>? = try {
+        client.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
+            val body = response.takeIf { it.isSuccessful }?.body?.string()?.takeIf { it.isNotBlank() } ?: return null
+            val keysets = JSONObject(body).optJSONArray("keysets") ?: return null
+            buildSet {
+                for (i in 0 until keysets.length()) {
+                    keysets.optJSONObject(i)?.optString("unit", "")?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
                 }
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Mint unit discovery failed for $url", e)
-            null
         }
+    } catch (e: Exception) {
+        Log.w(TAG, "Mint unit discovery failed for $url", e)
+        null
     }
 
     private fun canonicalizeMintInfoJson(raw: JSONObject): JSONObject {

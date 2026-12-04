@@ -66,16 +66,8 @@ class ItemFormValidator(
         val priceInput = if (isSats) pricingHandler.getSatsInput() else pricingHandler.getPriceInput()
         val price = priceInput.text.toString().trim()
         val inputError = when {
-            price.isEmpty() -> if (isSats) {
-                R.string.item_entry_error_sats_required
-            } else {
-                R.string.item_entry_error_price_required
-            }
-            price.startsWith("-") -> if (isSats) {
-                R.string.item_entry_error_sats_positive
-            } else {
-                R.string.item_entry_error_price_positive
-            }
+            price.isEmpty() -> if (isSats) R.string.item_entry_error_sats_required else R.string.item_entry_error_price_required
+            price.startsWith("-") -> if (isSats) R.string.item_entry_error_sats_positive else R.string.item_entry_error_price_positive
             else -> null
         }
         if (inputError != null) {
@@ -89,8 +81,11 @@ class ItemFormValidator(
             return ValidationResult(false)
         }
 
-        val enteredAtomic = try {
-            pricingHandler.getEnteredAtomicAmount()
+        val vatAmounts = try {
+            val enteredAtomic = pricingHandler.getEnteredAtomicAmount()
+            VatCalculator.calculateAtomicAmounts(
+                enteredAtomic, if (pricingHandler.isVatEnabled()) pricingHandler.getVatRate() else 0, pricingHandler.isPriceIncludesVat(),
+            )
         } catch (e: ArithmeticException) {
             priceInput.error = activity.getString(R.string.item_entry_error_price_too_large)
             priceInput.requestFocus()
@@ -100,21 +95,8 @@ class ItemFormValidator(
             priceInput.requestFocus()
             return ValidationResult(false)
         }
-        val vatAmounts = try {
-            VatCalculator.calculateAtomicAmounts(
-                enteredAmount = enteredAtomic,
-                vatRate = if (pricingHandler.isVatEnabled()) pricingHandler.getVatRate() else 0,
-                priceIncludesVat = pricingHandler.isPriceIncludesVat(),
-            )
-        } catch (e: ArithmeticException) {
-            priceInput.error = activity.getString(R.string.item_entry_error_price_too_large)
-            priceInput.requestFocus()
-            return ValidationResult(false)
-        }
         val satsPrice = if (isSats) vatAmounts.net.value else 0L
-        val fiatPrice = if (isSats) 0.0 else {
-            vatAmounts.net.toMajorUnits(pricingHandler.getSelectedUnitDescriptor()).toDouble()
-        }
+        val fiatPrice = if (isSats) 0.0 else vatAmounts.net.toMajorUnits(pricingHandler.getSelectedUnitDescriptor()).toDouble()
 
         // Validate inventory if tracking enabled
         var quantity = 0

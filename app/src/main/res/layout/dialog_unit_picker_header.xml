@@ -3,9 +3,8 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingStart="@dimen/space_xl"
+    android:paddingHorizontal="@dimen/space_xl"
     android:paddingTop="@dimen/space_xl"
-    android:paddingEnd="@dimen/space_xl"
     android:paddingBottom="@dimen/space_l">
 
     <TextView
@@ -22,5 +21,4 @@
         android:layout_marginTop="@dimen/space_s"
         android:textAppearance="?attr/textAppearanceBodyMedium"
         android:textColor="?attr/colorOnSurfaceVariant" />
-
 </LinearLayout>

@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.cashu.CashuWalletManager
+import com.electricdreams.numo.core.model.UnitAmountFormatter
 import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.core.util.MintCapabilities
@@ -32,8 +33,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - Subscribing to quote state updates via WebSocket
  * - Minting proofs once the invoice is paid
  *
- * @param preferredMint Preferred mint URL. Falls back to an allowed mint advertising BOLT11
- *                      minting for the payment unit.
+ * @param preferredMint Optional preferred mint URL for Lightning payments. If null or invalid,
+ *                      falls back to the first allowed mint.
  * @param allowedMints List of allowed mint URLs (used as fallback if preferredMint is invalid)
  * @param uiScope Coroutine scope for UI callbacks
  */
@@ -118,12 +119,9 @@ class LightningMintHandler(
         mintJob = uiScope.launchPaymentOperation(ioDispatcher) {
             try {
                 val route = requireNotNull(MintManager.getInstance(context).findPaymentMint(
-                    UnitId.of(paymentUnit), MintOperation.MINT, MintCapabilities.BOLT11,
-                    allowedMints, preferredMint,
+                    UnitId.of(paymentUnit), MintOperation.MINT, MintCapabilities.BOLT11, allowedMints, preferredMint,
                 )) { "No allowed mint supports BOLT11 minting for $paymentUnit" }
-                require(route.allowsAmount(paymentAmount)) {
-                    "Payment amount is outside the mint's BOLT11 limits"
-                }
+                require(route.allowsAmount(paymentAmount)) { "Payment amount is outside the mint's BOLT11 limits" }
                 val mintUrlStr = route.mintUrl
                 val mintUrl = MintUrl(mintUrlStr)
                 currentMintUrl = mintUrlStr
@@ -131,30 +129,18 @@ class LightningMintHandler(
                 // CDK Amount is in atomic units of the captured payment unit.
                 val quoteAmount = CdkAmount(paymentAmount.toULong())
 
-                Log.d(
-                    TAG,
-                    "Requesting Lightning mint quote from ${mintUrl.url} for " +
-                        "$paymentAmount $paymentUnit",
-                )
+                Log.d(TAG, "Requesting Lightning mint quote from ${mintUrl.url} for $paymentAmount $paymentUnit")
                 val unit = CashuWalletManager.getCurrencyUnit(paymentUnit)
                 val mintWallet = wallet.getWallet(mintUrl, unit)
 
                 val nut04 = mintWallet.loadMintInfo().nuts.nut04
                 val supportsDescription = nut04?.methods?.any {
-                    it.method == PaymentMethod.Bolt11 && it.unit == unit &&
-                        it.description == true && !nut04.disabled
+                    it.method == PaymentMethod.Bolt11 && it.unit == unit && it.description == true && !nut04.disabled
                 } == true
                 val description = if (supportsDescription) {
-                    val formatted = com.electricdreams.numo.core.model.UnitAmountFormatter
-                        .formatAtomic(
-                            paymentAmount,
-                            com.electricdreams.numo.core.model.UnitDescriptor.defaultFor(
-                                UnitId.of(paymentUnit),
-                            ),
-                        )
                     context.getString(
                         R.string.payment_request_lightning_description,
-                        formatted,
+                        UnitAmountFormatter.formatAtomic(paymentAmount, UnitId.of(paymentUnit)),
                     )
                 } else {
                     null

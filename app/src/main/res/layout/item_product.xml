@@ -106,7 +106,6 @@
                 tools:text="Medium / Navy Blue"
                 tools:visibility="visible" />
 
-            <!-- Price wraps beneath the name to accommodate custom units and issuers. -->
             <TextView
                 android:id="@+id/item_price"
                 android:layout_width="match_parent"

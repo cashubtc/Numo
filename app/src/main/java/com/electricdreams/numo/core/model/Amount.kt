@@ -34,10 +34,8 @@ data class Amount(
             val practicalZeroDecimal = setOf("COP", "VND", "IDR", "CLP", "ARS", "VES", "LBP", "UGX", "ZWL", "GNF", "PYG")
             if (name in practicalZeroDecimal) return true
             
-            // Share the unit policy with payment entry. Android's Currency lookup accepts
-            // unknown three-letter codes and incorrectly gives custom units two decimals.
-            val unit = UnitId.ofOrNull(name) ?: return true
-            return UnitDescriptor.defaultFor(unit).fractionDigits == 0
+            // Unknown 3-letter custom units default to 0 decimals via UnitDescriptor.
+            return UnitId.ofOrNull(name)?.let { UnitDescriptor.defaultFor(it).fractionDigits == 0 } ?: true
         }
 
         /**

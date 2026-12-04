@@ -1,36 +1,11 @@
 package com.electricdreams.numo.core.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ItemTest {
-
-    @Test
-    fun `legacy VAT inclusive gross price survives migration and receipt capture`() {
-        val item = Item(
-            price = Item.calculateNetFromGross(3.99, 20.0),
-            vatEnabled = true,
-            vatRate = 20,
-        )
-        assertEquals(399L, item.getGrossAtomicAmount("usd").value)
-        assertTrue(item.ensureExplicitPrice("usd"))
-        assertEquals(333L, item.priceAtomic)
-        assertEquals(399L, item.grossPriceAtomic)
-        assertEquals(399L, item.getGrossAtomicAmount("eur").value)
-        val receiptItem = CheckoutBasketItem.fromBasketItem(BasketItem(item, 2), "EUR")
-        assertEquals(798L, receiptItem.getGrossLineAtomicAmount().value)
-        assertEquals(UnitId.of("usd"), receiptItem.getGrossAtomicAmount().unit)
-        org.junit.Assert.assertFalse(item.ensureExplicitPrice("eur"))
-    }
-
-    @Test
-    fun `legacy sats VAT rounding survives migration`() {
-        val item = Item(priceType = PriceType.SATS, priceSats = 5, vatEnabled = true, vatRate = 10)
-        val original = item.getGrossSats()
-        item.ensureExplicitPrice("USD")
-        assertEquals(original, item.getGrossAtomicAmount("USD").value)
-    }
 
     @Test
     fun `net and gross price with VAT disabled`() {
@@ -106,50 +81,33 @@ class ItemTest {
     }
 
     @Test
-    fun `explicit custom price preserves unit issuer and atomic VAT rounding`() {
-        val item = Item(
-            name = "Reward",
-            priceType = PriceType.FIAT,
-            priceUnit = "POINTS",
-            priceAtomic = 5L,
-            priceIssuerScope = "https://rewards.example",
-            vatEnabled = true,
-            vatRate = 10,
-        )
+    fun `legacy migration preserves VAT rounding price types and explicit custom units`() {
+        val vatFiat = Item(price = Item.calculateNetFromGross(3.99, 20.0), vatEnabled = true, vatRate = 20)
+        assertEquals(399L, vatFiat.getGrossAtomicAmount("usd").value)
+        assertTrue(vatFiat.ensureExplicitPrice("usd"))
+        assertEquals(333L to 399L, vatFiat.priceAtomic to vatFiat.grossPriceAtomic)
+        assertEquals(399L, vatFiat.getGrossAtomicAmount("eur").value)
+        val receiptItem = CheckoutBasketItem.fromBasketItem(BasketItem(vatFiat, 2), "EUR")
+        assertEquals(798L, receiptItem.getGrossLineAtomicAmount().value)
+        assertEquals(UnitId.of("usd"), receiptItem.getGrossAtomicAmount().unit)
+        assertFalse(vatFiat.ensureExplicitPrice("eur"))
 
-        assertTrue(item.ensureExplicitPrice("USD"))
-        assertEquals("points", item.priceUnit)
-        assertEquals(
-            AssetId.mintScoped(UnitId.of("points"), "https://rewards.example"),
-            item.resolvePriceAsset("USD"),
-        )
-        // 5 * 1.10 = 5.5, explicitly rounded half-up in the same atomic unit.
-        assertEquals(6L, item.getGrossAtomicAmount("USD").value)
-    }
+        val satsVat = Item(priceType = PriceType.SATS, priceSats = 5, vatEnabled = true, vatRate = 10)
+        val originalSats = satsVat.getGrossSats()
+        satsVat.ensureExplicitPrice("EUR")
+        assertEquals("sat", satsVat.priceUnit)
+        assertEquals(originalSats, satsVat.getGrossAtomicAmount("USD").value)
+        assertEquals(UnitId.SAT, satsVat.getNetAtomicAmount("USD").unit)
 
-    @Test
-    fun `legacy prices migrate using their actual type rather than preferred charge unit`() {
-        val satsItem = Item(priceType = PriceType.SATS, priceSats = 1_234L)
         val fiatItem = Item(priceType = PriceType.FIAT, price = 12.34)
-
-        satsItem.ensureExplicitPrice("EUR")
         fiatItem.ensureExplicitPrice("EUR")
+        assertEquals("eur" to 1_234L, fiatItem.priceUnit to fiatItem.priceAtomic)
 
-        assertEquals("sat", satsItem.priceUnit)
-        assertEquals(1_234L, satsItem.priceAtomic)
-        assertEquals("eur", fiatItem.priceUnit)
-        assertEquals(1_234L, fiatItem.priceAtomic)
-    }
-
-    @Test
-    fun `explicit item unit is not relabeled by display fallback`() {
-        val item = Item(
-            priceType = PriceType.SATS,
-            priceSats = 500L,
-            priceUnit = "sat",
-            priceAtomic = 500L,
-        )
-
-        assertEquals(UnitId.SAT, item.getNetAtomicAmount("USD").unit)
+        val custom = Item(name = "Reward", priceType = PriceType.FIAT, priceUnit = "POINTS", priceAtomic = 5L,
+            priceIssuerScope = "https://rewards.example", vatEnabled = true, vatRate = 10)
+        assertTrue(custom.ensureExplicitPrice("USD"))
+        assertEquals("points", custom.priceUnit)
+        assertEquals(AssetId.mintScoped(UnitId.of("points"), "https://rewards.example"), custom.resolvePriceAsset("USD"))
+        assertEquals(6L, custom.getGrossAtomicAmount("USD").value)
     }
 }

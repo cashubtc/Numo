@@ -8,8 +8,6 @@ import android.widget.TextView
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.electricdreams.numo.R
-import com.electricdreams.numo.core.model.AssetId
-import com.electricdreams.numo.core.model.AtomicAmount
 import com.electricdreams.numo.core.model.SavedBasket
 import com.electricdreams.numo.core.model.UnitAmountFormatter
 import com.electricdreams.numo.core.model.UnitId
@@ -92,18 +90,7 @@ class SavedBasketsAdapter(
 
         private fun formatTotal(basket: SavedBasket): String {
             val currencyCode = currencyManager.getCurrentCurrency()
-            return runCatching {
-                val totals = basket.getPriceTotals(currencyCode)
-                if (totals.isEmpty()) {
-                    UnitAmountFormatter.formatAsset(
-                        AtomicAmount(0, AssetId.global(UnitId.of(currencyCode))),
-                    )
-                } else {
-                    totals.joinToString(" + ") { UnitAmountFormatter.formatAsset(it) }
-                }
-            }.getOrElse {
-                "—"
-            }
+            return basket.formatTotals(currencyCode, UnitAmountFormatter.formatAtomic(0, UnitId.of(currencyCode)))
         }
     }
 

@@ -77,11 +77,7 @@ class MintProfileServiceTest {
                 .setResponseCode(200)
                 .setBody("{\"name\":\"Test Mint\",\"icon_url\":\"$iconUrl\"}"),
         )
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setBody("{\"keysets\":[{\"id\":\"a\",\"unit\":\"sat\"},{\"id\":\"b\",\"unit\":\"POINTS\"}]}"),
-        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{\"keysets\":[{\"id\":\"a\",\"unit\":\"sat\"},{\"id\":\"b\",\"unit\":\"POINTS\"}]}"))
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
@@ -96,22 +92,15 @@ class MintProfileServiceTest {
         assertEquals("Test Mint", mintManager.getMintDisplayName(mintUrl))
         assertNotNull(MintIconCache.getCachedIconFile(mintUrl))
         assertEquals(setOf("points", "sat"), result.supportedUnits?.map { it.lowercase() }?.toSet())
-        assertEquals(
-            setOf("points", "sat"),
-            mintManager.getMintUnits(mintUrl).map { it.value }.toSet(),
-        )
+        assertEquals(setOf("points", "sat"), mintManager.getMintUnits(mintUrl).map { it.value }.toSet())
     }
 
     @Test
     fun `malformed keysets response falls back to keys without clearing known units`() = runBlocking {
         val mintUrl = server.url("/").toString().removeSuffix("/")
         mintManager.setMintUnits(mintUrl, listOf("sat"))
-        server.enqueue(MockResponse().setBody("{}"))
-        server.enqueue(MockResponse().setBody("{}"))
-        server.enqueue(MockResponse().setBody("{\"keysets\":[{\"unit\":\"sat\"}]}"))
-
+        listOf("{}", "{}", "{\"keysets\":[{\"unit\":\"sat\"}]}").forEach { server.enqueue(MockResponse().setBody(it)) }
         val result = mintProfileService.fetchAndStoreMintProfile(mintUrl)
-
         assertEquals(setOf("sat"), result.supportedUnits)
         assertTrue(mintManager.mintSupportsUnit(mintUrl, "sat"))
     }
@@ -141,11 +130,7 @@ class MintProfileServiceTest {
                 .setResponseCode(200)
                 .setBody("{}"),
         )
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setBody("{\"keysets\":[{\"id\":\"a\",\"unit\":\"sat\"}]}"),
-        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{\"keysets\":[{\"id\":\"a\",\"unit\":\"sat\"}]}"))
 
         val result = mintProfileService.fetchAndStoreMintProfile(mintUrl)
 

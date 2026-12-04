@@ -8,7 +8,6 @@ import com.electricdreams.numo.core.backup.DeviceRecoveryBackup
 import com.electricdreams.numo.core.model.AssetId
 import com.electricdreams.numo.core.model.UnitDescriptor
 import com.electricdreams.numo.core.model.UnitId
-import com.electricdreams.numo.core.model.UnitKind
 import com.electricdreams.numo.nostr.NostrMintBackup
 import org.json.JSONObject
 import java.net.URI
@@ -76,9 +75,7 @@ class MintManager private constructor(context: Context) {
     private var preferredLightningMint: String? =
         preferences.getString(KEY_PREFERRED_LIGHTNING_MINT, null)
 
-    private var preferredUnit: String =
-        UnitId.ofOrNull(preferences.getString(KEY_PREFERRED_UNIT, "sat"))?.value
-            ?: UnitId.SAT.value
+    private var preferredUnit: String = UnitId.ofOrNull(preferences.getString(KEY_PREFERRED_UNIT, "sat"))?.value ?: "sat"
 
     private var enableSwapFromUnknownMints: Boolean =
         preferences.getBoolean(KEY_ENABLE_SWAP_UNKNOWN_MINTS, true)
@@ -146,31 +143,17 @@ class MintManager private constructor(context: Context) {
     fun mintSupportsUnit(mintUrl: String, unit: String): Boolean {
         val unitId = UnitId.ofOrNull(unit) ?: return false
         val units = getMintUnits(mintUrl)
-        if (units.isNotEmpty() || hasMintUnitCache(mintUrl)) {
-            return unitId in units
-        }
-
-        // Preserve offline compatibility for old sat-only installations, but never guess support
-        // for a non-sat unit. Unit metadata refresh will replace this legacy fallback.
-        return unitId.isSat
+        // Preserve offline fallback for legacy sat-only installs, never guess non-sat support.
+        return if (units.isNotEmpty() || hasMintUnitCache(mintUrl)) unitId in units else unitId.isSat
     }
 
     /** Persist units discovered from NUT-02/NUT-01 endpoints for one mint. */
     fun setMintUnits(mintUrl: String, units: Collection<String>) {
         val normalized = normalizeMintUrl(mintUrl)
         val previous = getMintUnits(normalized)
-        val canonicalUnits = units.mapNotNull(UnitId::ofOrNull)
-            .filterNot { it.isReserved }
-            .map { it.value }
-            .distinct()
-            .sorted()
-        preferences.edit()
-            .putString(KEY_MINT_UNITS_PREFIX + normalized, canonicalUnits.joinToString(","))
-            .apply()
-        val updated = canonicalUnits.mapTo(linkedSetOf(), UnitId::of)
-        if (previous != updated) {
-            listener?.onMintsChanged(getAllowedMints())
-        }
+        val canonicalUnits = units.mapNotNull(UnitId::ofUsableOrNull).map { it.value }.distinct().sorted()
+        preferences.edit().putString(KEY_MINT_UNITS_PREFIX + normalized, canonicalUnits.joinToString(",")).apply()
+        if (previous != canonicalUnits.mapTo(linkedSetOf(), UnitId::of)) listener?.onMintsChanged(getAllowedMints())
     }
 
     /** Units advertised by a mint, falling back to unit/method pairs cached from NUT-04/05. */
@@ -178,24 +161,13 @@ class MintManager private constructor(context: Context) {
         val normalized = normalizeMintUrl(mintUrl)
         val key = KEY_MINT_UNITS_PREFIX + normalized
         if (preferences.contains(key)) {
-            return preferences.getString(key, "")
-                .orEmpty()
-                .split(',')
-                .mapNotNull(UnitId::ofOrNull)
-                .filterNot { it.isReserved }
-                .toSet()
+            return preferences.getString(key, "").orEmpty().split(',').mapNotNull(UnitId::ofUsableOrNull).toSet()
         }
-
         val infoJson = getMintInfo(normalized) ?: return emptySet()
         return try {
-            val limits = CashuWalletManager.mintInfoFromJson(infoJson)?.mintLimits
-                ?: return emptySet()
-            (limits.mintMethods + limits.meltMethods)
-                .asSequence()
-                .filterNot { it.disabled }
-                .mapNotNull { UnitId.ofOrNull(it.unit) }
-                .filterNot { it.isReserved }
-                .toSet()
+            val limits = CashuWalletManager.mintInfoFromJson(infoJson)?.mintLimits ?: return emptySet()
+            (limits.mintMethods + limits.meltMethods).asSequence()
+                .filterNot { it.disabled }.mapNotNull { UnitId.ofUsableOrNull(it.unit) }.toSet()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to parse mint units for $normalized", e)
             emptySet()
@@ -203,59 +175,36 @@ class MintManager private constructor(context: Context) {
     }
 
     /** Union of spendable units advertised by all mints the user has added. */
-    fun getSupportedUnits(): List<UnitId> {
-        val units = allowedMints.flatMapTo(linkedSetOf()) { mintUrl ->
-            val advertised = getMintUnits(mintUrl)
-            if (advertised.isEmpty() && !hasMintUnitCache(mintUrl)) {
-                setOf(UnitId.SAT)
-            } else {
-                advertised
-            }
+    fun getSupportedUnits(): List<UnitId> = allowedMints.flatMapTo(linkedSetOf()) { mintUrl ->
+        getMintUnits(mintUrl).ifEmpty { if (hasMintUnitCache(mintUrl)) emptySet() else setOf(UnitId.SAT) }
+    }.sortedBy { it.value }
+
+    /** Economic assets available for a charge (standard units global; custom units mint-scoped). */
+    fun getSupportedChargeAssets(): List<AssetId> = getSupportedUnits().flatMap { unit ->
+        val mints = getMintsSupportingUnit(unit.value)
+        when {
+            mints.isEmpty() -> emptyList()
+            UnitDescriptor.defaultFor(unit).requiresIssuerScope -> mints.map { AssetId.mintScoped(unit, it) }
+            else -> listOf(AssetId.global(unit))
         }
-        return units.sortedBy { it.value }
-    }
+    }.distinct()
 
-    /**
-     * Economic assets available for a charge. Standard units are globally identified; custom
-     * units remain scoped to each issuing mint until explicit fungibility support exists.
-     */
-    fun getSupportedChargeAssets(): List<AssetId> {
-        return getSupportedUnits().flatMap { unit ->
-            val supportingMints = getMintsSupportingUnit(unit.value)
-            when {
-                supportingMints.isEmpty() -> emptyList()
-                UnitDescriptor.defaultFor(unit).kind == UnitKind.CUSTOM ->
-                    supportingMints.map { AssetId.mintScoped(unit, it) }
-                else -> listOf(AssetId.global(unit))
-            }
-        }.distinct()
-    }
+    fun getMintsSupportingUnit(unit: String): List<String> =
+        UnitId.ofOrNull(unit)?.let { id -> allowedMints.filter { mintSupportsUnit(it, id.value) } }.orEmpty()
 
-    fun getMintsSupportingUnit(unit: String): List<String> {
-        val unitId = UnitId.ofOrNull(unit) ?: return emptyList()
-        return allowedMints.filter { mintSupportsUnit(it, unitId.value) }
-    }
-
-    private fun hasMintUnitCache(mintUrl: String): Boolean {
-        val normalized = normalizeMintUrl(mintUrl)
-        return preferences.contains(KEY_MINT_UNITS_PREFIX + normalized)
-    }
+    private fun hasMintUnitCache(mintUrl: String): Boolean =
+        preferences.contains(KEY_MINT_UNITS_PREFIX + normalizeMintUrl(mintUrl))
 
     /**
      * Get the preferred mint for Lightning payments.
      * Filters out mints that do not support the active preferred unit.
      * Falls back to the first allowed supporting mint if not set or invalid.
      */
-    fun getPreferredLightningMint(): String? {
-        return getPreferredLightningMint(getPreferredUnit())
-    }
+    fun getPreferredLightningMint(): String? = getPreferredLightningMint(getPreferredUnit())
 
-    /**
-     * Resolve the preferred Lightning mint for an immutable payment unit.
-     * This avoids consulting mutable global unit state after checkout begins.
-     */
-    fun getPreferredLightningMint(unit: String): String? {
-        val supportingMints = allowedMints.filter { mintSupportsUnit(it, unit) }
+    /** Select a mint for a saved checkout without changing the preferred base unit. */
+    fun getPreferredLightningMint(activeUnit: String): String? {
+        val supportingMints = allowedMints.filter { mintSupportsUnit(it, activeUnit) }
         
         val preferred = preferredLightningMint
         if (preferred != null && supportingMints.contains(preferred)) {
@@ -313,9 +262,7 @@ class MintManager private constructor(context: Context) {
      * Set the preferred base unit.
      */
     fun setPreferredUnit(unit: String) {
-        val unitId = UnitId.of(unit)
-        require(!unitId.isReserved) { "Reserved unit cannot be selected for payments" }
-        val canonicalUnit = unitId.value
+        val canonicalUnit = UnitId.ofUsable(unit).value
         if (preferredUnit == canonicalUnit) return
         preferredUnit = canonicalUnit
         preferences.edit().putString(KEY_PREFERRED_UNIT, canonicalUnit).apply()
@@ -504,17 +451,14 @@ class MintManager private constructor(context: Context) {
         return null
     }
 
-    /** Cached capabilities for UI availability. Missing metadata never implies support. */
     fun getCachedCapabilities(mintUrl: String): MintCapabilities = MintCapabilities(
-        normalizeMintUrl(mintUrl),
-        getMintInfo(mintUrl)?.let { CashuWalletManager.extractMintLimitsFromJson(it) },
+        normalizeMintUrl(mintUrl), getMintInfo(mintUrl)?.let(CashuWalletManager::extractMintLimitsFromJson),
     )
 
-    suspend fun getMintCapabilities(mintUrl: String): MintCapabilities = MintCapabilities(
-        normalizeMintUrl(mintUrl), getMintLimits(mintUrl, context),
-    )
+    suspend fun getMintCapabilities(mintUrl: String): MintCapabilities =
+        MintCapabilities(normalizeMintUrl(mintUrl), getMintLimits(mintUrl, context))
 
-    /** Resolve an advertised route within the payment's allowed issuers, preferring the user's mint. */
+    /** Resolve an advertised route within allowed issuers, preferring the user's mint. */
     suspend fun findPaymentMint(
         unit: UnitId,
         operation: MintOperation,
@@ -522,40 +466,18 @@ class MintManager private constructor(context: Context) {
         candidates: List<String> = getMintsSupportingUnit(unit.value),
         preferredMint: String? = getPreferredLightningMint(unit.value),
     ): MintCapability? {
-        val preferred = preferredMint?.let { normalizeMintUrl(it) }
-        val ordered = candidates.map { normalizeMintUrl(it) }.distinct()
-            .sortedBy { if (it == preferred) 0 else 1 }
-        for (mintUrl in ordered) {
-            getMintCapabilities(mintUrl).find(unit, operation, method)?.let { return it }
-        }
-        return null
+        val preferred = preferredMint?.let(::normalizeMintUrl)
+        return candidates.map(::normalizeMintUrl).distinct().sortedBy { if (it == preferred) 0 else 1 }
+            .firstNotNullOfOrNull { getMintCapabilities(it).find(unit, operation, method) }
     }
 
-    /**
-     * Read both operations, including melt-only and explicitly empty settings. A successful refresh
-     * replaces old capabilities; only a failed fetch may fall back to the cached snapshot.
-     */
-    suspend fun getMintLimits(
-        mintUrl: String,
-        context: android.content.Context,
-        forceRefresh: Boolean = false,
-        isFirstFetch: Boolean = false,
-    ): CashuWalletManager.MintLimits? {
+    /** Read both operations; a failed refresh falls back to cached limits. */
+    suspend fun getMintLimits(mintUrl: String, context: android.content.Context, forceRefresh: Boolean = false, isFirstFetch: Boolean = false): CashuWalletManager.MintLimits? {
         val normalizedUrl = normalizeMintUrl(mintUrl)
-        val cachedLimits = getMintInfo(normalizedUrl)?.let {
-            CashuWalletManager.extractMintLimitsFromJson(it)
-        }
+        val cachedLimits = getMintInfo(normalizedUrl)?.let(CashuWalletManager::extractMintLimitsFromJson)
         if (!forceRefresh && !isFirstFetch && cachedLimits != null) return cachedLimits
-
-        val result = MintProfileService.getInstance(context).fetchAndStoreMintProfile(
-            normalizedUrl, validateEndpoint = false, storeInCache = true,
-        )
-        if (result.success) {
-            return getMintInfo(normalizedUrl)?.let {
-                CashuWalletManager.extractMintLimitsFromJson(it)
-            }
-        }
-        return cachedLimits
+        val result = MintProfileService.getInstance(context).fetchAndStoreMintProfile(normalizedUrl, validateEndpoint = false, storeInCache = true)
+        return if (result.success) getMintInfo(normalizedUrl)?.let(CashuWalletManager::extractMintLimitsFromJson) else cachedLimits
     }
 
     /**

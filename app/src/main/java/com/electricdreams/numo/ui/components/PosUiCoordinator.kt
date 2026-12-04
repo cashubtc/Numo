@@ -22,7 +22,6 @@ import com.electricdreams.numo.R
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.model.AssetId
 import com.electricdreams.numo.core.model.UnitAmountFormatter
-import com.electricdreams.numo.core.model.UnitDescriptor
 import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
@@ -108,8 +107,7 @@ class PosUiCoordinator(
 
     private fun loadMintLimits() {
         val chargeAsset = amountDisplayManager.getChargeAsset()
-        val lightningMint = chargeAsset.issuerScope
-            ?: mintManager.getPreferredLightningMint(chargeAsset.unit.value)
+        val lightningMint = chargeAsset.issuerScope ?: mintManager.getPreferredLightningMint(chargeAsset.unit.value)
         if (lightningMint != null) {
             activity.lifecycleScope.launch {
                 // Pre-load cache for ALL allowed mints when app opens
@@ -128,9 +126,7 @@ class PosUiCoordinator(
                 // Now get limits for the preferred mint
                 val isStale = mintManager.needsRefresh(lightningMint)
                 val limits = mintManager.getMintLimits(lightningMint, activity, forceRefresh = isStale, isFirstFetch = false)
-                if (amountDisplayManager.getChargeAsset() != chargeAsset) {
-                    return@launch
-                }
+                if (amountDisplayManager.getChargeAsset() != chargeAsset) return@launch
                 amountDisplayManager.setMintLimits(limits)
                 
                 // Update display to re-evaluate button state based on new limits
@@ -146,8 +142,7 @@ class PosUiCoordinator(
         Log.d(TAG, "reloadMintLimits() called")
         refreshChargeUnitOptions(clearAmountWhenChanged = true)
         val chargeAsset = amountDisplayManager.getChargeAsset()
-        val lightningMint = chargeAsset.issuerScope
-            ?: mintManager.getPreferredLightningMint(chargeAsset.unit.value)
+        val lightningMint = chargeAsset.issuerScope ?: mintManager.getPreferredLightningMint(chargeAsset.unit.value)
         Log.d(TAG, "Preferred mint: $lightningMint")
         if (lightningMint != null) {
             // Disable button while refreshing, but let AmountDisplayManager handle the text based on wallet state
@@ -162,9 +157,7 @@ class PosUiCoordinator(
                 Log.d(TAG, "Got limits: $limits")
                 
                 // Same behavior as onCreate - always set limits
-                if (amountDisplayManager.getChargeAsset() != chargeAsset) {
-                    return@launch
-                }
+                if (amountDisplayManager.getChargeAsset() != chargeAsset) return@launch
                 amountDisplayManager.setMintLimits(limits)
                 
                 // Update display to re-evaluate button state based on new limits
@@ -409,9 +402,7 @@ class PosUiCoordinator(
                 showChargeButtonSpinner()
                 val formattedAmount = amountDisplayManager.formattedAmount
                 paymentMethodHandler.showPaymentMethodDialog(
-                    amount = amountDisplayManager.requestedAmount,
-                    formattedAmount = formattedAmount,
-                    chargeAsset = amountDisplayManager.getChargeAsset(),
+                    amountDisplayManager.requestedAmount, formattedAmount, chargeAsset = amountDisplayManager.getChargeAsset(),
                 )
             } else {
                 showAmountRequiredError()
@@ -429,11 +420,7 @@ class PosUiCoordinator(
     }
 
     private fun refreshChargeUnitOptions(clearAmountWhenChanged: Boolean) {
-        val previous = if (::amountDisplayManager.isInitialized) {
-            amountDisplayManager.getChargeAsset()
-        } else {
-            null
-        }
+        val previous = if (::amountDisplayManager.isInitialized) amountDisplayManager.getChargeAsset() else null
         chargeAssets = mintManager.getSupportedChargeAssets()
         val preferredUnit = UnitId.ofOrNull(mintManager.getPreferredUnit()) ?: UnitId.SAT
         val selected = previous?.takeIf { it in chargeAssets }
@@ -444,67 +431,40 @@ class PosUiCoordinator(
         if (::amountDisplayManager.isInitialized && selected != previous) {
             amountDisplayManager.setChargeAsset(selected)
             if (clearAmountWhenChanged) {
-                satoshiInput.clear()
-                fiatInput.clear()
-                amountDisplayManager.resetRequestedAmount()
+                satoshiInput.clear(); fiatInput.clear(); amountDisplayManager.resetRequestedAmount()
             }
         }
 
-        val satOnly = chargeAssets.size == 1 && chargeAssets.single().unit.isSat
-        chargeUnitSelector.visibility = if (satOnly) View.GONE else View.VISIBLE
+        val multi = chargeAssets.size > 1
+        chargeUnitSelector.visibility = if (chargeAssets.size == 1 && chargeAssets.single().unit.isSat) View.GONE else View.VISIBLE
         updateChargeUnitLabel(selected)
-        chargeUnitSelector.setCompoundDrawablesRelativeWithIntrinsicBounds(
-            0,
-            0,
-            if (chargeAssets.size > 1) R.drawable.ic_chevron_down else 0,
-            0,
-        )
-        chargeUnitSelector.isClickable = chargeAssets.size > 1
-        chargeUnitSelector.isFocusable = chargeAssets.size > 1
-        chargeUnitSelector.setOnClickListener {
-            if (chargeAssets.size > 1) showChargeUnitDialog()
-        }
+        chargeUnitSelector.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, if (multi) R.drawable.ic_chevron_down else 0, 0)
+        chargeUnitSelector.isClickable = multi
+        chargeUnitSelector.isFocusable = multi
+        chargeUnitSelector.setOnClickListener { if (multi) showChargeUnitDialog() }
     }
 
     private fun showChargeUnitDialog() {
-        // Capture the choices so a mint refresh cannot change what a visible row selects.
         val options = chargeAssets.toList()
         UnitPickerDialog.show(
-            context = activity,
-            title = R.string.pos_charge_unit_dialog_title,
-            labels = options.map(::chargeAssetLabel),
-            selectedIndex = options.indexOf(amountDisplayManager.getChargeAsset()),
-            description = R.string.unit_picker_mints_description,
+            activity, R.string.pos_charge_unit_dialog_title, options.map(UnitAmountFormatter::assetLabel),
+            options.indexOf(amountDisplayManager.getChargeAsset()), R.string.unit_picker_mints_description,
         ) { index ->
             val selected = options[index]
             if (selected != amountDisplayManager.getChargeAsset()) {
                 amountDisplayManager.setChargeAsset(selected)
-                satoshiInput.clear()
-                fiatInput.clear()
-                amountDisplayManager.resetRequestedAmount()
+                satoshiInput.clear(); fiatInput.clear(); amountDisplayManager.resetRequestedAmount()
                 updateChargeUnitLabel(selected)
-                amountDisplayManager.updateDisplay(
-                    satoshiInput,
-                    fiatInput,
-                    AmountDisplayManager.AnimationType.CURRENCY_SWITCH,
-                )
+                amountDisplayManager.updateDisplay(satoshiInput, fiatInput, AmountDisplayManager.AnimationType.CURRENCY_SWITCH)
                 loadMintLimits()
             }
         }
     }
 
     private fun updateChargeUnitLabel(asset: AssetId) {
-        val label = chargeAssetLabel(asset)
+        val label = UnitAmountFormatter.assetLabel(asset)
         chargeUnitSelector.text = label
-        chargeUnitSelector.contentDescription = activity.getString(
-            R.string.pos_charge_unit_selected_description, label,
-        )
-    }
-
-    private fun chargeAssetLabel(asset: AssetId): String {
-        val code = UnitDescriptor.defaultFor(asset.unit).displayCode
-        val issuer = asset.issuerScope ?: return code
-        return "$code · ${UnitAmountFormatter.issuerLabel(issuer)}"
+        chargeUnitSelector.contentDescription = activity.getString(R.string.pos_charge_unit_selected_description, label)
     }
 
     /** Show spinner on charge button and disable it */

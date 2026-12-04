@@ -14,11 +14,7 @@ import java.math.RoundingMode
  */
 object VatCalculator {
 
-    data class AtomicVatAmounts(
-        val net: AtomicAmount,
-        val vat: AtomicAmount,
-        val gross: AtomicAmount,
-    )
+    data class AtomicVatAmounts(val net: AtomicAmount, val vat: AtomicAmount, val gross: AtomicAmount)
 
     /**
      * Data class representing the results of a VAT calculation.
@@ -30,62 +26,30 @@ object VatCalculator {
         val grossPrice: String
     )
 
-    /**
-     * Calculate VAT in atomic units with explicit rounding.
-     *
-     * Both NET and GROSS are returned because coarse custom units cannot always reconstruct the
-     * exact entered gross value from a rounded net value alone.
-     */
-    fun calculateAtomicAmounts(
-        enteredAmount: AtomicAmount,
-        vatRate: Int,
-        priceIncludesVat: Boolean,
-    ): AtomicVatAmounts {
+    /** Calculate VAT in atomic units with explicit rounding, returning both net and gross. */
+    fun calculateAtomicAmounts(enteredAmount: AtomicAmount, vatRate: Int, priceIncludesVat: Boolean): AtomicVatAmounts {
         require(vatRate >= 0) { "VAT rate cannot be negative" }
-        if (vatRate == 0) {
-            return AtomicVatAmounts(
-                net = enteredAmount,
-                vat = AtomicAmount.zero(enteredAmount.asset),
-                gross = enteredAmount,
-            )
-        }
+        if (vatRate == 0) return AtomicVatAmounts(enteredAmount, AtomicAmount.zero(enteredAmount.asset), enteredAmount)
 
         val entered = BigDecimal.valueOf(enteredAmount.value)
         val rateBase = BigDecimal.valueOf(100L + vatRate.toLong())
         val hundred = BigDecimal.valueOf(100L)
-        val netValue: Long
-        val grossValue: Long
-        if (priceIncludesVat) {
-            grossValue = enteredAmount.value
-            netValue = entered.multiply(hundred)
-                .divide(rateBase, 0, RoundingMode.HALF_UP)
-                .longValueExact()
+        val (netValue, grossValue) = if (priceIncludesVat) {
+            entered.multiply(hundred).divide(rateBase, 0, RoundingMode.HALF_UP).longValueExact() to enteredAmount.value
         } else {
-            netValue = enteredAmount.value
-            grossValue = entered.multiply(rateBase)
-                .divide(hundred, 0, RoundingMode.HALF_UP)
-                .longValueExact()
+            enteredAmount.value to entered.multiply(rateBase).divide(hundred, 0, RoundingMode.HALF_UP).longValueExact()
         }
-        val vatValue = Math.subtractExact(grossValue, netValue)
-        return AtomicVatAmounts(
-            net = AtomicAmount(netValue, enteredAmount.asset),
-            vat = AtomicAmount(vatValue, enteredAmount.asset),
-            gross = AtomicAmount(grossValue, enteredAmount.asset),
-        )
+        val a = enteredAmount.asset
+        return AtomicVatAmounts(AtomicAmount(netValue, a), AtomicAmount(Math.subtractExact(grossValue, netValue), a), AtomicAmount(grossValue, a))
     }
 
     fun calculateAtomicBreakdown(
-        enteredAmount: AtomicAmount,
-        descriptor: UnitDescriptor,
-        vatRate: Int,
-        priceIncludesVat: Boolean,
+        enteredAmount: AtomicAmount, descriptor: UnitDescriptor, vatRate: Int, priceIncludesVat: Boolean,
     ): VatBreakdown {
         val amounts = calculateAtomicAmounts(enteredAmount, vatRate, priceIncludesVat)
         return VatBreakdown(
-            netPrice = UnitAmountFormatter.format(amounts.net, descriptor),
-            vatLabel = "VAT ($vatRate%)",
-            vatAmount = UnitAmountFormatter.format(amounts.vat, descriptor),
-            grossPrice = UnitAmountFormatter.format(amounts.gross, descriptor),
+            UnitAmountFormatter.format(amounts.net, descriptor), "VAT ($vatRate%)",
+            UnitAmountFormatter.format(amounts.vat, descriptor), UnitAmountFormatter.format(amounts.gross, descriptor),
         )
     }
 

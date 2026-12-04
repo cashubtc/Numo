@@ -86,8 +86,7 @@ class SelectionBasketAdapter(
             }
 
             totalView.text = runCatching {
-                val amount = basketItem.getGrossAtomicAmount(currencyManager.getCurrentCurrency())
-                UnitAmountFormatter.formatAsset(amount)
+                UnitAmountFormatter.formatAsset(basketItem.getGrossAtomicAmount(currencyManager.getCurrentCurrency()))
             }.getOrDefault("—")
 
             removeButton.setOnClickListener {

@@ -2,38 +2,12 @@ package com.electricdreams.numo.core.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
 
 class CheckoutBasketItemTest {
-
-    @Test
-    fun `legacy yen and won receipts rescale hundredths including VAT`() {
-        for (currency in listOf("JPY", "KRW")) {
-            val item = createItem(netPriceCents = 100_000, vatEnabled = true, vatRate = 10)
-                .copy(priceCurrency = currency, quantity = 2)
-            assertEquals(1_000L, item.getNetAtomicAmount().value)
-            assertEquals(1_100L, item.getGrossAtomicAmount().value)
-            assertEquals(2_200L, item.getGrossLineAtomicAmount().value)
-        }
-    }
-
-    @Test
-    fun `explicit yen receipt values are already atomic`() {
-        val item = createItem(netPriceCents = 100_000).copy(
-            priceCurrency = "JPY", priceUnit = "jpy",
-            netPriceAtomic = 1_000, grossPriceAtomic = 1_100,
-        )
-        assertEquals(1_000L, item.getNetAtomicAmount().value)
-        assertEquals(1_100L, item.getGrossAtomicAmount().value)
-    }
-
-    @Test
-    fun `legacy dollar receipt retains original VAT rounding`() {
-        val item = createItem(netPriceCents = 333, vatEnabled = true, vatRate = 20)
-        assertEquals(item.getGrossPricePerUnitCents(), item.getGrossAtomicAmount().value)
-    }
 
     private fun createItem(
         priceType: String = "FIAT",
@@ -160,8 +134,16 @@ class CheckoutBasketItemTest {
         assertTrue(fiatItem.isFiatPrice())
     }
 
-    @Test(expected = ArithmeticException::class)
-    fun `legacy line multiplication detects overflow`() {
-        createItem(quantity = 2, netPriceCents = Long.MAX_VALUE).getNetTotalCents()
+    @Test
+    fun `legacy and explicit atomic receipt pricing and overflow checks`() {
+        for (currency in listOf("JPY", "KRW")) {
+            val item = createItem(netPriceCents = 100_000, vatEnabled = true, vatRate = 10).copy(priceCurrency = currency, quantity = 2)
+            assertEquals(Triple(1_000L, 1_100L, 2_200L), Triple(item.getNetAtomicAmount().value, item.getGrossAtomicAmount().value, item.getGrossLineAtomicAmount().value))
+        }
+        val explicitJpy = createItem(netPriceCents = 100_000).copy(priceCurrency = "JPY", priceUnit = "jpy", netPriceAtomic = 1_000, grossPriceAtomic = 1_100)
+        assertEquals(1_000L to 1_100L, explicitJpy.getNetAtomicAmount().value to explicitJpy.getGrossAtomicAmount().value)
+        val usdVat = createItem(netPriceCents = 333, vatEnabled = true, vatRate = 20)
+        assertEquals(usdVat.getGrossPricePerUnitCents(), usdVat.getGrossAtomicAmount().value)
+        assertThrows(ArithmeticException::class.java) { createItem(quantity = 2, netPriceCents = Long.MAX_VALUE).getNetTotalCents() }
     }
 }

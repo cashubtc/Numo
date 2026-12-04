@@ -22,28 +22,6 @@ import java.lang.reflect.Field
 @RunWith(RobolectricTestRunner::class)
 class ItemManagerTest {
 
-    @Test
-    fun `legacy catalog migration preserves active ecash currency and gross price`() {
-        CurrencyManager.getInstance(context).setPreferredCurrency("EUR")
-        MintManager.getInstance(context).setPreferredUnit("usd")
-        val legacy = JSONObject()
-            .put("id", "legacy-usd").put("name", "Coffee")
-            .put("price", Item.calculateNetFromGross(3.99, 20.0))
-            .put("priceType", "FIAT").put("vatEnabled", true).put("vatRate", 20)
-        context.getSharedPreferences("ItemManagerPrefs", Context.MODE_PRIVATE).edit()
-            .putString("items_list", JSONArray().put(legacy).toString()).commit()
-        resetSingleton()
-        val migrated = ItemManager.getInstance(context).getAllItems().single()
-        assertEquals("usd", migrated.priceUnit)
-        assertEquals(399L, migrated.grossPriceAtomic)
-
-        MintManager.getInstance(context).setPreferredUnit("eur")
-        resetSingleton()
-        val reloaded = ItemManager.getInstance(context).getAllItems().single()
-        assertEquals("usd", reloaded.priceUnit)
-        assertEquals(399L, reloaded.grossPriceAtomic)
-    }
-
     private lateinit var context: Context
     private lateinit var itemManager: ItemManager
 
@@ -183,47 +161,28 @@ class ItemManagerTest {
     }
 
     @Test
-    fun `custom unit price persists without reinterpretation`() {
-        val item = Item(
-            name = "Loyalty item",
-            priceType = PriceType.FIAT,
-            priceUnit = "POINTS",
-            priceAtomic = 75L,
-            priceIssuerScope = "https://mint.example",
-        )
-        itemManager.addItem(item)
-
+    fun `custom unit persists legacy migration preserves active ecash unit and corrupt items are skipped`() {
+        itemManager.addItem(Item(name = "Loyalty item", priceType = PriceType.FIAT, priceUnit = "POINTS", priceAtomic = 75L, priceIssuerScope = "https://mint.example"))
         resetSingleton()
-        val loaded = ItemManager.getInstance(context).getAllItems().single()
+        val custom = ItemManager.getInstance(context).getAllItems().single()
+        assertEquals(Triple("points", 75L, "https://mint.example"), Triple(custom.priceUnit, custom.priceAtomic, custom.priceIssuerScope))
 
-        assertEquals("points", loaded.priceUnit)
-        assertEquals(75L, loaded.priceAtomic)
-        assertEquals("https://mint.example", loaded.priceIssuerScope)
-    }
-
-    @Test
-    fun `one corrupt persisted item does not hide valid catalog items`() {
-        val corrupt = JSONObject()
-            .put("id", "bad")
-            .put("name", "Bad")
-            .put("price", -1.0)
-            .put("priceType", "FIAT")
-        val valid = JSONObject()
-            .put("id", "good")
-            .put("name", "Good")
-            .put("price", 2.5)
-            .put("priceType", "FIAT")
-        context.getSharedPreferences("ItemManagerPrefs", Context.MODE_PRIVATE)
-            .edit()
-            .putString("items_list", JSONArray().put(corrupt).put(valid).toString())
-            .commit()
-
+        CurrencyManager.getInstance(context).setPreferredCurrency("EUR")
+        MintManager.getInstance(context).setPreferredUnit("usd")
+        val prefs = context.getSharedPreferences("ItemManagerPrefs", Context.MODE_PRIVATE)
+        val corrupt = JSONObject().put("id", "bad").put("name", "Bad").put("price", -1.0).put("priceType", "FIAT")
+        val legacy = JSONObject().put("id", "legacy-usd").put("name", "Coffee")
+            .put("price", Item.calculateNetFromGross(3.99, 20.0))
+            .put("priceType", "FIAT").put("vatEnabled", true).put("vatRate", 20)
+        prefs.edit().putString("items_list", JSONArray().put(corrupt).put(legacy).toString()).commit()
         resetSingleton()
-        val loaded = ItemManager.getInstance(context).getAllItems()
+        val migrated = ItemManager.getInstance(context).getAllItems().single()
+        assertEquals(Triple("legacy-usd", "usd", 399L), Triple(migrated.id, migrated.priceUnit, migrated.grossPriceAtomic))
 
-        assertEquals(1, loaded.size)
-        assertEquals("good", loaded.single().id)
-        assertEquals(250L, loaded.single().priceAtomic)
+        MintManager.getInstance(context).setPreferredUnit("eur")
+        resetSingleton()
+        val reloaded = ItemManager.getInstance(context).getAllItems().single()
+        assertEquals("usd" to 399L, reloaded.priceUnit to reloaded.grossPriceAtomic)
     }
     
     @Test

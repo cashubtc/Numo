@@ -12,9 +12,7 @@ import com.electricdreams.numo.core.model.AssetId
 import com.electricdreams.numo.core.model.AtomicAmount
 import com.electricdreams.numo.core.model.CheckoutBasket
 import com.electricdreams.numo.core.model.UnitAmountFormatter
-import com.electricdreams.numo.core.model.UnitDescriptor
 import com.electricdreams.numo.core.model.UnitId
-import com.electricdreams.numo.core.model.UnitKind
 import com.electricdreams.numo.core.util.CurrencyManager
 import java.io.File
 import java.io.FileOutputStream
@@ -71,23 +69,15 @@ class ReceiptPrinter(private val context: Context) {
     )
 
     private fun resolvePaymentAsset(data: ReceiptData): AssetId {
-        val basketCharge = data.basket?.takeIf { it.chargeUnit != null }?.getChargeAmount()
-        val unit = basketCharge?.unit
-            ?: UnitId.ofOrNull(data.paymentUnit)?.takeUnless { it.isReserved }
-            ?: UnitId.SAT
-        val rawIssuer = basketCharge?.asset?.issuerScope ?: data.paymentIssuerScope
-        val issuer = rawIssuer?.takeIf {
-            it.isNotBlank() && UnitDescriptor.defaultFor(unit).kind == UnitKind.CUSTOM
-        }
-        return issuer?.let { AssetId.mintScoped(unit, it) } ?: AssetId.global(unit)
+        val charge = data.basket?.takeIf { it.chargeUnit != null }?.getChargeAmount()
+        val unit = charge?.unit ?: UnitId.ofUsableOrNull(data.paymentUnit) ?: UnitId.SAT
+        return AssetId.forUnit(unit, charge?.asset?.issuerScope ?: data.paymentIssuerScope)
     }
 
-    private fun resolvePaidAmount(data: ReceiptData): AtomicAmount {
-        val asset = resolvePaymentAsset(data)
-        val fallback = data.basket?.getChargeAmount()?.value ?: 0L
-        val value = data.totalSatoshis.takeIf { it > 0L } ?: fallback
-        return AtomicAmount(value, asset)
-    }
+    private fun resolvePaidAmount(data: ReceiptData): AtomicAmount = AtomicAmount(
+        data.totalSatoshis.takeIf { it > 0L } ?: data.basket?.getChargeAmount()?.value ?: 0L,
+        resolvePaymentAsset(data),
+    )
 
     /**
      * Determine if the receipt should show sats as the primary amount.
@@ -222,11 +212,8 @@ class ReceiptPrinter(private val context: Context) {
                 sb.appendLine(leftRight("  ${item.quantity} x $unitPrice", lineTotal))
 
                 if (item.vatEnabled && item.vatRate > 0) {
-                    val vatAmount = item.getGrossLineAtomicAmount() -
-                        item.getNetLineAtomicAmount()
-                    sb.appendLine(
-                        "  (incl. ${item.vatRate}% VAT: ${UnitAmountFormatter.formatAsset(vatAmount)})",
-                    )
+                    val vatAmount = item.getGrossLineAtomicAmount() - item.getNetLineAtomicAmount()
+                    sb.appendLine("  (incl. ${item.vatRate}% VAT: ${UnitAmountFormatter.formatAsset(vatAmount)})")
                 }
                 
                 sb.appendLine()
@@ -292,11 +279,7 @@ class ReceiptPrinter(private val context: Context) {
         
         sb.appendLine()
         if (hasExplicitCharge) {
-            val baseAmount = AtomicAmount(
-                Math.subtractExact(totalSats, data.tipAmountSats),
-                paidAmount.asset,
-            )
-            sb.appendLine(leftRight("TOTAL:", UnitAmountFormatter.formatAsset(baseAmount)))
+            sb.appendLine(leftRight("TOTAL:", UnitAmountFormatter.formatAsset(AtomicAmount(Math.subtractExact(totalSats, data.tipAmountSats), paidAmount.asset))))
         } else if (showSatsAsPrimary || (basket == null && data.enteredAmount == 0L)) {
             // Primary: Sats (base amount)
             sb.appendLine(leftRight("TOTAL:", formatSats(baseSats)))
@@ -322,12 +305,7 @@ class ReceiptPrinter(private val context: Context) {
             } else {
                 "Tip:"
             }
-            sb.appendLine(
-                leftRight(
-                    tipLabel,
-                    UnitAmountFormatter.formatAsset(AtomicAmount(data.tipAmountSats, paidAmount.asset)),
-                ),
-            )
+            sb.appendLine(leftRight(tipLabel, UnitAmountFormatter.formatAsset(AtomicAmount(data.tipAmountSats, paidAmount.asset))))
             sb.appendLine(leftRight("TOTAL PAID:", formattedPaidAmount))
             sb.appendLine()
         }
@@ -425,13 +403,9 @@ class ReceiptPrinter(private val context: Context) {
                 val lineTotal = htmlEncode(UnitAmountFormatter.formatAsset(item.getGrossLineAtomicAmount()))
                 val unitPrice = htmlEncode(UnitAmountFormatter.formatAsset(item.getGrossAtomicAmount()))
                 val vatInfo = if (item.vatEnabled && item.vatRate > 0) {
-                    val vatAmount = item.getGrossLineAtomicAmount() -
-                        item.getNetLineAtomicAmount()
-                    "<div class=\"vat-detail\">(incl. ${item.vatRate}% VAT: " +
-                        "${htmlEncode(UnitAmountFormatter.formatAsset(vatAmount))})</div>"
-                } else {
-                    ""
-                }
+                    val vatAmount = item.getGrossLineAtomicAmount() - item.getNetLineAtomicAmount()
+                    "<div class=\"vat-detail\">(incl. ${item.vatRate}% VAT: ${htmlEncode(UnitAmountFormatter.formatAsset(vatAmount))})</div>"
+                } else ""
                 """
                 <div class="item">
                     <div class="row">
@@ -512,11 +486,7 @@ class ReceiptPrinter(private val context: Context) {
         val primaryTotal: String
         val secondaryTotal: String
         if (hasExplicitCharge) {
-            val baseAmount = AtomicAmount(
-                Math.subtractExact(totalSats, data.tipAmountSats),
-                paidAmount.asset,
-            )
-            primaryTotal = UnitAmountFormatter.formatAsset(baseAmount)
+            primaryTotal = UnitAmountFormatter.formatAsset(AtomicAmount(Math.subtractExact(totalSats, data.tipAmountSats), paidAmount.asset))
             secondaryTotal = ""
         } else if (showSatsAsPrimary || (basket == null && data.enteredAmount == 0L)) {
             primaryTotal = formatSats(baseSats)

@@ -1,14 +1,22 @@
 package com.electricdreams.numo.feature.settings
 
 import android.content.Context
+import android.os.Looper
 import android.view.View
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.electricdreams.numo.R
+import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.ui.components.MintListItem
 import com.electricdreams.numo.ui.components.NumoTopBar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -19,6 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowPopupMenu
 
 @RunWith(RobolectricTestRunner::class)
@@ -94,6 +103,46 @@ class MintsSettingsUiTest {
                     (chevron.top + chevron.bottom) / 2f, 1f)
                 assertTrue(chevron.left >= balance.right)
             }
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `merchant can switch to the only supported unit after removing sat mints`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        CashuWalletManager.appContext = context
+        val mints = MintManager.getInstance(context)
+        mints.setMintChangeListener(null)
+        mints.getAllowedMints().forEach { mints.removeMint(it) }
+        mints.addMint("https://mint.example")
+        mints.setMintUnits("https://mint.example", listOf("usd"))
+        mints.setMintRefreshTimestamp("https://mint.example")
+        mints.setPreferredUnit("sat")
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            ActivityScenario.launch(MintsSettingsActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val deadline = System.nanoTime() + 3_000_000_000L
+                    val row = activity.findViewById<View>(R.id.active_unit_row)
+                    while (System.nanoTime() < deadline && !row.isShown) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        Thread.yield()
+                    }
+                    assertEquals(View.VISIBLE, row.visibility)
+                    row.performClick()
+                    shadowOf(Looper.getMainLooper()).idle()
+                    val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+                    assertNotNull(dialog.listView.parent)
+                    assertEquals(1, dialog.listView.adapter.count)
+                    assertEquals(-1, dialog.listView.checkedItemPosition)
+                    dialog.listView.performItemClick(null, 0, 0)
+                    assertEquals("usd", mints.getPreferredUnit())
+                    assertEquals("https://mint.example", mints.getPreferredLightningMint())
+                }
+            }
+        } finally {
+            mints.setPreferredUnit("sat")
+            Dispatchers.resetMain()
         }
     }
 }

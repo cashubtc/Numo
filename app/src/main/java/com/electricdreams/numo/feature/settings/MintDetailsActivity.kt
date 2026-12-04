@@ -25,7 +25,6 @@ import kotlinx.coroutines.withContext
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.model.UnitAmountFormatter
-import com.electricdreams.numo.core.model.UnitDescriptor
 import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.core.util.BalanceRefreshBroadcast
 import com.electricdreams.numo.core.util.MintIconCache
@@ -267,11 +266,7 @@ class MintDetailsActivity : AppCompatActivity() {
                 CashuWalletManager.getAllMintBalances()
             }
             val balance = balances[mintUrl] ?: 0L
-            val unit = UnitId.of(mintManager.getPreferredUnit())
-            balanceText.text = UnitAmountFormatter.formatAtomic(
-                balance,
-                UnitDescriptor.defaultFor(unit),
-            )
+            balanceText.text = UnitAmountFormatter.formatAtomic(balance, UnitId.of(mintManager.getPreferredUnit()))
         }
     }
 

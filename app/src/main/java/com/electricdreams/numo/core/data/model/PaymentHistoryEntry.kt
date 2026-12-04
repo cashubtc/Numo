@@ -1,8 +1,8 @@
 package com.electricdreams.numo.core.data.model
 
 import org.cashudevkit.Token
+import com.electricdreams.numo.core.model.AssetId
 import com.electricdreams.numo.core.model.UnitAmountFormatter
-import com.electricdreams.numo.core.model.UnitDescriptor
 import com.electricdreams.numo.core.model.UnitId
 import com.google.gson.annotations.SerializedName
 import java.util.Date
@@ -96,11 +96,7 @@ data class PaymentHistoryEntry(
     @SerializedName("basketId")
     val basketId: String? = null,
 
-    /**
-     * Tip amount in the payment unit's atomic denomination.
-     *
-     * The serialized name is retained for compatibility with existing history backups.
-     */
+    /** Tip amount in satoshis (0 if no tip) */
     @SerializedName("tipAmountSats")
     val tipAmountSats: Long = 0,
 
@@ -168,23 +164,14 @@ data class PaymentHistoryEntry(
     /** Check if this payment includes a tip */
     fun hasTip(): Boolean = tipAmountSats > 0
 
-    /** Get the base amount (excluding tip) in the payment unit's atomic denomination. */
+    /** Get the base amount (excluding tip) in satoshis */
     override fun getBaseAmountSats(): Long = amount - tipAmountSats
-
-    val tipAmountAtomic: Long
-        get() = tipAmountSats
-
-    fun getBaseAmountAtomic(): Long = getBaseAmountSats()
 
     /** Get tip formatted for display (e.g., "₿500" or "5%") */
     fun getTipDisplayString(): String {
         if (tipAmountSats <= 0) return ""
-        val unit = UnitId.ofOrNull(getUnit())?.takeUnless { it.isReserved }
-            ?: return "$tipAmountSats ${getUnit()}"
-        return UnitAmountFormatter.formatAtomic(
-            tipAmountSats,
-            UnitDescriptor.defaultFor(unit),
-        )
+        val unit = UnitId.ofUsableOrNull(getUnit()) ?: return "$tipAmountSats ${getUnit()}"
+        return UnitAmountFormatter.formatAtomic(tipAmountSats, unit)
     }
 
     /**
@@ -206,10 +193,7 @@ data class PaymentHistoryEntry(
     fun hasSavedBasket(): Boolean = !basketId.isNullOrEmpty()
 
     /** Public, non-null view of the token unit. */
-    fun getUnit(): String {
-        val stored = rawUnit ?: return UnitId.SAT.value
-        return UnitId.ofOrNull(stored)?.takeUnless { it.isReserved }?.value ?: stored
-    }
+    fun getUnit(): String = rawUnit?.let { UnitId.ofUsableOrNull(it)?.value ?: it } ?: UnitId.SAT.value
 
     /** Public, non-null view of the entry unit. */
     override fun getEntryUnit(): String = rawEntryUnit ?: "sat"
@@ -341,15 +325,7 @@ data class PaymentHistoryEntry(
             ecashUnit: String = "sat",
             issuerScope: String? = null,
         ): PaymentHistoryEntry {
-            val paymentUnit = UnitId.of(ecashUnit)
-            require(!paymentUnit.isReserved) { "Reserved unit cannot be used for payments" }
-            val normalizedIssuer = issuerScope
-                ?.trim()
-                ?.takeIf {
-                    it.isNotEmpty() &&
-                        UnitDescriptor.defaultFor(paymentUnit).kind ==
-                        com.electricdreams.numo.core.model.UnitKind.CUSTOM
-                }
+            val paymentUnit = UnitId.ofUsable(ecashUnit)
             return PaymentHistoryEntry(
                 id = UUID.randomUUID().toString(),
                 token = "",
@@ -369,7 +345,7 @@ data class PaymentHistoryEntry(
                 tipAmountSats = tipAmountSats,
                 tipPercentage = tipPercentage,
                 swapToLightningMintJson = null,
-                issuerScope = normalizedIssuer,
+                issuerScope = AssetId.forUnit(paymentUnit, issuerScope).issuerScope,
             )
         }
     }

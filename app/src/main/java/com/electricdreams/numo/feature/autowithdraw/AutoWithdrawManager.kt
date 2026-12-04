@@ -7,6 +7,7 @@ import com.electricdreams.numo.core.util.MintCapabilities
 import com.electricdreams.numo.core.util.MintCapability
 import com.electricdreams.numo.core.util.MintOperation
 import com.electricdreams.numo.core.model.UnitId
+import com.electricdreams.numo.core.model.toLongExactAmount
 import com.electricdreams.numo.core.util.BalanceRefreshBroadcast
 import com.electricdreams.numo.core.util.MintManager
 import com.google.gson.Gson
@@ -153,19 +154,9 @@ class AutoWithdrawManager internal constructor(
      * @param token The Cashu token received (can be empty for Lightning payments)
      * @param lightningMintUrl The mint URL for Lightning payments (used when token is empty)
      */
-    fun onPaymentReceived(token: String, lightningMintUrl: String?) {
-        onPaymentReceived(token, lightningMintUrl, mintManager.getPreferredUnit())
-    }
-
-    /**
-     * Unit-explicit entry point used by checkout. Capabilities are checked on each source mint.
-     */
-    fun onPaymentReceived(token: String, lightningMintUrl: String?, paymentUnit: String) {
-        val unit = UnitId.ofOrNull(paymentUnit)
-        if (unit == null || unit.isReserved) {
-            Log.d(TAG, "Auto-withdraw is unavailable for payment unit: $paymentUnit")
-            return
-        }
+    /** Unit-explicit entry point used by checkout; capabilities are checked per source mint. */
+    fun onPaymentReceived(token: String, lightningMintUrl: String?, paymentUnit: String = mintManager.getPreferredUnit()) {
+        val unit = UnitId.ofUsableOrNull(paymentUnit) ?: return
 
         // Determine the mint URL
         val mintUrl: String? = if (token.isNotEmpty()) {
@@ -223,11 +214,7 @@ class AutoWithdrawManager internal constructor(
             return
         }
 
-        val activeUnit = UnitId.ofOrNull(paymentUnit)
-        if (activeUnit == null || activeUnit.isReserved) {
-            Log.d(TAG, "Auto-withdraw is unavailable for active unit: $activeUnit")
-            return
-        }
+        val activeUnit = UnitId.ofUsableOrNull(paymentUnit) ?: return
         
         Log.d(TAG, "Auto-withdraw is globally enabled, checking balances...")
 
@@ -247,37 +234,23 @@ class AutoWithdrawManager internal constructor(
             
             val repository = CashuWalletManager.getWallet() ?: return
             val paymentMint = paymentMintUrl?.removeSuffix("/")
-            val orderedBalances = balances.entries.sortedBy { if (it.key == paymentMint) 0 else 1 }
-            for ((mintUrl, balanceAtomic) in orderedBalances) {
+            for ((mintUrl, balanceAtomic) in balances.entries.sortedBy { if (it.key == paymentMint) 0 else 1 }) {
                 if (balanceAtomic <= 0 || !settingsManager.isEnabledForMint(mintUrl)) continue
                 if (settingsManager.getMintSettings(mintUrl).lightningAddress.isBlank()) continue
                 try {
                     val capabilities = mintManager.getMintCapabilities(mintUrl)
-                    val meltCapability = capabilities.find(
-                        activeUnit, MintOperation.MELT, MintCapabilities.BOLT11,
-                    ) ?: continue
-                    val needsValuation = activeUnit != UnitId.SAT &&
-                        activeUnit != UnitId.MSAT && activeUnit != UnitId.BTC
+                    val meltCapability = capabilities.find(activeUnit, MintOperation.MELT, MintCapabilities.BOLT11) ?: continue
+                    val needsValuation = activeUnit != UnitId.SAT && activeUnit != UnitId.MSAT && activeUnit != UnitId.BTC
                     if (needsValuation) {
-                        val valuationCapability = capabilities.find(
-                            activeUnit, MintOperation.MINT, MintCapabilities.BOLT11,
-                        ) ?: continue
-                        if (!valuationCapability.allowsAmount(balanceAtomic)) continue
+                        val valCap = capabilities.find(activeUnit, MintOperation.MINT, MintCapabilities.BOLT11) ?: continue
+                        if (!valCap.allowsAmount(balanceAtomic)) continue
                     }
-                    // Retain the wallet and unit for the entire withdrawal.
                     val mintWallet = withContext(Dispatchers.IO) {
-                        repository.getWallet(
-                            MintUrl(mintUrl),
-                            CashuWalletManager.getCurrencyUnit(activeUnit.value),
-                        )
+                        repository.getWallet(MintUrl(mintUrl), CashuWalletManager.getCurrencyUnit(activeUnit.value))
                     }
-                    val balanceSats = withContext(Dispatchers.IO) {
-                        balanceInSats(mintWallet, balanceAtomic, activeUnit)
-                    }
+                    val balanceSats = withContext(Dispatchers.IO) { balanceInSats(mintWallet, balanceAtomic, activeUnit) }
                     if (settingsManager.shouldTriggerWithdrawal(mintUrl, balanceSats)) {
-                        executeWithdrawal(
-                            mintUrl, balanceAtomic, balanceSats, activeUnit, mintWallet, meltCapability,
-                        )
+                        executeWithdrawal(mintUrl, balanceAtomic, balanceSats, activeUnit, mintWallet, meltCapability)
                         return
                     }
                 } catch (e: CancellationException) {
@@ -299,33 +272,17 @@ class AutoWithdrawManager internal constructor(
         Log.d(TAG, "=== checkAndTriggerWithdrawals END ===")
     }
 
-    /**
-     * Value this wallet in sats for the existing sat-denominated withdrawal settings.
-     */
-    private suspend fun balanceInSats(wallet: Wallet, balanceAtomic: Long, unit: UnitId): Long {
-        return when (unit) {
-            UnitId.SAT, UnitId.BTC -> balanceAtomic
-            UnitId.MSAT -> balanceAtomic / 1_000L
-            else -> {
-                // Ask this issuer for a fresh valuation instead of reusing the POS display rate.
-                // This invoice is only a quote; no payment is made to it and no proofs are minted.
-                val quote = wallet.mintQuote(
-                    org.cashudevkit.PaymentMethod.Bolt11,
-                    org.cashudevkit.Amount(balanceAtomic.toULong()),
-                    null,
-                    null,
-                )
-                require(quote.unit == CashuWalletManager.getCurrencyUnit(unit.value))
-                require(quote.amount?.value == balanceAtomic.toULong())
-                require(quote.expiry > (System.currentTimeMillis() / 1_000L).toULong()) {
-                    "Balance conversion quote has expired"
-                }
-                val msat = requireNotNull(invoiceAmountMsat(quote.request)) {
-                    "Balance conversion invoice has no amount"
-                }
-                require(msat > 0uL) { "Balance conversion invoice amount must be positive" }
-                (msat / 1_000uL).toLongExactAmount()
-            }
+    private suspend fun balanceInSats(wallet: Wallet, balanceAtomic: Long, unit: UnitId): Long = when (unit) {
+        UnitId.SAT, UnitId.BTC -> balanceAtomic
+        UnitId.MSAT -> balanceAtomic / 1_000L
+        else -> {
+            // Ask issuer for a fresh valuation quote without minting proofs or paying it.
+            val quote = wallet.mintQuote(org.cashudevkit.PaymentMethod.Bolt11, org.cashudevkit.Amount(balanceAtomic.toULong()), null, null)
+            require(quote.unit == CashuWalletManager.getCurrencyUnit(unit.value) && quote.amount?.value == balanceAtomic.toULong())
+            require(quote.expiry > (System.currentTimeMillis() / 1_000L).toULong()) { "Balance conversion quote has expired" }
+            val msat = requireNotNull(invoiceAmountMsat(quote.request)) { "Balance conversion invoice has no amount" }
+            require(msat > 0uL) { "Balance conversion invoice amount must be positive" }
+            (msat / 1_000uL).toLongExactAmount()
         }
     }
 
@@ -391,14 +348,13 @@ class AutoWithdrawManager internal constructor(
                 }
             }
 
+            val quoteAmount = meltQuote.amount.value.toLongExactAmount()
             require(meltQuote.unit == CashuWalletManager.getCurrencyUnit(paymentUnit.value)) {
                 "Melt quote has a different unit than the withdrawal wallet"
             }
-            require(meltCapability.allowsAmount(meltQuote.amount.value.toLongExactAmount())) {
+            require(quoteAmount > 0L && meltCapability.allowsAmount(quoteAmount)) {
                 "Withdrawal amount is outside the source mint's BOLT11 melt limits"
             }
-            val quoteAmount = meltQuote.amount.value.toLongExactAmount()
-            require(quoteAmount > 0L) { "Melt quote amount must be positive" }
             val feeReserve = meltQuote.feeReserve.value.toLongExactAmount()
             val totalRequired = Math.addExact(quoteAmount, feeReserve)
 
@@ -515,16 +471,9 @@ class AutoWithdrawManager internal constructor(
         }
     }
 
-    private fun ULong.toLongExactAmount(): Long {
-        require(this <= Long.MAX_VALUE.toULong()) { "Amount exceeds Long.MAX_VALUE" }
-        return toLong()
-    }
-
     private fun feeInSats(feeAtomic: Long, paymentSats: Long, quoteAtomic: Long): Long =
-        BigDecimal.valueOf(feeAtomic)
-            .multiply(BigDecimal.valueOf(paymentSats))
-            .divide(BigDecimal.valueOf(quoteAtomic), 0, RoundingMode.CEILING)
-            .longValueExact()
+        BigDecimal.valueOf(feeAtomic).multiply(BigDecimal.valueOf(paymentSats))
+            .divide(BigDecimal.valueOf(quoteAtomic), 0, RoundingMode.CEILING).longValueExact()
 
     /**
      * Get auto-withdraw history.

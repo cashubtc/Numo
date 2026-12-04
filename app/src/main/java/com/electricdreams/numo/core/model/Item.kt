@@ -45,13 +45,9 @@ data class Item(
     var alertEnabled: Boolean = false,          // Whether stock alerts are enabled
     var alertThreshold: Int = 0,                // Threshold for stock alerts
     var imagePath: String? = null,              // Path to item image (can be null)
-    /** Canonical Cashu unit identifier. Null only for records created before unit migration. */
     var priceUnit: String? = null,
-    /** NET price in the unit's atomic denomination. Null only for legacy records. */
     var priceAtomic: Long? = null,
-    /** Stored GROSS price when rounding cannot be reconstructed from NET plus VAT. */
     var grossPriceAtomic: Long? = null,
-    /** Mint URL for a custom unit that is not known to be fungible across issuers. */
     var priceIssuerScope: String? = null,
 ) : Parcelable {
 
@@ -121,115 +117,57 @@ data class Item(
         return priceSats + getVatSats()
     }
 
-    /**
-     * Resolve the economic asset represented by this item.
-     *
-     * [legacyFiatUnit] is used only for records saved before per-item units existed. It must be
-     * supplied by the caller so changing the global display preference can never relabel an
-     * already explicit item price.
-     */
     fun resolvePriceAsset(legacyFiatUnit: String): AssetId {
-        val explicitUnit = UnitId.ofOrNull(priceUnit)?.takeUnless { it.isReserved }
-        val unit = explicitUnit ?: when (priceType) {
-            PriceType.SATS -> UnitId.SAT
-            PriceType.FIAT -> UnitId.of(legacyFiatUnit)
-        }
-        val issuer = priceIssuerScope
-            ?.trim()
-            ?.takeIf {
-                it.isNotEmpty() && UnitDescriptor.defaultFor(unit).kind == UnitKind.CUSTOM
-            }
-        return if (issuer == null) AssetId.global(unit) else AssetId.mintScoped(unit, issuer)
+        val unit = UnitId.ofUsableOrNull(priceUnit)
+            ?: if (priceType == PriceType.SATS) UnitId.SAT else UnitId.of(legacyFiatUnit)
+        return AssetId.forUnit(unit, priceIssuerScope)
     }
 
-    /** Return the NET price as a checked, unit-bearing atomic amount. */
     fun getNetAtomicAmount(legacyFiatUnit: String): AtomicAmount {
         val asset = resolvePriceAsset(legacyFiatUnit)
-        val explicitValue = priceAtomic
-        if (explicitValue != null) {
-            require(explicitValue >= 0) { "Item price cannot be negative" }
-            return AtomicAmount(explicitValue, asset)
+        priceAtomic?.let { return AtomicAmount(it, asset) }
+        val value = when (priceType) {
+            PriceType.SATS -> priceSats
+            PriceType.FIAT -> BigDecimal.valueOf(price)
+                .movePointRight(UnitDescriptor.defaultFor(asset.unit).fractionDigits)
+                .setScale(0, RoundingMode.HALF_UP).longValueExact()
         }
-
-        return when (priceType) {
-            PriceType.SATS -> AtomicAmount(priceSats, asset)
-            PriceType.FIAT -> {
-                val descriptor = UnitDescriptor.defaultFor(asset.unit)
-                val atomicValue = BigDecimal.valueOf(price)
-                    .movePointRight(descriptor.fractionDigits)
-                    .setScale(0, RoundingMode.HALF_UP)
-                    .longValueExact()
-                AtomicAmount(atomicValue, asset)
-            }
-        }
+        return AtomicAmount(value, asset)
     }
 
-    /** Return the customer-facing price including VAT in the same asset as the NET price. */
     fun getGrossAtomicAmount(legacyFiatUnit: String): AtomicAmount {
         val net = getNetAtomicAmount(legacyFiatUnit)
         if (!vatEnabled || vatRate <= 0) return net
+        grossPriceAtomic?.takeIf { it >= net.value }?.let { return AtomicAmount(it, net.asset) }
 
-        grossPriceAtomic?.takeIf { it >= net.value }?.let { storedGross ->
-            return AtomicAmount(storedGross, net.asset)
+        val rateBase = BigDecimal.valueOf(100L + vatRate.toLong())
+        val grossValue = if (priceAtomic != null) {
+            BigDecimal.valueOf(net.value).multiply(rateBase)
+                .divide(BigDecimal.valueOf(100L), 0, RoundingMode.HALF_UP).longValueExact()
+        } else when (priceType) {
+            PriceType.FIAT -> BigDecimal.valueOf(price).multiply(rateBase).movePointLeft(2)
+                .movePointRight(UnitDescriptor.defaultFor(net.unit).fractionDigits)
+                .setScale(0, RoundingMode.HALF_UP).longValueExact()
+            PriceType.SATS -> BigDecimal.valueOf(priceSats).multiply(rateBase)
+                .divide(BigDecimal.valueOf(100L), 0, RoundingMode.DOWN).longValueExact()
         }
-
-        // Legacy fiat prices retained fractional cents after removing VAT. Round the original
-        // gross price only once, rather than applying VAT to an already rounded net price.
-        if (priceAtomic == null) {
-            val grossValue = when (priceType) {
-                PriceType.FIAT -> BigDecimal.valueOf(price)
-                    .multiply(BigDecimal.valueOf(100L + vatRate.toLong()))
-                    .movePointLeft(2)
-                    .movePointRight(UnitDescriptor.defaultFor(net.unit).fractionDigits)
-                    .setScale(0, RoundingMode.HALF_UP)
-                    .longValueExact()
-                PriceType.SATS -> BigDecimal.valueOf(priceSats)
-                    .multiply(BigDecimal.valueOf(100L + vatRate.toLong()))
-                    .divide(BigDecimal.valueOf(100L), 0, RoundingMode.DOWN)
-                    .longValueExact()
-            }
-            return AtomicAmount(grossValue, net.asset)
-        }
-
-        val grossValue = BigDecimal.valueOf(net.value)
-            .multiply(BigDecimal.valueOf(100L + vatRate.toLong()))
-            .divide(BigDecimal.valueOf(100L), 0, RoundingMode.HALF_UP)
-            .longValueExact()
         return AtomicAmount(grossValue, net.asset)
     }
 
-    /**
-     * Materialize legacy pricing fields into the unit-aware schema.
-     *
-     * Returns true when the item changed and should be persisted.
-     */
+    /** Materialize legacy pricing fields into explicit atomic units; returns true if changed. */
     fun ensureExplicitPrice(legacyFiatUnit: String): Boolean {
-        val canonicalExplicitUnit = UnitId.ofOrNull(priceUnit)?.takeUnless { it.isReserved }
-        val validExplicitAmount = priceAtomic?.takeIf { it >= 0 }
-        if (canonicalExplicitUnit != null && validExplicitAmount != null) {
-            val canonicalIssuer = priceIssuerScope
-                ?.trim()
-                ?.takeIf {
-                    it.isNotEmpty() &&
-                        UnitDescriptor.defaultFor(canonicalExplicitUnit).kind == UnitKind.CUSTOM
-                }
-            var changed = priceUnit != canonicalExplicitUnit.value ||
-                priceIssuerScope != canonicalIssuer
-            if (grossPriceAtomic?.let { it < validExplicitAmount } == true) {
-                grossPriceAtomic = null
-                changed = true
-            }
-            priceUnit = canonicalExplicitUnit.value
+        val explicitUnit = UnitId.ofUsableOrNull(priceUnit)
+        val explicitAmount = priceAtomic?.takeIf { it >= 0 }
+        if (explicitUnit != null && explicitAmount != null) {
+            val canonicalIssuer = AssetId.forUnit(explicitUnit, priceIssuerScope).issuerScope
+            val invalidGross = grossPriceAtomic?.let { it < explicitAmount } == true
+            val changed = priceUnit != explicitUnit.value || priceIssuerScope != canonicalIssuer || invalidGross
+            if (invalidGross) grossPriceAtomic = null
+            priceUnit = explicitUnit.value
             priceIssuerScope = canonicalIssuer
             return changed
         }
-
-        // Invalid or partial explicit data is not trusted. Derive both fields from the complete
-        // legacy representation so a corrupted unit cannot be paired with an unrelated amount.
-        priceUnit = null
-        priceAtomic = null
-        grossPriceAtomic = null
-        priceIssuerScope = null
+        priceUnit = null; priceAtomic = null; grossPriceAtomic = null; priceIssuerScope = null
         val migrated = getNetAtomicAmount(legacyFiatUnit)
         val migratedGross = getGrossAtomicAmount(legacyFiatUnit)
         priceUnit = migrated.unit.value
@@ -238,19 +176,14 @@ data class Item(
         return true
     }
 
-    /** Format the customer-facing gross price in the item’s own unit. */
-    fun getFormattedPrice(currencyCode: String): String {
-        val amount = getGrossAtomicAmount(currencyCode)
-        return UnitAmountFormatter.format(amount, UnitDescriptor.defaultFor(amount.unit))
-    }
+    fun getFormattedPrice(currencyCode: String): String =
+        UnitAmountFormatter.format(getGrossAtomicAmount(currencyCode))
 
     /**
      * Get formatted net price (excluding VAT).
      */
-    fun getFormattedNetPrice(currencyCode: String): String {
-        val amount = getNetAtomicAmount(currencyCode)
-        return UnitAmountFormatter.format(amount, UnitDescriptor.defaultFor(amount.unit))
-    }
+    fun getFormattedNetPrice(currencyCode: String): String =
+        UnitAmountFormatter.format(getNetAtomicAmount(currencyCode))
 
     /**
      * Get formatted VAT amount.
@@ -258,10 +191,8 @@ data class Item(
     fun getFormattedVatAmount(currencyCode: String): String {
         if (!vatEnabled) return ""
         val net = getNetAtomicAmount(currencyCode)
-        val gross = getGrossAtomicAmount(currencyCode)
         return UnitAmountFormatter.formatAtomic(
-            value = Math.subtractExact(gross.value, net.value),
-            descriptor = UnitDescriptor.defaultFor(net.unit),
+            Math.subtractExact(getGrossAtomicAmount(currencyCode).value, net.value), net.unit,
         )
     }
 

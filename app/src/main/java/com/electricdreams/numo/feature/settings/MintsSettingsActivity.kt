@@ -14,25 +14,25 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import com.electricdreams.numo.R
-import com.electricdreams.numo.core.cashu.CashuWalletManager
-import com.electricdreams.numo.core.model.UnitDescriptor
-import com.electricdreams.numo.core.model.UnitId
-import com.electricdreams.numo.ui.components.UnitPickerDialog
-import com.electricdreams.numo.core.util.BalanceRefreshBroadcast
-import com.electricdreams.numo.core.util.MintIconCache
-import com.electricdreams.numo.core.util.MintManager
-import com.electricdreams.numo.core.util.MintProfileService
-import com.electricdreams.numo.feature.onboarding.AddMintBottomSheet
-import com.electricdreams.numo.feature.scanner.QRScannerActivity
-import com.electricdreams.numo.ui.components.MintListItem
-import com.electricdreams.numo.ui.util.DialogHelper
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+import com.electricdreams.numo.R
+import com.electricdreams.numo.core.cashu.CashuWalletManager
+import com.electricdreams.numo.core.model.UnitDescriptor
+import com.electricdreams.numo.core.model.UnitId
+import com.electricdreams.numo.core.util.BalanceRefreshBroadcast
+import com.electricdreams.numo.core.util.MintIconCache
+import com.electricdreams.numo.core.util.MintManager
+import com.electricdreams.numo.core.util.MintProfileService
 import com.electricdreams.numo.databinding.ActivityMintsSettingsBinding
+import com.electricdreams.numo.feature.onboarding.AddMintBottomSheet
+import com.electricdreams.numo.feature.scanner.QRScannerActivity
+import com.electricdreams.numo.ui.components.MintListItem
+import com.electricdreams.numo.ui.components.UnitPickerDialog
+import com.electricdreams.numo.ui.util.DialogHelper
 import com.electricdreams.numo.ui.util.applySettingsWindowInsets
 
 /**
@@ -61,7 +61,6 @@ class MintsSettingsActivity : AppCompatActivity() {
     private lateinit var activeUnitRow: View
     private lateinit var activeUnitValue: TextView
     private lateinit var swapUnknownMintsSwitch: MaterialSwitch
-    private lateinit var swapUnknownMintsRow: View
     private lateinit var allMintsHeader: TextView
     private lateinit var mintsContainer: LinearLayout
     private lateinit var emptyState: View
@@ -161,7 +160,6 @@ class MintsSettingsActivity : AppCompatActivity() {
         activeUnitRow = binding.activeUnitRow
         activeUnitValue = binding.activeUnitValue
         swapUnknownMintsSwitch = binding.swapUnknownMintsSwitch
-        swapUnknownMintsRow = binding.swapUnknownMintsRow
         allMintsHeader = binding.allMintsHeader
         mintsContainer = binding.mintsContainer
         emptyState = binding.emptyState
@@ -220,15 +218,8 @@ class MintsSettingsActivity : AppCompatActivity() {
             val items = mintManager.getSupportedUnits().map { it.value }
             val currentUnit = mintManager.getPreferredUnit()
             if (items.isEmpty() || items.singleOrNull() == currentUnit) return@launch
-            val selectedIndex = items.indexOf(currentUnit)
-
-            UnitPickerDialog.show(
-                context = this@MintsSettingsActivity,
-                title = R.string.mints_select_base_unit,
-                labels = items.map { UnitDescriptor.defaultFor(UnitId.of(it)).displayCode },
-                selectedIndex = selectedIndex,
-                description = R.string.unit_picker_mints_description,
-            ) { which ->
+            val labels = items.map { UnitDescriptor.defaultFor(UnitId.of(it)).displayCode }
+            UnitPickerDialog.show(this@MintsSettingsActivity, R.string.mints_select_base_unit, labels, items.indexOf(currentUnit), R.string.unit_picker_mints_description) { which ->
                 val selectedUnit = items[which]
                 if (selectedUnit != currentUnit) {
                     mintManager.setPreferredUnit(selectedUnit)
@@ -379,14 +370,8 @@ class MintsSettingsActivity : AppCompatActivity() {
         lightningMintRow.bind(url, mintBalances[url] ?: 0L)
         val preferredUnit = mintManager.getPreferredUnit()
         activeUnitValue.text = UnitDescriptor.defaultFor(UnitId.of(preferredUnit)).displayCode
-        activeUnitRow.visibility = if (mintManager.getSupportedUnits().any { it.value != preferredUnit }) {
-            View.VISIBLE
-        } else {
-            View.GONE
-        }
-        swapUnknownMintsRow.visibility = if (
-            com.electricdreams.numo.ndef.CashuPaymentHelper.supportsUnknownMintSwap(this, preferredUnit)
-        ) View.VISIBLE else View.GONE
+        activeUnitRow.visibility = if (mintManager.getSupportedUnits().any { it.value != preferredUnit }) View.VISIBLE else View.GONE
+        binding.swapUnknownMintsRow.visibility = if (com.electricdreams.numo.ndef.CashuPaymentHelper.supportsUnknownMintSwap(this, preferredUnit)) View.VISIBLE else View.GONE
     }
 
     private fun openMintDetails(mintUrl: String) {

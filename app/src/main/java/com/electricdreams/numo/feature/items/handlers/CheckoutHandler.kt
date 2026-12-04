@@ -17,7 +17,6 @@ import com.electricdreams.numo.core.model.UnitAmountFormatter
 import com.electricdreams.numo.core.model.UnitConversionRate
 import com.electricdreams.numo.core.model.UnitDescriptor
 import com.electricdreams.numo.core.model.UnitId
-import com.electricdreams.numo.core.model.UnitKind
 import com.electricdreams.numo.core.util.BasketManager
 import com.electricdreams.numo.core.util.CurrencyManager
 import com.electricdreams.numo.core.util.MintManager
@@ -27,16 +26,18 @@ import com.electricdreams.numo.feature.tips.TipsManager
 import com.electricdreams.numo.ui.components.UnitPickerDialog
 import java.math.BigDecimal
 
-/** Handles unit-aware basket normalization and navigation to payment. */
+/**
+ * Handles checkout logic and navigation to payment screen.
+ */
 class CheckoutHandler(
     private val activity: Activity,
     private val basketManager: BasketManager,
     private val currencyManager: CurrencyManager,
-    private val bitcoinPriceWorker: BitcoinPriceWorker,
+    private val bitcoinPriceWorker: BitcoinPriceWorker
 ) {
 
+    // Optional saved basket ID to associate with payment
     var savedBasketId: String? = null
-
     private var chargeUnitDialog: AlertDialog? = null
 
     fun proceedToCheckout() {
@@ -46,182 +47,103 @@ class CheckoutHandler(
         }
 
         val legacyFiatUnit = currencyManager.getCurrentCurrency()
-        val basketSnapshot: CheckoutBasket
-        val lines: List<AtomicAmount>
-        try {
-            basketSnapshot = CheckoutBasket.fromBasketManager(
+        val (basketSnapshot, lines) = try {
+            val snapshot = CheckoutBasket.fromBasketManager(
                 basketManager = basketManager,
                 currency = legacyFiatUnit,
-                bitcoinPrice = bitcoinPriceWorker.getCurrentPrice().takeIf {
-                    it > 0.0 && it.isFinite()
-                },
+                bitcoinPrice = bitcoinPriceWorker.getCurrentPrice().takeIf { it > 0.0 && it.isFinite() },
                 totalSatoshis = 0L,
             )
-            lines = basketSnapshot.items.map { item ->
-                item.getGrossLineAtomicAmount()
-            }
+            snapshot to snapshot.items.map { it.getGrossLineAtomicAmount() }
         } catch (e: IllegalArgumentException) {
             Log.e(TAG, "Invalid unit-aware basket price", e)
-            showError(R.string.checkout_unit_invalid_item_price)
-            return
+            return showError(R.string.checkout_unit_invalid_item_price)
         } catch (e: ArithmeticException) {
             Log.e(TAG, "Basket price overflow", e)
-            showError(R.string.checkout_unit_amount_too_large)
-            return
+            return showError(R.string.checkout_unit_amount_too_large)
         }
 
         val engine = BasketPricingEngine(createBitcoinRates(legacyFiatUnit))
         val mintManager = MintManager.getInstance(activity)
-        val targetAssets = mintManager.getSupportedChargeAssets()
-        val results = targetAssets.map { target ->
-            // Older custom prices may have no issuer. Resolve each compatible mint separately
-            // without treating scoped prices as interchangeable.
-            val scopedLines = lines.map { line ->
-                line.copy(
-                    asset = resolveUnscopedPriceAsset(line.asset, target),
-                )
-            }
+        val results = mintManager.getSupportedChargeAssets().map { target ->
+            val scopedLines = lines.map { it.copy(asset = resolveUnscopedPriceAsset(it.asset, target)) }
             engine.normalize(scopedLines, target)
         }
-        val chargeableOptions = results.filterIsInstance<BasketNormalizationResult.Chargeable>()
+        val preferred = mintManager.getPreferredUnit()
+        val chargeable = results.filterIsInstance<BasketNormalizationResult.Chargeable>()
             .filter { it.amount.value > 0L }
             .sortedWith(
-                compareBy<BasketNormalizationResult.Chargeable> {
-                    if (it.amount.unit.value == mintManager.getPreferredUnit()) 0 else 1
-                }.thenBy { it.amount.unit.value }
-                    .thenBy { it.amount.asset.issuerScope.orEmpty() },
+                compareBy<BasketNormalizationResult.Chargeable> { if (it.amount.unit.value == preferred) 0 else 1 }
+                    .thenBy { it.amount.unit.value }.thenBy { it.amount.asset.issuerScope.orEmpty() },
             )
 
         when {
-            chargeableOptions.isEmpty() -> showNoChargeableUnit(results)
-            chargeableOptions.size == 1 -> continueCheckout(
-                chargeableOptions.single(),
-                basketSnapshot,
-            )
-            else -> showChargeUnitSelector(chargeableOptions, basketSnapshot)
+            chargeable.isEmpty() -> showNoChargeableUnit(results)
+            chargeable.size == 1 -> continueCheckout(chargeable.single(), basketSnapshot)
+            else -> showChargeUnitSelector(chargeable, basketSnapshot)
         }
     }
-
-    private fun needsIssuer(asset: AssetId): Boolean =
-        asset.issuerScope == null && UnitDescriptor.defaultFor(asset.unit).kind == UnitKind.CUSTOM
 
     private fun resolveUnscopedPriceAsset(source: AssetId, target: AssetId): AssetId =
-        if (needsIssuer(source) && source.unit == target.unit && target.issuerScope != null) {
-            target
-        } else {
-            source
-        }
+        if (source.issuerScope == null && UnitDescriptor.defaultFor(source.unit).requiresIssuerScope &&
+            source.unit == target.unit && target.issuerScope != null) target else source
 
     private fun createBitcoinRates(legacyFiatUnit: String): List<UnitConversionRate> {
-        val bitcoinPrice = bitcoinPriceWorker.getCurrentPrice()
+        val btcPrice = bitcoinPriceWorker.getCurrentPrice()
         val fiatUnit = UnitId.ofOrNull(legacyFiatUnit) ?: return emptyList()
-        if (bitcoinPrice <= 0.0 || !bitcoinPrice.isFinite()) return emptyList()
-
-        val timestamp = bitcoinPriceWorker.getCurrentPriceTimestamp()
-        val expiresAt = if (timestamp > 0L) {
-            runCatching { Math.addExact(timestamp, BITCOIN_QUOTE_MAX_AGE_MS) }.getOrNull()
-        } else {
-            0L
-        }
-        return runCatching {
-            UnitConversionRate.fromBitcoinPrice(
-                fiatUnit = fiatUnit,
-                fiatPerBitcoin = BigDecimal.valueOf(bitcoinPrice),
-                expiresAtMillis = expiresAt,
-            )
-        }.getOrElse { error ->
-            Log.e(TAG, "Could not build Bitcoin conversion quote", error)
-            emptyList()
-        }
+        if (btcPrice <= 0.0 || !btcPrice.isFinite()) return emptyList()
+        val timestamp = bitcoinPriceWorker.getPriceUpdatedAt() ?: 0L
+        val expiresAt = if (timestamp > 0L) runCatching { Math.addExact(timestamp, BITCOIN_QUOTE_MAX_AGE_MS) }.getOrNull() else 0L
+        return runCatching { UnitConversionRate.fromBitcoinPrice(fiatUnit, BigDecimal.valueOf(btcPrice), expiresAt) }
+            .onFailure { Log.e(TAG, "Could not build Bitcoin conversion quote", it) }.getOrDefault(emptyList())
     }
 
-    private fun showChargeUnitSelector(
-        options: List<BasketNormalizationResult.Chargeable>,
-        basketSnapshot: CheckoutBasket,
-    ) {
+    private fun showChargeUnitSelector(options: List<BasketNormalizationResult.Chargeable>, basketSnapshot: CheckoutBasket) {
         if (activity.isFinishing || chargeUnitDialog?.isShowing == true) return
-
-        chargeUnitDialog = UnitPickerDialog.show(
-            context = activity,
-            title = if (options.map { it.amount.unit }.distinct().size == 1) {
-                R.string.mint_selection_title
-            } else {
-                R.string.pos_charge_unit_dialog_title
-            },
-            labels = options.map { option -> UnitAmountFormatter.formatAsset(option.amount) },
-        ) { index -> continueCheckout(options[index], basketSnapshot) }
+        val title = if (options.map { it.amount.unit }.distinct().size == 1) R.string.mint_selection_title
+        else R.string.pos_charge_unit_dialog_title
+        chargeUnitDialog = UnitPickerDialog.show(activity, title, options.map { UnitAmountFormatter.formatAsset(it.amount) }) {
+            continueCheckout(options[it], basketSnapshot)
+        }
         chargeUnitDialog?.setOnDismissListener { chargeUnitDialog = null }
     }
 
-    private fun showNoChargeableUnit(
-        results: List<BasketNormalizationResult>,
-    ) {
-        val hasOverflow = results.any { it is BasketNormalizationResult.ArithmeticFailure }
-        val hasStaleConversion = results
-            .filterIsInstance<BasketNormalizationResult.Unsupported>()
-            .flatMap { it.failures }
-            .any { it.reason == BasketNormalizationFailureReason.STALE_CONVERSION }
+    private fun showNoChargeableUnit(results: List<BasketNormalizationResult>) {
         val message = when {
-            hasOverflow -> R.string.checkout_unit_amount_too_large
-            hasStaleConversion -> R.string.checkout_unit_conversion_stale
+            results.any { it is BasketNormalizationResult.ArithmeticFailure } -> R.string.checkout_unit_amount_too_large
+            results.filterIsInstance<BasketNormalizationResult.Unsupported>().flatMap { it.failures }
+                .any { it.reason == BasketNormalizationFailureReason.STALE_CONVERSION } -> R.string.checkout_unit_conversion_stale
             else -> R.string.checkout_unit_conversion_unavailable
         }
         showError(message)
     }
 
-    private fun continueCheckout(
-        normalization: BasketNormalizationResult.Chargeable,
-        basketSnapshot: CheckoutBasket,
-    ) {
+    private fun continueCheckout(normalization: BasketNormalizationResult.Chargeable, basketSnapshot: CheckoutBasket) {
         val chargeAmount = normalization.amount
-        if (chargeAmount.value <= 0L) {
-            showError(R.string.pos_toast_invalid_amount)
-            return
-        }
+        if (chargeAmount.value <= 0L) return showError(R.string.pos_toast_invalid_amount)
 
-        val formattedAmount = UnitAmountFormatter.format(
-            chargeAmount,
-            UnitDescriptor.defaultFor(chargeAmount.unit),
-        )
+        val formattedAmount = UnitAmountFormatter.format(chargeAmount)
         val checkoutBasket = basketSnapshot.copy(
-            items = basketSnapshot.items.map { item ->
-                val asset = resolveUnscopedPriceAsset(item.getNetAtomicAmount().asset, chargeAmount.asset)
-                item.copy(priceIssuerScope = asset.issuerScope)
+            items = basketSnapshot.items.map {
+                it.copy(priceIssuerScope = resolveUnscopedPriceAsset(it.getNetAtomicAmount().asset, chargeAmount.asset).issuerScope)
             },
-            // Kept populated for backward-compatible receipt readers. New readers use
-            // chargeAmountAtomic and chargeUnit.
             totalSatoshis = chargeAmount.value,
             chargeAmountAtomic = chargeAmount.value,
             chargeUnit = chargeAmount.unit.value,
             chargeIssuerScope = chargeAmount.asset.issuerScope,
         )
         val checkoutBasketJson = checkoutBasket.toJson()
-
-        Log.d(
-            TAG,
-            "Captured ${checkoutBasket.items.size} basket items; charge=" +
-                "${chargeAmount.value} ${chargeAmount.unit}",
-        )
-
-        // Clear only after normalization and, where needed, an explicit unit choice succeeded.
         basketManager.clearBasket()
 
-        val destination = if (TipsManager.getInstance(activity).tipsEnabled) {
-            TipSelectionActivity::class.java
-        } else {
-            PaymentRequestActivity::class.java
-        }
-        val intent = Intent(activity, destination).apply {
+        val destination = if (TipsManager.getInstance(activity).tipsEnabled) TipSelectionActivity::class.java else PaymentRequestActivity::class.java
+        activity.startActivity(Intent(activity, destination).apply {
             putExtra(PaymentRequestActivity.EXTRA_PAYMENT_AMOUNT, chargeAmount.value)
             putExtra(PaymentRequestActivity.EXTRA_PAYMENT_UNIT, chargeAmount.unit.value)
-            chargeAmount.asset.issuerScope?.let {
-                putExtra(PaymentRequestActivity.EXTRA_PAYMENT_ISSUER_SCOPE, it)
-            }
+            chargeAmount.asset.issuerScope?.let { putExtra(PaymentRequestActivity.EXTRA_PAYMENT_ISSUER_SCOPE, it) }
             putExtra(PaymentRequestActivity.EXTRA_FORMATTED_AMOUNT, formattedAmount)
             putExtra(PaymentRequestActivity.EXTRA_CHECKOUT_BASKET_JSON, checkoutBasketJson)
             savedBasketId?.let { putExtra(PaymentRequestActivity.EXTRA_SAVED_BASKET_ID, it) }
-        }
-        activity.startActivity(intent)
+        })
         activity.finish()
     }
 

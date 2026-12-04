@@ -38,7 +38,6 @@
     <string name="pos_toast_invalid_amount">Ungültiger Zahlungsbetrag</string>
     <string name="pos_toast_no_stock">Kein weiterer Bestand verfügbar</string>
     <string name="pos_charge_button_loading">Wallet wird gestartet…</string>
-    <string name="pos_charge_unit_selector_description">Zahlungseinheit auswählen</string>
     <string name="pos_charge_unit_dialog_title">Zahlungseinheit</string>
     <string name="unit_picker_mints_description">Einheiten, die deine hinzugefügten Mints unterstützen.</string>
     <string name="checkout_unit_conversion_unavailable">Dieser Warenkorb kann nicht in eine von deinen Mints unterstützte Einheit umgerechnet werden. Verwende Artikel in einer Einheit oder füge eine kompatible Mint hinzu.</string>

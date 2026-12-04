@@ -12,7 +12,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.model.UnitAmountFormatter
-import com.electricdreams.numo.core.model.UnitDescriptor
 import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.core.util.MintManager
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -50,10 +49,7 @@ class MintSelectionBottomSheet : BottomSheetDialogFragment() {
         ): MintSelectionBottomSheet {
             return MintSelectionBottomSheet().apply {
                 this.mintBalances = mintBalances
-                this.balanceUnit = UnitId.ofOrNull(balanceUnit)
-                    ?.takeUnless { it.isReserved }
-                    ?.value
-                    ?: UnitId.SAT.value
+                this.balanceUnit = UnitId.ofUsableOrNull(balanceUnit)?.value ?: UnitId.SAT.value
                 this.listener = listener
             }
         }
@@ -148,11 +144,7 @@ class MintSelectionBottomSheet : BottomSheetDialogFragment() {
             holder.mintName.text = displayName
             holder.mintUrl.text = url.removePrefix("https://").removePrefix("http://")
             
-            val unit = UnitId.of(balanceUnit)
-            holder.balanceText.text = UnitAmountFormatter.formatAtomic(
-                balance,
-                UnitDescriptor.defaultFor(unit),
-            )
+            holder.balanceText.text = UnitAmountFormatter.formatAtomic(balance, UnitId.of(balanceUnit))
             
             // Click handler with ripple feedback
             holder.container.setOnClickListener {

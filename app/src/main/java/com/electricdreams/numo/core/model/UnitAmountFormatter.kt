@@ -6,11 +6,9 @@ import java.text.NumberFormat
 import java.util.Currency
 import java.util.Locale
 
-/** Formats atomic values without assuming that every non-Bitcoin unit has two decimals. */
+/** Formats atomic values without assuming every non-Bitcoin unit has two decimals. */
 object UnitAmountFormatter {
 
-    @JvmStatic
-    @JvmOverloads
     fun formatAtomic(
         value: Long,
         descriptor: UnitDescriptor,
@@ -18,20 +16,16 @@ object UnitAmountFormatter {
     ): String {
         require(value >= 0) { "Atomic amount cannot be negative" }
         val majorValue = BigDecimal.valueOf(value).movePointLeft(descriptor.fractionDigits)
-
         if (descriptor.kind == UnitKind.ISO_4217) {
-            val currency = runCatching {
-                Currency.getInstance(descriptor.unit.value.uppercase(Locale.ROOT))
-            }.getOrNull()
-            if (currency != null) {
-                return NumberFormat.getCurrencyInstance(locale).apply {
-                    this.currency = currency
-                    minimumFractionDigits = descriptor.fractionDigits
-                    maximumFractionDigits = descriptor.fractionDigits
-                }.format(majorValue)
-            }
+            runCatching { Currency.getInstance(descriptor.unit.value.uppercase(Locale.ROOT)) }
+                .getOrNull()?.let { currency ->
+                    return NumberFormat.getCurrencyInstance(locale).apply {
+                        this.currency = currency
+                        minimumFractionDigits = descriptor.fractionDigits
+                        maximumFractionDigits = descriptor.fractionDigits
+                    }.format(majorValue)
+                }
         }
-
         val number = NumberFormat.getNumberInstance(locale).apply {
             minimumFractionDigits = descriptor.fractionDigits
             maximumFractionDigits = descriptor.fractionDigits
@@ -40,8 +34,9 @@ object UnitAmountFormatter {
         return "$number ${descriptor.displayCode}"
     }
 
-    @JvmStatic
-    @JvmOverloads
+    fun formatAtomic(value: Long, unit: UnitId, locale: Locale = Locale.getDefault()): String =
+        formatAtomic(value, UnitDescriptor.defaultFor(unit, locale), locale)
+
     fun format(
         amount: AtomicAmount,
         descriptor: UnitDescriptor,
@@ -53,28 +48,23 @@ object UnitAmountFormatter {
         return formatAtomic(amount.value, descriptor, locale)
     }
 
-    /**
-     * Format an economic asset for UI surfaces that may show non-fungible custom units.
-     * The issuer suffix is deliberately omitted for globally fungible assets.
-     */
-    @JvmStatic
-    @JvmOverloads
-    fun formatAsset(
-        amount: AtomicAmount,
-        locale: Locale = Locale.getDefault(),
-    ): String {
-        val formatted = format(amount, UnitDescriptor.defaultFor(amount.unit, locale), locale)
-        val issuer = amount.asset.issuerScope ?: return formatted
-        return "$formatted · ${issuerLabel(issuer)}"
+    fun format(amount: AtomicAmount, locale: Locale = Locale.getDefault()): String =
+        formatAtomic(amount.value, amount.unit, locale)
+
+    fun formatAsset(amount: AtomicAmount, locale: Locale = Locale.getDefault()): String {
+        val formatted = formatAtomic(amount.value, amount.unit, locale)
+        return amount.asset.issuerScope?.let { "$formatted · ${issuerLabel(it)}" } ?: formatted
     }
 
-    @JvmStatic
+    fun assetLabel(asset: AssetId): String {
+        val code = UnitDescriptor.defaultFor(asset.unit).displayCode
+        return asset.issuerScope?.let { "$code · ${issuerLabel(it)}" } ?: code
+    }
+
     fun issuerLabel(issuerScope: String): String {
         val normalized = issuerScope.trim()
         if (normalized.isEmpty()) return issuerScope
-        return runCatching { URI(normalized).host }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
+        return runCatching { URI(normalized).host }.getOrNull()?.takeIf { it.isNotBlank() }
             ?: normalized.removePrefix("https://").removePrefix("http://").substringBefore('/')
     }
 
@@ -85,12 +75,11 @@ object UnitAmountFormatter {
         locale: Locale = Locale.getDefault(),
     ): String {
         val descriptor = UnitDescriptor.defaultFor(unit, locale)
-        if (descriptor.kind == UnitKind.CUSTOM && balances.isNotEmpty()) {
+        if (descriptor.requiresIssuerScope && balances.isNotEmpty()) {
             return balances.toSortedMap().entries.joinToString(" + ") { (mint, value) ->
                 formatAsset(AtomicAmount(value, AssetId.mintScoped(unit, mint)), locale)
             }
         }
-        val total = balances.values.fold(0L) { sum, value -> Math.addExact(sum, value) }
-        return formatAtomic(total, descriptor, locale)
+        return formatAtomic(balances.values.fold(0L, Math::addExact), descriptor, locale)
     }
 }

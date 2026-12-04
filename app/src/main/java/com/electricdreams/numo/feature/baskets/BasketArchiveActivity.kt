@@ -205,10 +205,7 @@ class BasketDetailDialog(
             val subtitleView = itemView.findViewById<TextView>(R.id.item_subtitle)
             if (item.quantity > 1) {
                 val unitPrice = runCatching {
-                    val amount = item.item.getGrossAtomicAmount(
-                        currencyManager.getCurrentCurrency(),
-                    )
-                    "${UnitAmountFormatter.formatAsset(amount)} each"
+                    "${UnitAmountFormatter.formatAsset(item.item.getGrossAtomicAmount(currencyManager.getCurrentCurrency()))} each"
                 }.getOrDefault("—")
                 subtitleView?.text = unitPrice
                 subtitleView?.visibility = View.VISIBLE
@@ -218,9 +215,7 @@ class BasketDetailDialog(
             
             // Line total
             val priceText = runCatching {
-                UnitAmountFormatter.formatAsset(
-                    item.getGrossAtomicAmount(currencyManager.getCurrentCurrency()),
-                )
+                UnitAmountFormatter.formatAsset(item.getGrossAtomicAmount(currencyManager.getCurrentCurrency()))
             }.getOrDefault("—")
             itemView.findViewById<TextView>(R.id.item_price)?.text = priceText
             
@@ -241,11 +236,5 @@ class BasketDetailDialog(
         }
     }
 
-    private fun formatTotal(): String {
-        return runCatching {
-            basket.getPriceTotals(currencyManager.getCurrentCurrency())
-                .joinToString(" + ") { UnitAmountFormatter.formatAsset(it) }
-                .ifEmpty { "—" }
-        }.getOrDefault("—")
-    }
+    private fun formatTotal(): String = basket.formatTotals(currencyManager.getCurrentCurrency())
 }

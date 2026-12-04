@@ -18,8 +18,7 @@ import org.json.JSONObject
 class SavedBasketManager private constructor(context: Context) {
 
     private val appContext = context.applicationContext
-    private val prefs: SharedPreferences =
-        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val savedBaskets: MutableList<SavedBasket> = mutableListOf()
     private val archivedBaskets: MutableList<SavedBasket> = mutableListOf()
     private var migratedPriceDuringLoad: Boolean = false
@@ -62,15 +61,11 @@ class SavedBasketManager private constructor(context: Context) {
             try {
                 val jsonArray = JSONArray(json)
                 for (i in 0 until jsonArray.length()) {
-                    try {
-                        val basketJson = jsonArray.getJSONObject(i)
-                        savedBaskets.add(deserializeBasket(basketJson))
-                    } catch (e: RuntimeException) {
-                        Log.e(TAG, "Skipping invalid saved basket at index $i", e)
-                    }
+                    runCatching { savedBaskets.add(deserializeBasket(jsonArray.getJSONObject(i))) }
+                        .onFailure { Log.e(TAG, "Skipping invalid saved basket at index $i", it) }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Could not load saved baskets", e)
+                e.printStackTrace()
             }
         }
         
@@ -80,23 +75,14 @@ class SavedBasketManager private constructor(context: Context) {
             try {
                 val jsonArray = JSONArray(archivedJson)
                 for (i in 0 until jsonArray.length()) {
-                    try {
-                        val basketJson = jsonArray.getJSONObject(i)
-                        archivedBaskets.add(deserializeBasket(basketJson))
-                    } catch (e: RuntimeException) {
-                        Log.e(TAG, "Skipping invalid archived basket at index $i", e)
-                    }
+                    runCatching { archivedBaskets.add(deserializeBasket(jsonArray.getJSONObject(i))) }
+                        .onFailure { Log.e(TAG, "Skipping invalid archived basket at index $i", it) }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Could not load archived baskets", e)
+                e.printStackTrace()
             }
         }
-
-        if (migratedPriceDuringLoad) {
-            saveBaskets()
-            saveArchivedBaskets()
-            Log.d(TAG, "Migrated saved basket prices to explicit atomic units")
-        }
+        if (migratedPriceDuringLoad) { saveBaskets(); saveArchivedBaskets() }
     }
     
     /**
@@ -110,7 +96,7 @@ class SavedBasketManager private constructor(context: Context) {
             }
             prefs.edit().putString(KEY_BASKETS, jsonArray.toString()).apply()
         } catch (e: Exception) {
-            Log.e(TAG, "Could not save active baskets", e)
+            e.printStackTrace()
         }
     }
     
@@ -125,7 +111,7 @@ class SavedBasketManager private constructor(context: Context) {
             }
             prefs.edit().putString(KEY_ARCHIVED, jsonArray.toString()).apply()
         } catch (e: Exception) {
-            Log.e(TAG, "Could not save archived baskets", e)
+            e.printStackTrace()
         }
     }
     
@@ -169,11 +155,9 @@ class SavedBasketManager private constructor(context: Context) {
      */
     fun saveCurrentBasket(name: String?, basketManager: BasketManager): SavedBasket {
         val legacyFiatUnit = MintManager.getActiveCurrencyCode(appContext)
-        val items = basketManager.getBasketItems().map { basketItem ->
-            require(basketItem.quantity > 0) { "Saved basket quantity must be positive" }
-            val itemSnapshot = basketItem.item.copy()
-            itemSnapshot.ensureExplicitPrice(legacyFiatUnit)
-            BasketItem(item = itemSnapshot, quantity = basketItem.quantity)
+        val items = basketManager.getBasketItems().map { bi ->
+            require(bi.quantity > 0) { "Saved basket quantity must be positive" }
+            BasketItem(bi.item.copy().apply { ensureExplicitPrice(legacyFiatUnit) }, bi.quantity)
         }
         
         val existingBasket = currentEditingBasketId?.let { getBasket(it) }
@@ -414,23 +398,13 @@ class SavedBasketManager private constructor(context: Context) {
             priceType = try { PriceType.valueOf(json.optString("priceType", "FIAT")) } catch (e: Exception) { PriceType.FIAT },
             priceUnit = if (json.isNull("priceUnit")) null else json.optString("priceUnit"),
             priceAtomic = if (json.isNull("priceAtomic")) null else json.optLong("priceAtomic"),
-            grossPriceAtomic = if (json.isNull("grossPriceAtomic")) {
-                null
-            } else {
-                json.optLong("grossPriceAtomic")
-            },
-            priceIssuerScope = if (json.isNull("priceIssuerScope")) {
-                null
-            } else {
-                json.optString("priceIssuerScope")
-            },
+            grossPriceAtomic = if (json.isNull("grossPriceAtomic")) null else json.optLong("grossPriceAtomic"),
+            priceIssuerScope = if (json.isNull("priceIssuerScope")) null else json.optString("priceIssuerScope"),
             vatEnabled = json.optBoolean("vatEnabled", false),
             vatRate = json.optInt("vatRate", 0),
             imagePath = if (json.isNull("imagePath")) null else json.optString("imagePath")
         )
-        migratedPriceDuringLoad = item.ensureExplicitPrice(
-            MintManager.getActiveCurrencyCode(appContext),
-        ) || migratedPriceDuringLoad
+        migratedPriceDuringLoad = item.ensureExplicitPrice(MintManager.getActiveCurrencyCode(appContext)) || migratedPriceDuringLoad
         return item
     }
 }

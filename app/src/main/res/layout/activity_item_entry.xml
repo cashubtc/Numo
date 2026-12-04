@@ -201,19 +201,16 @@
                             android:visibility="gone"
                             app:hintEnabled="true"
                             app:endIconMode="dropdown_menu">
-
                             <com.google.android.material.textfield.MaterialAutoCompleteTextView
                                 android:id="@+id/price_unit_input"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:minHeight="@dimen/settings_item_height"
-                                android:paddingHorizontal="@dimen/space_l"
-                                android:paddingVertical="@dimen/space_l"
+                                android:padding="@dimen/space_l"
                                 android:maxLines="2"
                                 android:inputType="none"
                                 android:textColor="@color/color_text_primary"
                                 android:textSize="18sp" />
-
                         </com.google.android.material.textfield.TextInputLayout>
 
                         <TextView

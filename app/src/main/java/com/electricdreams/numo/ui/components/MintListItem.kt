@@ -13,7 +13,6 @@ import android.widget.TextView
 import androidx.constraintlayout.widget.ConstraintSet
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.model.UnitAmountFormatter
-import com.electricdreams.numo.core.model.UnitDescriptor
 import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.core.util.MintIconCache
 import com.electricdreams.numo.core.util.MintManager
@@ -128,11 +127,7 @@ class MintListItem @JvmOverloads constructor(
         if (!supportsUnit) {
             balanceText.text = context.getString(R.string.mints_unsupported_unit, preferredUnit)
         } else {
-            val unit = UnitId.of(preferredUnit)
-            balanceText.text = UnitAmountFormatter.formatAtomic(
-                balance,
-                UnitDescriptor.defaultFor(unit),
-            )
+            balanceText.text = UnitAmountFormatter.formatAtomic(balance, UnitId.of(preferredUnit))
         }
         
         // Load icon

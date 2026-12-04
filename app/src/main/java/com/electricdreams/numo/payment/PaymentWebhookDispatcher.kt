@@ -40,7 +40,6 @@ class PaymentWebhookDispatcher(
 ) {
     data class PaymentSummary(
         val paymentId: String?,
-        /** Legacy field retained for payload compatibility; atomic in [unit]. */
         val amountSats: Long,
         val amountAtomic: Long,
         val unit: String,
@@ -48,7 +47,6 @@ class PaymentWebhookDispatcher(
         val paymentType: String,
         val status: String,
         val mintUrl: String?,
-        /** Legacy field retained for payload compatibility; atomic in [unit]. */
         val tipAmountSats: Long,
         val tipAmountAtomic: Long,
         val tipPercentage: Int,
@@ -69,13 +67,10 @@ class PaymentWebhookDispatcher(
         val paymentId: String,
         val status: String,
         val paymentType: String,
-        /** Legacy field retained for payload compatibility; atomic in [unit]. */
         val amountSats: Long,
         val amountAtomic: Long,
-        /** Legacy field retained for payload compatibility; atomic in [unit]. */
         val baseAmountSats: Long,
         val baseAmountAtomic: Long,
-        /** Legacy field retained for payload compatibility; atomic in [unit]. */
         val tipAmountSats: Long,
         val tipAmountAtomic: Long,
         val tipPercentage: Int,
@@ -352,7 +347,7 @@ class PaymentWebhookDispatcher(
                 status = entry.status,
                 mintUrl = mintUrl,
                 tipAmountSats = entry.tipAmountSats,
-                tipAmountAtomic = entry.tipAmountAtomic,
+                tipAmountAtomic = entry.tipAmountSats,
                 tipPercentage = entry.tipPercentage,
                 basketId = entry.basketId,
                 lightningInvoice = entry.lightningInvoice,
@@ -366,9 +361,9 @@ class PaymentWebhookDispatcher(
                 amountSats = entry.amount,
                 amountAtomic = entry.amount,
                 baseAmountSats = entry.getBaseAmountSats(),
-                baseAmountAtomic = entry.getBaseAmountAtomic(),
+                baseAmountAtomic = entry.getBaseAmountSats(),
                 tipAmountSats = entry.tipAmountSats,
-                tipAmountAtomic = entry.tipAmountAtomic,
+                tipAmountAtomic = entry.tipAmountSats,
                 tipPercentage = entry.tipPercentage,
                 unit = entry.getUnit(),
                 issuerScope = entry.issuerScope,

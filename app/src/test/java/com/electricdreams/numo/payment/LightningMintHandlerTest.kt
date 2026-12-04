@@ -129,11 +129,8 @@ class LightningMintHandlerTest {
 
         runBlocking {
             listOf(useUrl, mintUrlStr).forEach { url ->
-                whenever(mockMintManager.findPaymentMint(
-                    UnitId.SAT, MintOperation.MINT, "bolt11", listOf(url), url,
-                )).thenReturn(MintCapability(
-                    url, UnitId.SAT, MintOperation.MINT, "bolt11", null, null,
-                ))
+                whenever(mockMintManager.findPaymentMint(UnitId.SAT, MintOperation.MINT, "bolt11", listOf(url), url))
+                    .thenReturn(MintCapability(url, UnitId.SAT, MintOperation.MINT, "bolt11", null, null))
             }
             `when`(mockWalletRepository.getWallet(org.mockito.kotlin.any(), org.mockito.kotlin.any())).thenReturn(mockWallet)
             `when`(mockWallet.loadMintInfo()).thenReturn(mockMintInfo)
@@ -161,13 +158,8 @@ class LightningMintHandlerTest {
 
     @Test
     fun `missing bolt11 route does not request a quote`() = runBlocking<Unit> {
-        val unsupported = LightningMintHandler(
-            mockContext, "https://bolt12.example", listOf("https://bolt12.example"),
-            testScope, UnconfinedTestDispatcher(),
-        )
-
-        unsupported.start(paymentAmount, mockCallback)
-
+        LightningMintHandler(mockContext, "https://bolt12.example", listOf("https://bolt12.example"), testScope, UnconfinedTestDispatcher())
+            .start(paymentAmount, mockCallback)
         verify(mockCallback).onError(any())
         verify(mockWallet, never()).mintQuote(any(), any(), any(), any())
     }

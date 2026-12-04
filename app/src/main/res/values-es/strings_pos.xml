@@ -26,7 +26,6 @@
     <string name="pos_toast_invalid_amount">Monto de pago inválido</string>
     <string name="pos_toast_basket_empty">Su cesta está vacía</string>
     <string name="pos_toast_no_stock">No hay más stock disponible</string>
-    <string name="pos_charge_unit_selector_description">Seleccionar unidad de cobro</string>
     <string name="pos_charge_unit_dialog_title">Unidad de cobro</string>
     <string name="unit_picker_mints_description">Unidades admitidas por los mints que has añadido.</string>
     <string name="checkout_unit_conversion_unavailable">Esta cesta no se puede convertir a ninguna unidad admitida por tus mints. Usa artículos de una sola unidad o añade una mint compatible.</string>

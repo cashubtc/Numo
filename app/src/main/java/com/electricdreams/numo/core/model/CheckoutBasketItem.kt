@@ -64,21 +64,10 @@ data class CheckoutBasketItem(
     @SerializedName("vatRate")
     val vatRate: Int,
 
-    /** Canonical unit of [netPriceAtomic]. Null only in legacy receipt snapshots. */
-    @SerializedName("priceUnit")
-    val priceUnit: String? = null,
-
-    /** NET price per unit in the unit's atomic denomination. */
-    @SerializedName("netPriceAtomic")
-    val netPriceAtomic: Long? = null,
-
-    /** GROSS price per unit in the same atomic denomination. */
-    @SerializedName("grossPriceAtomic")
-    val grossPriceAtomic: Long? = null,
-
-    /** Issuer scope for non-fungible custom units. */
-    @SerializedName("priceIssuerScope")
-    val priceIssuerScope: String? = null,
+    @SerializedName("priceUnit") val priceUnit: String? = null,
+    @SerializedName("netPriceAtomic") val netPriceAtomic: Long? = null,
+    @SerializedName("grossPriceAtomic") val grossPriceAtomic: Long? = null,
+    @SerializedName("priceIssuerScope") val priceIssuerScope: String? = null,
 ) {
 
     /**
@@ -106,10 +95,8 @@ data class CheckoutBasketItem(
      */
     fun getVatPerUnitCents(): Long {
         if (!vatEnabled || vatRate <= 0 || priceType != "FIAT") return 0L
-        return BigDecimal.valueOf(netPriceCents)
-            .multiply(BigDecimal.valueOf(vatRate.toLong()))
-            .divide(BigDecimal.valueOf(100L), 0, RoundingMode.DOWN)
-            .longValueExact()
+        return BigDecimal.valueOf(netPriceCents).multiply(BigDecimal.valueOf(vatRate.toLong()))
+            .divide(BigDecimal.valueOf(100L), 0, RoundingMode.DOWN).longValueExact()
     }
 
     /**
@@ -125,8 +112,7 @@ data class CheckoutBasketItem(
     /**
      * Calculate gross total (including VAT) in minor units.
      */
-    fun getGrossTotalCents(): Long =
-        Math.multiplyExact(getGrossPricePerUnitCents(), quantity.toLong())
+    fun getGrossTotalCents(): Long = Math.multiplyExact(getGrossPricePerUnitCents(), quantity.toLong())
 
     /**
      * Check if this item is priced in sats.
@@ -138,60 +124,30 @@ data class CheckoutBasketItem(
      */
     fun isFiatPrice(): Boolean = priceType == "FIAT"
 
-    /** Resolve this snapshot's unit-bearing NET amount, including legacy receipts. */
     fun getNetAtomicAmount(): AtomicAmount {
-        val unit = if (priceUnit == null) {
-            if (isSatsPrice()) UnitId.SAT else UnitId.of(priceCurrency)
-        } else {
-            requireNotNull(UnitId.ofOrNull(priceUnit)?.takeUnless { it.isReserved }) {
-                "Invalid checkout item unit: $priceUnit"
-            }
-        }
-        val asset = priceIssuerScope?.takeIf {
-            it.isNotBlank() && UnitDescriptor.defaultFor(unit).kind == UnitKind.CUSTOM
-        }?.let {
-            AssetId.mintScoped(unit, it)
-        } ?: AssetId.global(unit)
-        val value = netPriceAtomic ?: if (isSatsPrice()) {
-            priceSats
-        } else {
-            legacyFiatAtomicValue(netPriceCents, unit)
-        }
-        return AtomicAmount(value, asset)
+        val unit = priceUnit?.let { requireNotNull(UnitId.ofUsableOrNull(it)) { "Invalid checkout item unit: $it" } }
+            ?: if (isSatsPrice()) UnitId.SAT else UnitId.of(priceCurrency)
+        val value = netPriceAtomic ?: if (isSatsPrice()) priceSats else legacyFiatAtomicValue(netPriceCents, unit)
+        return AtomicAmount(value, AssetId.forUnit(unit, priceIssuerScope))
     }
 
     fun getGrossAtomicAmount(): AtomicAmount {
         val net = getNetAtomicAmount()
-        val explicitGross = grossPriceAtomic
-        if (explicitGross != null) return AtomicAmount(explicitGross, net.asset)
+        grossPriceAtomic?.let { return AtomicAmount(it, net.asset) }
         if (netPriceAtomic == null && isFiatPrice()) {
-            // Preserve the receipt's original VAT calculation before changing denomination.
-            return AtomicAmount(
-                legacyFiatAtomicValue(getGrossPricePerUnitCents(), net.unit),
-                net.asset,
-            )
+            return AtomicAmount(legacyFiatAtomicValue(getGrossPricePerUnitCents(), net.unit), net.asset)
         }
         if (!vatEnabled || vatRate <= 0) return net
-        val gross = BigDecimal.valueOf(net.value)
-            .multiply(BigDecimal.valueOf(100L + vatRate.toLong()))
-            .divide(
-                BigDecimal.valueOf(100L),
-                0,
-                RoundingMode.HALF_UP,
-            )
-            .longValueExact()
+        val gross = BigDecimal.valueOf(net.value).multiply(BigDecimal.valueOf(100L + vatRate.toLong()))
+            .divide(BigDecimal.valueOf(100L), 0, RoundingMode.HALF_UP).longValueExact()
         return AtomicAmount(gross, net.asset)
     }
 
     fun getNetLineAtomicAmount(): AtomicAmount = getNetAtomicAmount() * quantity
-
     fun getGrossLineAtomicAmount(): AtomicAmount = getGrossAtomicAmount() * quantity
 
-    private fun legacyFiatAtomicValue(cents: Long, unit: UnitId): Long =
-        BigDecimal.valueOf(cents, 2)
-            .movePointRight(UnitDescriptor.defaultFor(unit).fractionDigits)
-            .setScale(0, RoundingMode.HALF_UP)
-            .longValueExact()
+    private fun legacyFiatAtomicValue(cents: Long, unit: UnitId): Long = BigDecimal.valueOf(cents, 2)
+        .movePointRight(UnitDescriptor.defaultFor(unit).fractionDigits).setScale(0, RoundingMode.HALF_UP).longValueExact()
 
     companion object {
         /**

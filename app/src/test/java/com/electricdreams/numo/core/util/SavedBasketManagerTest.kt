@@ -24,35 +24,6 @@ import java.lang.reflect.Field
 @RunWith(RobolectricTestRunner::class)
 class SavedBasketManagerTest {
 
-    @Test
-    fun `active and archived legacy baskets retain ecash unit and original gross price`() {
-        CurrencyManager.getInstance(context).setPreferredCurrency("EUR")
-        MintManager.getInstance(context).setPreferredUnit("usd")
-        val item = JSONObject().put("id", "coffee").put("name", "Coffee")
-            .put("price", Item.calculateNetFromGross(3.99, 20.0))
-            .put("priceType", "FIAT").put("vatEnabled", true).put("vatRate", 20)
-        fun basket(id: String, status: String) = JSONObject()
-            .put("id", id).put("status", status).put("createdAt", 1L).put("updatedAt", 1L)
-            .put("items", JSONArray().put(JSONObject().put("quantity", 2).put("item", item)))
-        context.getSharedPreferences("saved_baskets", Context.MODE_PRIVATE).edit()
-            .putString("baskets", JSONArray().put(basket("active", "ACTIVE")).toString())
-            .putString("archived_baskets", JSONArray().put(basket("paid", "PAID")).toString())
-            .commit()
-        resetSingleton()
-        val migrated = SavedBasketManager.getInstance(context)
-        for (saved in migrated.getSavedBaskets() + migrated.getArchivedBaskets()) {
-            assertEquals("usd", saved.items.single().item.priceUnit)
-            assertEquals(798L, saved.items.single().getGrossAtomicAmount("EUR").value)
-        }
-        MintManager.getInstance(context).setPreferredUnit("eur")
-        resetSingleton()
-        val reloaded = SavedBasketManager.getInstance(context)
-        for (saved in reloaded.getSavedBaskets() + reloaded.getArchivedBaskets()) {
-            assertEquals("usd", saved.items.single().item.priceUnit)
-            assertEquals(399L, saved.items.single().item.grossPriceAtomic)
-        }
-    }
-
     private lateinit var context: Context
     private lateinit var savedBasketManager: SavedBasketManager
 
@@ -194,81 +165,38 @@ class SavedBasketManagerTest {
         assertEquals("Persist", newManager.getSavedBaskets()[0].items[0].item.name)
     }
 
+    private fun legacyBasketJson(id: String, status: String, quantity: Int, item: JSONObject) = JSONObject()
+        .put("id", id).put("status", status).put("createdAt", 1L).put("updatedAt", 1L)
+        .put("items", JSONArray().put(JSONObject().put("quantity", quantity).put("item", item)))
+
     @Test
-    fun `legacy saved basket price is pinned to currency during load`() {
-        val legacyItem = JSONObject()
-            .put("id", "item-1")
-            .put("name", "Coffee")
-            .put("price", 1.25)
-            .put("priceType", "FIAT")
-        val basket = JSONObject()
-            .put("id", "basket-1")
-            .put("createdAt", 1L)
-            .put("updatedAt", 1L)
-            .put("status", "ACTIVE")
-            .put(
-                "items",
-                JSONArray().put(
-                    JSONObject()
-                        .put("quantity", 1)
-                        .put("item", legacyItem),
-                ),
-            )
-        context.getSharedPreferences("saved_baskets", Context.MODE_PRIVATE)
-            .edit()
-            .putString("baskets", JSONArray().put(basket).toString())
+    fun `active and archived legacy baskets migrate ecash unit gross price and skip corrupt entries`() {
+        CurrencyManager.getInstance(context).setPreferredCurrency("EUR")
+        MintManager.getInstance(context).setPreferredUnit("usd")
+        val item = JSONObject().put("id", "coffee").put("name", "Coffee")
+            .put("price", Item.calculateNetFromGross(3.99, 20.0))
+            .put("priceType", "FIAT").put("vatEnabled", true).put("vatRate", 20)
+        val prefs = context.getSharedPreferences("saved_baskets", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("baskets", JSONArray().put(legacyBasketJson("invalid", "ACTIVE", 0, item)).put(legacyBasketJson("active", "ACTIVE", 2, item)).toString())
+            .putString("archived_baskets", JSONArray().put(legacyBasketJson("paid", "PAID", 2, item)).toString())
             .commit()
-
         resetSingleton()
-        val loaded = SavedBasketManager.getInstance(context).getSavedBaskets().single()
-
-        assertEquals("usd", loaded.items.single().item.priceUnit)
-        assertEquals(125L, loaded.items.single().item.priceAtomic)
-        val persisted = context.getSharedPreferences("saved_baskets", Context.MODE_PRIVATE)
-            .getString("baskets", "")
-            .orEmpty()
+        val migrated = SavedBasketManager.getInstance(context)
+        assertEquals(listOf("active"), migrated.getSavedBaskets().map { it.id })
+        for (saved in migrated.getSavedBaskets() + migrated.getArchivedBaskets()) {
+            assertEquals("usd", saved.items.single().item.priceUnit)
+            assertEquals(798L, saved.items.single().getGrossAtomicAmount("EUR").value)
+        }
+        val persisted = prefs.getString("baskets", "").orEmpty()
         assertTrue(persisted.contains("\"priceUnit\":\"usd\""))
-        assertTrue(persisted.contains("\"priceAtomic\":125"))
-    }
-
-    @Test
-    fun `one corrupt saved basket does not hide valid baskets`() {
-        fun basket(id: String, quantity: Int): JSONObject = JSONObject()
-            .put("id", id)
-            .put("createdAt", 1L)
-            .put("updatedAt", 1L)
-            .put("status", "ACTIVE")
-            .put(
-                "items",
-                JSONArray().put(
-                    JSONObject()
-                        .put("quantity", quantity)
-                        .put(
-                            "item",
-                            JSONObject()
-                                .put("id", "item-$id")
-                                .put("name", id)
-                                .put("price", 1.0)
-                                .put("priceType", "FIAT"),
-                        ),
-                ),
-            )
-
-        context.getSharedPreferences("saved_baskets", Context.MODE_PRIVATE)
-            .edit()
-            .putString(
-                "baskets",
-                JSONArray()
-                    .put(basket("invalid", 0))
-                    .put(basket("valid", 1))
-                    .toString(),
-            )
-            .commit()
-
+        assertTrue(persisted.contains("\"grossPriceAtomic\":399"))
+        MintManager.getInstance(context).setPreferredUnit("eur")
         resetSingleton()
-        val loaded = SavedBasketManager.getInstance(context).getSavedBaskets()
-
-        assertEquals(1, loaded.size)
-        assertEquals("valid", loaded.single().id)
+        val reloaded = SavedBasketManager.getInstance(context)
+        for (saved in reloaded.getSavedBaskets() + reloaded.getArchivedBaskets()) {
+            assertEquals("usd", saved.items.single().item.priceUnit)
+            assertEquals(399L, saved.items.single().item.grossPriceAtomic)
+        }
     }
 }

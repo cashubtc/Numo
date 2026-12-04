@@ -1,6 +1,7 @@
 package com.electricdreams.numo.feature.history
 
 import android.content.Context
+import android.content.Intent
 import android.os.Looper
 import android.view.View
 import android.widget.TextView
@@ -10,8 +11,11 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
+import com.electricdreams.numo.core.model.Amount
 import com.electricdreams.numo.core.model.CheckoutBasket
 import com.electricdreams.numo.core.model.CheckoutBasketItem
+import com.electricdreams.numo.core.model.UnitAmountFormatter
+import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.payment.PaymentIntentFactory
 import com.electricdreams.numo.ui.components.ConfirmationBottomSheet
 import com.google.gson.Gson
@@ -166,6 +170,68 @@ class TransactionDetailActivityTest {
             listOf(kept.id),
             PaymentsHistoryActivity.getPaymentHistory(context).map { it.id },
         )
+    }
+
+    @Test
+    fun `custom receipt separates amount from issuer and legacy yen payments retain precision`() {
+        val issuer = "https://merchant-loyalty-rewards.example"
+        val customBasket = CheckoutBasket(
+            items = listOf(CheckoutBasketItem(
+                itemId = "coffee", uuid = "coffee", name = "Coffee", quantity = 2, priceType = "FIAT",
+                netPriceCents = 0, priceSats = 0, priceCurrency = "POINTS", vatEnabled = false, vatRate = 0,
+                priceUnit = "points", netPriceAtomic = 25, grossPriceAtomic = 25, priceIssuerScope = issuer,
+            )),
+            currency = "EUR", totalSatoshis = 50,
+            chargeUnit = "points", chargeAmountAtomic = 50, chargeIssuerScope = issuer,
+        )
+        val customIntent = Intent(context, TransactionDetailActivity::class.java)
+            .putExtra(TransactionDetailActivity.EXTRA_CHECKOUT_BASKET_JSON, customBasket.toJson())
+            .putExtra(TransactionDetailActivity.EXTRA_TRANSACTION_AMOUNT, 50L)
+            .putExtra(TransactionDetailActivity.EXTRA_TRANSACTION_UNIT, "points")
+            .putExtra(TransactionDetailActivity.EXTRA_TRANSACTION_ISSUER_SCOPE, issuer)
+        ActivityScenario.launch<TransactionDetailActivity>(customIntent).use { scenario ->
+            scenario.onActivity { activity ->
+                assertEquals("50 POINTS", activity.findViewById<TextView>(R.id.detail_amount).text.toString())
+                val subtitle = activity.findViewById<TextView>(R.id.detail_mint_url)
+                assertEquals("merchant-loyalty-rewards.example", subtitle.text.toString())
+                assertEquals(View.VISIBLE, subtitle.visibility)
+                assertEquals("50 POINTS · merchant-loyalty-rewards.example", activity.findViewById<TextView>(R.id.item_total).text.toString())
+                assertEquals("25 POINTS · merchant-loyalty-rewards.example each", activity.findViewById<TextView>(R.id.item_unit_price).text.toString())
+            }
+        }
+
+        val yenBasket = CheckoutBasket(
+            items = listOf(CheckoutBasketItem(
+                itemId = "coffee", uuid = "coffee", name = "Coffee", quantity = 1, priceType = "FIAT",
+                netPriceCents = 100_000, priceSats = 0, priceCurrency = "JPY", vatEnabled = false, vatRate = 0,
+            )),
+            currency = "JPY", totalSatoshis = 1_000,
+        )
+        val directYen = Intent(context, TransactionDetailActivity::class.java)
+            .putExtra(TransactionDetailActivity.EXTRA_CHECKOUT_BASKET_JSON, yenBasket.toJson())
+            .putExtra(TransactionDetailActivity.EXTRA_TRANSACTION_UNIT, "jpy")
+            .putExtra(TransactionDetailActivity.EXTRA_TRANSACTION_AMOUNT, 1_000L)
+        ActivityScenario.launch<TransactionDetailActivity>(directYen).use { scenario ->
+            scenario.onActivity { activity ->
+                assertEquals(
+                    UnitAmountFormatter.formatAtomic(1_000, UnitId.of("jpy")),
+                    activity.findViewById<TextView>(R.id.final_total_value).text.toString(),
+                )
+            }
+        }
+
+        val satYen = Intent(context, TransactionDetailActivity::class.java)
+            .putExtra(TransactionDetailActivity.EXTRA_CHECKOUT_BASKET_JSON, yenBasket.toJson())
+            .putExtra(TransactionDetailActivity.EXTRA_TRANSACTION_UNIT, "sat")
+            .putExtra(TransactionDetailActivity.EXTRA_TRANSACTION_AMOUNT, 10_000L)
+            .putExtra(TransactionDetailActivity.EXTRA_TRANSACTION_ENTRY_UNIT, "JPY")
+            .putExtra(TransactionDetailActivity.EXTRA_TRANSACTION_ENTERED_AMOUNT, 100_000L)
+        ActivityScenario.launch<TransactionDetailActivity>(satYen).use { scenario ->
+            scenario.onActivity { activity ->
+                assertEquals(Amount(100_000, Amount.Currency.JPY).toString(), activity.findViewById<TextView>(R.id.final_total_value).text.toString())
+                assertEquals("≈ " + Amount(10_000, Amount.Currency.BTC), activity.findViewById<TextView>(R.id.sats_equivalent).text.toString())
+            }
+        }
     }
 
     private fun confirmationSheet(activity: AppCompatActivity): ConfirmationBottomSheet =

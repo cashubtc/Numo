@@ -3,7 +3,6 @@ package com.electricdreams.numo.feature.items.handlers
 import android.widget.Button
 import android.widget.TextView
 import com.electricdreams.numo.R
-import com.electricdreams.numo.core.model.AssetId
 import com.electricdreams.numo.core.model.AtomicAmount
 import com.electricdreams.numo.core.model.UnitAmountFormatter
 import com.electricdreams.numo.core.util.BasketManager
@@ -77,14 +76,9 @@ class BasketUIHandler(
             "0.00"
         } else {
             runCatching {
-                val grouped = linkedMapOf<AssetId, AtomicAmount>()
-                basketManager.getPriceLines(currencyManager.getCurrentCurrency()).forEach { line ->
-                    val current = grouped[line.asset] ?: AtomicAmount.zero(line.asset)
-                    grouped[line.asset] = current + line
-                }
-                grouped.values.joinToString(" + ") { amount ->
-                    UnitAmountFormatter.formatAsset(amount)
-                }
+                basketManager.getPriceLines(currencyManager.getCurrentCurrency())
+                    .groupBy { it.asset }.values.map { it.reduce(AtomicAmount::plus) }
+                    .joinToString(" + ", transform = UnitAmountFormatter::formatAsset)
             }.getOrDefault("—")
         }
 

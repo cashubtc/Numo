@@ -68,14 +68,8 @@ class ItemBuilder {
             this.sku = sku
             this.gtin = gtin
 
-            // Unit-aware pricing is authoritative when supplied by the validator. Legacy fields
-            // remain populated so older receipt and export code can still read the item.
             val explicitUnit = UnitId.ofOrNull(validationResult.priceUnit)
-            this.priceType = when {
-                explicitUnit == null -> priceType
-                explicitUnit.isSat -> PriceType.SATS
-                else -> PriceType.FIAT
-            }
+            this.priceType = explicitUnit?.let { if (it.isSat) PriceType.SATS else PriceType.FIAT } ?: priceType
             when (this.priceType) {
                 PriceType.FIAT -> {
                     price = validationResult.fiatPrice // Always store net price (excluding VAT)

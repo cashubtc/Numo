@@ -155,20 +155,13 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
 
         lifecycleScope.launch {
             try {
-                val preferredUnit = UnitId.of(
-                    com.electricdreams.numo.core.util.MintManager
-                        .getInstance(this@PaymentsHistoryActivity)
-                        .getPreferredUnit(),
-                )
+                val preferredUnit = UnitId.of(com.electricdreams.numo.core.util.MintManager.getInstance(this@PaymentsHistoryActivity).getPreferredUnit())
                 val balances = withContext(Dispatchers.IO) {
                     CashuWalletManager.getAllMintBalances(preferredUnit.value)
                 }
                 
                 if (!preferredUnit.isSat) {
-                    binding.balanceSats?.text = UnitAmountFormatter.formatBalances(
-                        balances,
-                        preferredUnit,
-                    )
+                    binding.balanceSats?.text = UnitAmountFormatter.formatBalances(balances, preferredUnit)
                     binding.balanceSats?.visibility = View.VISIBLE
                     binding.balanceFiat?.visibility = View.GONE
                 } else {
@@ -265,10 +258,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                     val intent = Intent(this@PaymentsHistoryActivity, com.electricdreams.numo.PaymentReceivedActivity::class.java).apply {
                         putExtra(com.electricdreams.numo.PaymentReceivedActivity.EXTRA_TOKEN, "")
                         putExtra(com.electricdreams.numo.PaymentReceivedActivity.EXTRA_AMOUNT, entry.amount)
-                        putExtra(
-                            com.electricdreams.numo.PaymentReceivedActivity.EXTRA_UNIT,
-                            entry.getUnit(),
-                        )
+                        putExtra(com.electricdreams.numo.PaymentReceivedActivity.EXTRA_UNIT, entry.getUnit())
                     }
                     startActivity(intent)
                     
@@ -709,9 +699,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
             ecashUnit: String? = null,
             issuerScope: String? = null,
         ): String {
-            val resolvedEcashUnit = ecashUnit
-                ?: com.electricdreams.numo.core.util.MintManager.getInstance(context)
-                    .getPreferredUnit()
+            val resolvedEcashUnit = ecashUnit ?: com.electricdreams.numo.core.util.MintManager.getInstance(context).getPreferredUnit()
             val entry = PaymentHistoryEntry.createPending(
                 amount = amount,
                 entryUnit = entryUnit,

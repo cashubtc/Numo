@@ -7,6 +7,7 @@ import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.dev.WalletLogger
 import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.core.model.UnitDescriptor
+import com.electricdreams.numo.core.model.toLongExactAmount
 import com.electricdreams.numo.core.util.MintCapabilities
 import com.electricdreams.numo.core.util.MintOperation
 import com.electricdreams.numo.core.util.MintManager
@@ -38,7 +39,7 @@ object CashuPaymentHelper {
      * Structured result of validating a Cashu token against an expected
      * amount and the merchant's allowed mint list.
      */
-    data class GeneratedPaymentRequest(
+        data class GeneratedPaymentRequest(
         val original: String,
         val bech32: String
     )
@@ -48,10 +49,7 @@ object CashuPaymentHelper {
         object InvalidFormat : TokenValidationResult()
 
         /** The token unit does not match the immutable unit requested by the payment. */
-        data class InvalidUnit(
-            val expected: UnitId,
-            val actual: UnitId?,
-        ) : TokenValidationResult()
+        data class InvalidUnit(val expected: UnitId, val actual: UnitId?) : TokenValidationResult()
 
         /**
          * The token is structurally valid, from a mint that is in the
@@ -78,31 +76,15 @@ object CashuPaymentHelper {
     private fun currentPreferredUnit(): String =
         MintManager.getInstance(CashuWalletManager.appContext).getPreferredUnit()
 
-    internal fun currencyUnitToUnitId(unit: CurrencyUnit?): UnitId? {
-        val value = when (unit) {
-            is CurrencyUnit.Sat -> "sat"
-            is CurrencyUnit.Msat -> "msat"
-            is CurrencyUnit.Eur -> "eur"
-            is CurrencyUnit.Usd -> "usd"
-            is CurrencyUnit.Custom -> unit.unit
-            else -> return null
-        }
-        return UnitId.ofOrNull(value)
-    }
+    internal fun currencyUnitToUnitId(unit: CurrencyUnit?): UnitId? =
+        unit?.let { runCatching { UnitId.ofOrNull(CashuWalletManager.run { it.toUnitString() }) }.getOrNull() }
 
     private fun requireExpectedUnit(actualUnit: String?, expectedUnit: String, source: String): UnitId {
-        val expected = UnitId.ofOrNull(expectedUnit)
+        val expected = UnitId.ofUsableOrNull(expectedUnit)
             ?: throw RedemptionException("Invalid expected payment unit: $expectedUnit")
-        if (expected.isReserved) {
-            throw RedemptionException("Reserved unit cannot be used for payment: $expectedUnit")
-        }
         val actual = UnitId.ofOrNull(actualUnit)
             ?: throw RedemptionException("Missing or invalid unit in $source")
-        if (actual != expected) {
-            throw RedemptionException(
-                "Unsupported unit in $source: $actual, expected: $expected",
-            )
-        }
+        if (actual != expected) throw RedemptionException("Unsupported unit in $source: $actual, expected: $expected")
         return expected
     }
 
@@ -111,23 +93,10 @@ object CashuPaymentHelper {
         amount: Long,
         description: String?,
         allowedMints: List<String>?,
-    ): GeneratedPaymentRequest? = createPaymentRequest(
-        amount = amount,
-        unit = currentPreferredUnit(),
-        description = description,
-        allowedMints = allowedMints,
-    )
-
-    @JvmStatic
-    fun createPaymentRequest(
-        amount: Long,
-        unit: String,
-        description: String?,
-        allowedMints: List<String>?,
+        paymentUnit: String? = null,
     ): GeneratedPaymentRequest? {
         return try {
-            val unitId = UnitId.of(unit)
-            require(!unitId.isReserved) { "Reserved unit cannot be used for payment" }
+            val unitId = UnitId.ofUsable(paymentUnit ?: currentPreferredUnit())
             require(amount > 0) { "Payment amount must be positive" }
             val descUnit = if (unitId.isSat) "sats" else unitId.value
             val map = com.upokecenter.cbor.CBORObject.NewMap()
@@ -170,25 +139,10 @@ object CashuPaymentHelper {
         description: String?,
         allowedMints: List<String>?,
         nprofile: String,
-    ): GeneratedPaymentRequest? = createPaymentRequestWithNostr(
-        amount = amount,
-        unit = currentPreferredUnit(),
-        description = description,
-        allowedMints = allowedMints,
-        nprofile = nprofile,
-    )
-
-    @JvmStatic
-    fun createPaymentRequestWithNostr(
-        amount: Long,
-        unit: String,
-        description: String?,
-        allowedMints: List<String>?,
-        nprofile: String,
+        paymentUnit: String? = null,
     ): GeneratedPaymentRequest? {
         return try {
-            val unitId = UnitId.of(unit)
-            require(!unitId.isReserved) { "Reserved unit cannot be used for payment" }
+            val unitId = UnitId.ofUsable(paymentUnit ?: currentPreferredUnit())
             require(amount > 0) { "Payment amount must be positive" }
             val descUnit = if (unitId.isSat) "sats" else unitId.value
             val map = com.upokecenter.cbor.CBORObject.NewMap()
@@ -397,23 +351,9 @@ object CashuPaymentHelper {
         tokenString: String?,
         expectedAmount: Long,
         allowedMints: List<String>?,
-    ): Boolean = validateToken(
-        tokenString = tokenString,
-        expectedAmount = expectedAmount,
-        expectedUnit = currentPreferredUnit(),
-        allowedMints = allowedMints,
-    )
-
-    @JvmStatic
-    fun validateToken(
-        tokenString: String?,
-        expectedAmount: Long,
-        expectedUnit: String,
-        allowedMints: List<String>?,
+        expectedUnit: String? = null,
     ): Boolean {
-        return when (
-            validateTokenDetailed(tokenString, expectedAmount, expectedUnit, allowedMints)
-        ) {
+        return when (val result = validateTokenDetailed(tokenString, expectedAmount, allowedMints, expectedUnit)) {
             is TokenValidationResult.ValidKnownMint -> true
             else -> false
         }
@@ -432,21 +372,9 @@ object CashuPaymentHelper {
         tokenString: String?,
         expectedAmount: Long,
         allowedMints: List<String>?,
-    ): TokenValidationResult = validateTokenDetailed(
-        tokenString = tokenString,
-        expectedAmount = expectedAmount,
-        expectedUnit = currentPreferredUnit(),
-        allowedMints = allowedMints,
-    )
-
-    @JvmStatic
-    fun validateTokenDetailed(
-        tokenString: String?,
-        expectedAmount: Long,
-        expectedUnit: String,
-        allowedMints: List<String>?,
+        paymentUnit: String? = null,
     ): TokenValidationResult {
-        val expectedUnitId = UnitId.of(expectedUnit)
+        val expectedUnitId = UnitId.of(paymentUnit ?: currentPreferredUnit())
         require(expectedAmount > 0) { "Expected payment amount must be positive" }
 
         if (!isCashuToken(tokenString)) {
@@ -488,19 +416,11 @@ object CashuPaymentHelper {
             val tokenAmount = token.value().value.toLongExactAmount()
 
             if (tokenAmount < expectedAmount) {
-                Log.e(
-                    TAG,
-                    "Amount was insufficient: $expectedAmount $expectedUnitId required but " +
-                        "$tokenAmount $expectedUnitId provided",
-                )
+                Log.e(TAG, "Amount was insufficient: $expectedAmount $expectedUnitId required but $tokenAmount provided")
                 return TokenValidationResult.InsufficientAmount(expectedAmount, tokenAmount)
             }
 
-            Log.d(
-                TAG,
-                "Token format validation passed using CDK Token; " +
-                    "amount=$tokenAmount unit=$expectedUnitId",
-            )
+            Log.d(TAG, "Token format validation passed using CDK Token; amount=$tokenAmount unit=$expectedUnitId")
             return TokenValidationResult.ValidKnownMint(token)
         } catch (e: Exception) {
             Log.e(TAG, "Token validation failed: ${e.message}", e)
@@ -508,23 +428,13 @@ object CashuPaymentHelper {
         }
     }
 
-    private fun ULong.toLongExactAmount(): Long {
-        require(this <= Long.MAX_VALUE.toULong()) { "Cashu amount exceeds Long.MAX_VALUE" }
-        return toLong()
-    }
-
     // === Redemption using CDK MultiMintWallet ==============================
-
-    @JvmStatic
-    @Throws(RedemptionException::class)
-    suspend fun redeemToken(tokenString: String?): String =
-        redeemToken(tokenString, currentPreferredUnit())
 
     @JvmStatic
     @Throws(RedemptionException::class)
     suspend fun redeemToken(
         tokenString: String?,
-        expectedUnit: String,
+        expectedUnit: String = currentPreferredUnit(),
     ): String = withPaymentOperation(Dispatchers.IO) {
         if (!isCashuToken(tokenString)) {
             val errorMsg = "Cannot redeem: Invalid token format"
@@ -704,23 +614,15 @@ object CashuPaymentHelper {
         paymentContext: SwapToLightningMintManager.PaymentContext
     ): String {
         val expectedUnitId = UnitId.of(expectedUnit)
-        val result = validateTokenDetailed(
-            tokenString = tokenString,
-            expectedAmount = expectedAmount,
-            expectedUnit = expectedUnitId.value,
-            allowedMints = allowedMints,
-        )
+        val result = validateTokenDetailed(tokenString, expectedAmount, allowedMints, expectedUnitId.value)
 
         return when (result) {
             is TokenValidationResult.InvalidFormat -> {
                 throw RedemptionException("Invalid Cashu token")
             }
 
-            is TokenValidationResult.InvalidUnit -> {
-                throw RedemptionException(
-                    "Unsupported token unit: ${result.actual}, expected: ${result.expected}",
-                )
-            }
+            is TokenValidationResult.InvalidUnit ->
+                throw RedemptionException("Unsupported token unit: ${result.actual}, expected: ${result.expected}")
 
             is TokenValidationResult.InsufficientAmount -> {
                 throw RedemptionException(
@@ -770,10 +672,7 @@ object CashuPaymentHelper {
                 Log.i(TAG, "Token from unknown mint detected - fetching keysets and extracting proofs")
 
                 // We instantiate a temp wallet for the unknown mint
-                val tempWallet = CashuWalletManager.getTemporaryWalletForMint(
-                    unknownMintUrl,
-                    expectedUnitId.value,
-                )
+                val tempWallet = CashuWalletManager.getTemporaryWalletForMint(unknownMintUrl, expectedUnitId.value)
                 
                 // Fetch keysets so CDK can map short Keyset IDs to full IDs
                 val keysets = try {
@@ -909,14 +808,12 @@ object CashuPaymentHelper {
         }
     }
 
-    @JvmStatic
     fun supportsUnknownMintSwap(context: Context, unit: String): Boolean {
-        val unitId = UnitId.ofOrNull(unit) ?: return false
-        if (unitId.isReserved || UnitDescriptor.defaultFor(unitId).requiresIssuerScope) return false
+        val unitId = UnitId.ofUsableOrNull(unit) ?: return false
+        if (UnitDescriptor.defaultFor(unitId).requiresIssuerScope) return false
         val manager = MintManager.getInstance(context)
-        return manager.getMintsSupportingUnit(unitId.value).any { mintUrl ->
-            manager.getCachedCapabilities(mintUrl)
-                .find(unitId, MintOperation.MINT, MintCapabilities.BOLT11) != null
+        return manager.getMintsSupportingUnit(unitId.value).any {
+            manager.getCachedCapabilities(it).find(unitId, MintOperation.MINT, MintCapabilities.BOLT11) != null
         }
     }
 

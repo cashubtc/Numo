@@ -370,9 +370,7 @@ class CheckoutScannerActivity : AppCompatActivity() {
             itemVariation.visibility = View.GONE
         }
 
-        val currencyCode = com.electricdreams.numo.core.util.CurrencyManager
-            .getInstance(this)
-            .getCurrentCurrency()
+        val currencyCode = CurrencyManager.getInstance(this).getCurrentCurrency()
         itemPrice.text = item.getFormattedPrice(currencyCode)
 
         updateQuantityDisplay()

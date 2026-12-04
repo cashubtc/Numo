@@ -11,7 +11,6 @@ import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.model.Amount
 import com.electricdreams.numo.core.model.AssetId
 import com.electricdreams.numo.core.model.UnitAmountFormatter
-import com.electricdreams.numo.core.model.UnitDescriptor
 import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.core.prefs.PreferenceStore
 import com.electricdreams.numo.core.util.MintManager
@@ -44,17 +43,11 @@ class AmountDisplayManager(
         private set
 
     private var currentMintLimits: CashuWalletManager.MintLimits? = null
-    private var chargeAsset: AssetId = AssetId.global(
-        UnitId.ofOrNull(MintManager.getInstance(context).getPreferredUnit()) ?: UnitId.SAT,
-    )
+    private var chargeAsset = AssetId.global(UnitId.ofOrNull(MintManager.getInstance(context).getPreferredUnit()) ?: UnitId.SAT)
 
     fun setChargeAsset(asset: AssetId) {
         chargeAsset = asset
-        isUsdInputMode = if (asset.unit.isSat) {
-            PreferenceStore.app(context).getBoolean(KEY_INPUT_MODE, false)
-        } else {
-            false
-        }
+        isUsdInputMode = if (asset.unit.isSat) PreferenceStore.app(context).getBoolean(KEY_INPUT_MODE, false) else false
         currentMintLimits = null
     }
 
@@ -147,8 +140,8 @@ class AmountDisplayManager(
         animationType: AnimationType
     ) {
         val chargeUnit = chargeAsset.unit
-        val isDirectNonSatUnit = !chargeUnit.isSat
-        if (isDirectNonSatUnit) {
+        val isCustomUnit = !chargeUnit.isSat
+        if (isCustomUnit) {
             isUsdInputMode = false
         }
 
@@ -186,11 +179,11 @@ class AmountDisplayManager(
             satsValue = if (currentInputStr.isEmpty()) 0L else currentInputStr.toLong()
             formattedAmount = formatAmount(currentInputStr)
             amountDisplayText = formattedAmount
-            if (!isDirectNonSatUnit) {
+            if (!isCustomUnit) {
                 amountDisplayText = if (amountDisplayText.length > 9) Amount(satsValue, Amount.Currency.BTC).toShortString() else amountDisplayText
             }
             
-            if (hasBitcoinPrice && !isDirectNonSatUnit) {
+            if (hasBitcoinPrice && !isCustomUnit) {
                 // Show fiat conversion with swap icon
                 val fiatValue = bitcoinPriceWorker?.satoshisToFiat(satsValue) ?: 0.0
                 val currencyCode = CurrencyManager.getInstance(context).getCurrentCurrency()
@@ -199,29 +192,20 @@ class AmountDisplayManager(
                 secondaryDisplayText = Amount.fromMajorUnits(fiatValue, currency).toShortString()
                 switchCurrencyButton.visibility = View.VISIBLE
             } else {
-                // Direct non-sat units have no implicit conversion.
-                secondaryDisplayText = if (isDirectNonSatUnit) {
-                    UnitDescriptor.defaultFor(chargeUnit).displayCode
-                } else {
-                    context.getString(R.string.pos_secondary_amount_btc_label)
-                }
+                // No price data or custom unit - just show unit name without swap icon
+                secondaryDisplayText = if (isCustomUnit) "" else context.getString(R.string.pos_secondary_amount_btc_label)
                 switchCurrencyButton.visibility = View.GONE
             }
         }
 
-        // Direct units already appear in the amount and have no secondary conversion.
-        val secondaryVisibility = if (isDirectNonSatUnit) View.GONE else View.VISIBLE
-        secondaryAmountDisplay.visibility = secondaryVisibility
-        (secondaryAmountDisplay.parent as? View)
-            ?.takeIf { it.id == R.id.secondary_amount_container }
-            ?.let { container ->
-                container.visibility = secondaryVisibility
-                container.isClickable = !isDirectNonSatUnit
-                container.isFocusable = !isDirectNonSatUnit
-            }
+        val secondaryVis = if (isCustomUnit) View.GONE else View.VISIBLE
+        secondaryAmountDisplay.visibility = secondaryVis
+        (secondaryAmountDisplay.parent as? View)?.takeIf { it.id == R.id.secondary_amount_container }?.apply {
+            visibility = secondaryVis; isClickable = !isCustomUnit; isFocusable = !isCustomUnit
+        }
 
         // Update secondary amount display with animation when switching currencies
-        if (!isDirectNonSatUnit && animationType == AnimationType.CURRENCY_SWITCH) {
+        if (!isCustomUnit && animationType == AnimationType.CURRENCY_SWITCH) {
             // Animate secondary display in opposite direction of main display
             animateSecondaryCurrencySwitch(secondaryDisplayText, isUsdInputMode)
         } else {
@@ -243,11 +227,7 @@ class AmountDisplayManager(
             val isReady = CashuWalletManager.walletState.value == com.electricdreams.numo.core.cashu.WalletState.READY
             val isNetworkAvailable = NetworkUtils.isNetworkAvailable(context)
             if (isReady) {
-                val limitCheck = MintLimitChecker.checkMintLimits(
-                    satsValue,
-                    currentMintLimits,
-                    chargeUnit.value,
-                )
+                val limitCheck = MintLimitChecker.checkMintLimits(satsValue, currentMintLimits, chargeUnit.value)
                 if (limitCheck.isValid) {
                     submitButton.text = context.getString(R.string.pos_charge_button)
                     // Offline stays tappable (but dimmed) so a tap can explain why
@@ -255,14 +235,8 @@ class AmountDisplayManager(
                     submitButton.alpha = if (isNetworkAvailable) 1.0f else 0.5f
                 } else {
                     val buttonText = when (limitCheck.limitType) {
-                        MintLimitChecker.LimitType.MIN -> context.getString(
-                            R.string.pos_charge_button_min_limit,
-                            formatLimit(limitCheck.minAmount),
-                        )
-                        MintLimitChecker.LimitType.MAX -> context.getString(
-                            R.string.pos_charge_button_max_limit,
-                            formatLimit(limitCheck.maxAmount),
-                        )
+                        MintLimitChecker.LimitType.MIN -> context.getString(R.string.pos_charge_button_min_limit, UnitAmountFormatter.formatAtomic(limitCheck.minAmount ?: 0L, chargeUnit))
+                        MintLimitChecker.LimitType.MAX -> context.getString(R.string.pos_charge_button_max_limit, UnitAmountFormatter.formatAtomic(limitCheck.maxAmount ?: 0L, chargeUnit))
                         MintLimitChecker.LimitType.DISABLED -> context.getString(R.string.pos_charge_button_mint_disabled)
                         else -> context.getString(R.string.pos_charge_button)
                     }
@@ -315,16 +289,10 @@ class AmountDisplayManager(
 
     /** Format the raw atomic keypad value in the selected charge unit. */
     private fun formatAmount(amount: String): String = try {
-        val value = if (amount.isEmpty()) 0L else amount.toLong()
-        UnitAmountFormatter.formatAtomic(value, UnitDescriptor.defaultFor(chargeAsset.unit))
+        UnitAmountFormatter.formatAtomic(if (amount.isEmpty()) 0L else amount.toLong(), chargeAsset.unit)
     } catch (_: NumberFormatException) {
         ""
     }
-
-    private fun formatLimit(value: Long?): String = UnitAmountFormatter.formatAtomic(
-        value = value ?: 0L,
-        descriptor = UnitDescriptor.defaultFor(chargeAsset.unit),
-    )
 
     /** Animate currency switch transition */
     private fun animateCurrencySwitch(newText: String, isUp: Boolean) {

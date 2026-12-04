@@ -17,24 +17,14 @@ import com.electricdreams.numo.core.util.MintManager
  */
 object PaymentServiceFactory {
 
-    fun create(context: Context): IPaymentService {
-        val unit = MintManager.getInstance(context).getPreferredUnit()
-        return create(context, unit)
-    }
-
-    /**
-     * Create a service for a captured charge unit. BTCPay's current API is sat-denominated, so
-     * non-sat payments stay on the local Cashu path instead of being silently re-denominated.
-     */
+    /** Non-sat payments stay on local Cashu because BTCPay's API is sat-denominated. */
     fun create(
         context: Context,
-        paymentUnit: String,
+        paymentUnit: String = MintManager.getInstance(context).getPreferredUnit(),
         issuerScope: String? = null,
     ): IPaymentService {
         val prefs = PreferenceStore.app(context)
-        val unit = UnitId.of(paymentUnit)
-
-        if (unit.isSat && prefs.getBoolean("btcpay_enabled", false)) {
+        if (UnitId.of(paymentUnit).isSat && prefs.getBoolean("btcpay_enabled", false)) {
             val config = BTCPayConfig(
                 serverUrl = prefs.getString("btcpay_server_url") ?: "",
                 apiKey = prefs.getString("btcpay_api_key") ?: "",
@@ -50,10 +40,8 @@ object PaymentServiceFactory {
         }
 
         return LocalPaymentService(
-            walletProvider = CashuWalletManager.getWalletProvider(unit.value),
-            mintManager = MintManager.getInstance(context),
-            paymentUnit = unit.value,
-            issuerScope = issuerScope,
+            walletProvider = CashuWalletManager.getWalletProvider(),
+            mintManager = MintManager.getInstance(context)
         )
     }
 }

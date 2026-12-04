@@ -210,28 +210,15 @@ class PaymentsHistoryAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             }
 
             // ── Amount display ──
-            val paymentUnit = (entry as? PaymentHistoryEntry)
-                ?.getUnit()
-                ?.let(UnitId::ofOrNull)
-                ?.takeUnless { it.isReserved }
-                ?: UnitId.SAT
+            val paymentUnit = (entry as? PaymentHistoryEntry)?.getUnit()?.let(UnitId::ofUsableOrNull) ?: UnitId.SAT
             val entryUnit = UnitId.ofOrNull(entry.getEntryUnit())
             val formattedAmount = when {
-                !paymentUnit.isSat -> UnitAmountFormatter.formatAtomic(
-                    kotlin.math.abs(entry.getBaseAmountSats()),
-                    UnitDescriptor.defaultFor(paymentUnit),
-                )
+                !paymentUnit.isSat -> UnitAmountFormatter.formatAtomic(kotlin.math.abs(entry.getBaseAmountSats()), paymentUnit)
                 entryUnit != null && !entryUnit.isSat -> {
                     val currency = Amount.Currency.fromCode(entryUnit.value)
                     val entered = Amount(kotlin.math.abs(entry.enteredAmount), currency)
-                    if (UnitDescriptor.defaultFor(entryUnit).kind ==
-                        com.electricdreams.numo.core.model.UnitKind.CUSTOM
-                    ) {
-                        "${entered.toStringWithoutSymbol()} " +
-                            UnitDescriptor.defaultFor(entryUnit).displayCode
-                    } else {
-                        entered.toString()
-                    }
+                    val desc = UnitDescriptor.defaultFor(entryUnit)
+                    if (desc.requiresIssuerScope) "${entered.toStringWithoutSymbol()} ${desc.displayCode}" else entered.toString()
                 }
                 else -> {
                     val baseAmountSats = kotlin.math.abs(entry.getBaseAmountSats())

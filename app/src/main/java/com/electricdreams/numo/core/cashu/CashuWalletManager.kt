@@ -187,12 +187,7 @@ object CashuWalletManager : MintManager.MintChangeListener {
             stagedWallet = replacement
             for (mintUrl in mints) {
                 val oldBalance = balancesBefore[mintUrl] ?: 0L
-                val advertisedUnits = mintManager.getMintUnits(mintUrl)
-                val unitsToRestore = if (advertisedUnits.isEmpty()) {
-                    listOf(preferredUnit)
-                } else {
-                    advertisedUnits.map { it.value }
-                }
+                val unitsToRestore = mintManager.getMintUnits(mintUrl).map { it.value }.ifEmpty { listOf(preferredUnit) }
                 var preferredRecovered = 0L
                 var restoredUnitCount = 0
                 var lastFailure: Exception? = null
@@ -206,12 +201,8 @@ object CashuWalletManager : MintManager.MintChangeListener {
                             val mintWallet = replacement.getWallet(MintUrl(mintUrl), unit)
                                 ?: throw IllegalStateException("Restored mint wallet is unavailable")
                             val recovered = mintWallet.restore().unspent.value.toLong()
-                            if (recovered > 0) {
-                                WalletLogger.log("IN", recovered, mintUrl, "Mint restored ($unitString)")
-                            }
-                            if (unitString == preferredUnit) {
-                                preferredRecovered = recovered
-                            }
+                            if (recovered > 0) WalletLogger.log("IN", recovered, mintUrl, "Mint restored ($unitString)")
+                            if (unitString == preferredUnit) preferredRecovered = recovered
                             restoredUnitCount++
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                             throw cancelled
@@ -221,9 +212,7 @@ object CashuWalletManager : MintManager.MintChangeListener {
                             Log.e(TAG, "Failed to restore mint $mintUrl ($unitString)", exception)
                         }
                     }
-                    if (restoredUnitCount == 0) {
-                        throw lastFailure ?: IllegalStateException("No supported units")
-                    }
+                    if (restoredUnitCount == 0) throw lastFailure ?: IllegalStateException("No supported units")
                     balanceChanges[mintUrl] = oldBalance to preferredRecovered
                     onMintProgress(mintUrl, "Complete", oldBalance, preferredRecovered)
                 } catch (exception: Exception) {
@@ -293,12 +282,10 @@ object CashuWalletManager : MintManager.MintChangeListener {
      *  - Stores its state in an in-memory SQLite database ("file::memory:")
      *    so it does not interfere with the persistent wallet database.
      */
-    suspend fun getTemporaryWalletForMint(unknownMintUrl: String): Wallet {
-        val unit = MintManager.getInstance(appContext).getPreferredUnit()
-        return getTemporaryWalletForMint(unknownMintUrl, unit)
-    }
-
-    suspend fun getTemporaryWalletForMint(unknownMintUrl: String, unit: String): Wallet {
+    suspend fun getTemporaryWalletForMint(
+        unknownMintUrl: String,
+        paymentUnit: String? = null,
+    ): Wallet {
         if (!this::appContext.isInitialized) {
             throw IllegalStateException("CashuWalletManager not initialized")
         }
@@ -313,11 +300,12 @@ object CashuWalletManager : MintManager.MintChangeListener {
         val tempDbStore = WalletStore.Custom(tempDb)
 
         val config = WalletConfig(targetProofCount = 10u)
-        val currencyUnit = getCurrencyUnit(unit)
+        val unitStr = paymentUnit ?: MintManager.getInstance(appContext).getPreferredUnit()
+        val unit = getCurrencyUnit(unitStr)
 
         return Wallet(
             unknownMintUrl,
-            currencyUnit,
+            unit,
             tempMnemonic,
             tempDbStore,
             config
@@ -340,7 +328,7 @@ object CashuWalletManager : MintManager.MintChangeListener {
 
     // Lazy-initialized WalletProvider backed by this manager's wallet
     private val walletProviderInstance: CdkWalletProvider by lazy {
-        CdkWalletProvider(walletProvider = { wallet })
+        CdkWalletProvider { wallet }
     }
 
     /**
@@ -352,21 +340,6 @@ object CashuWalletManager : MintManager.MintChangeListener {
     fun getWalletProvider(): WalletProvider = walletProviderInstance
 
     /**
-     * Return a wallet provider pinned to one captured payment unit.
-     *
-     * The legacy provider above follows the mutable UI preference. Payment flows must use this
-     * overload so a settings change cannot reinterpret an in-flight amount.
-     */
-    fun getWalletProvider(unit: String): WalletProvider {
-        val unitId = UnitId.of(unit)
-        require(!unitId.isReserved) { "Reserved unit cannot be used for wallet payments" }
-        return CdkWalletProvider(
-            walletProvider = { wallet },
-            currencyUnitProvider = { getCurrencyUnit(unitId.value) },
-        )
-    }
-
-    /**
      * Get the TemporaryMintWalletFactory for creating temporary wallets.
      * Used for swap-to-Lightning-mint flows with unknown mints.
      */
@@ -376,12 +349,10 @@ object CashuWalletManager : MintManager.MintChangeListener {
     /**
      * Get the balance for a specific mint in satoshis.
      */
-    suspend fun getBalanceForMint(mintUrl: String): Long {
-        val unit = MintManager.getInstance(appContext).getPreferredUnit()
-        return getBalanceForMint(mintUrl, unit)
-    }
-
-    suspend fun getBalanceForMint(mintUrl: String, unit: String): Long {
+    suspend fun getBalanceForMint(
+        mintUrl: String,
+        unit: String = MintManager.getInstance(appContext).getPreferredUnit(),
+    ): Long {
         val w = wallet ?: return 0L
         val currencyUnit = getCurrencyUnit(unit)
         return try {
@@ -404,12 +375,9 @@ object CashuWalletManager : MintManager.MintChangeListener {
      * Get balances for all configured mints.
      * Returns a map of mint URL string to balance in satoshis.
      */
-    suspend fun getAllMintBalances(): Map<String, Long> {
-        val unit = MintManager.getInstance(appContext).getPreferredUnit()
-        return getAllMintBalances(unit)
-    }
-
-    suspend fun getAllMintBalances(unit: String): Map<String, Long> {
+    suspend fun getAllMintBalances(
+        unit: String = MintManager.getInstance(appContext).getPreferredUnit(),
+    ): Map<String, Long> {
         val w = wallet ?: return emptyMap()
         val currencyUnit = getCurrencyUnit(unit)
         return try {
@@ -687,29 +655,15 @@ object CashuWalletManager : MintManager.MintChangeListener {
 
             // 4) Register allowed mints.
             for (url in mints) {
-                val advertisedUnits = mintManager.getMintUnits(url)
-                val unitsToRegister = if (advertisedUnits.isEmpty()) {
-                    listOf(preferredUnit)
-                } else {
-                    advertisedUnits.map { it.value }
-                }
-
+                val unitsToRegister = mintManager.getMintUnits(url).map { it.value }.ifEmpty { listOf(preferredUnit) }
                 for (unitString in unitsToRegister) {
                     try {
                         val unit = getCurrencyUnit(unitString)
                         newWallet.createWallet(MintUrl(url), unit, 10u)
-
-                        // Recover incomplete sagas (e.g. pending melts or mints)
-                        val mintWallet = newWallet.getWallet(MintUrl(url), unit)
                         try {
-                            Log.i(TAG, "Recovering incomplete sagas for mint: $url ($unitString)")
-                            mintWallet.recoverIncompleteSagas()
+                            newWallet.getWallet(MintUrl(url), unit).recoverIncompleteSagas()
                         } catch (e: Exception) {
-                            Log.w(
-                                TAG,
-                                "Failed to recover incomplete sagas for mint: $url ($unitString)",
-                                e,
-                            )
+                            Log.w(TAG, "Failed to recover incomplete sagas for mint: $url ($unitString)", e)
                         }
                     } catch (t: Throwable) {
                         Log.w(TAG, "Failed to add mint wallet: $url ($unitString)", t)

@@ -9,7 +9,6 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.model.SavedBasket
-import com.electricdreams.numo.core.model.UnitAmountFormatter
 import com.electricdreams.numo.core.util.CurrencyManager
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -57,12 +56,7 @@ class BasketArchiveAdapter(
         holder.dateText.text = dateFormat.format(date)
 
         // Total amount
-        val totalText = runCatching {
-            basket.getPriceTotals(currencyManager.getCurrentCurrency())
-                .joinToString(" + ") { UnitAmountFormatter.formatAsset(it) }
-                .ifEmpty { "—" }
-        }.getOrDefault("—")
-        holder.totalText.text = totalText
+        holder.totalText.text = basket.formatTotals(currencyManager.getCurrentCurrency())
 
         // Item count
         val itemCount = basket.getTotalItemCount()

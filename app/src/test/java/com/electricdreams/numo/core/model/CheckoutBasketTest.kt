@@ -193,48 +193,12 @@ class CheckoutBasketTest {
     }
 
     @Test
-    fun `fromJson rejects partial explicit charge identity`() {
-        val basket = createBasket(listOf(createItem("1")))
-
-        val json = basket.toJson().replace(
-            "\"totalSatoshis\":1000",
-            "\"totalSatoshis\":1000,\"chargeUnit\":\"points\"",
-        )
-
-        assertNull(CheckoutBasket.fromJson(json))
-    }
-
-    @Test
-    fun `fromJson rejects negative quantity and atomic amounts`() {
-        val negativeQuantity = createBasket(listOf(createItem("1", quantity = -1))).toJson()
-        val negativeAmount = CheckoutBasket(
-            items = listOf(
-                createItem("1").copy(
-                    priceUnit = "points",
-                    netPriceAtomic = -1L,
-                ),
-            ),
-            currency = "USD",
-            totalSatoshis = 1,
-        ).toJson()
-
-        assertNull(CheckoutBasket.fromJson(negativeQuantity))
-        assertNull(CheckoutBasket.fromJson(negativeAmount))
-    }
-
-    @Test
-    fun `fromJson rejects overflowing line totals`() {
-        val basket = CheckoutBasket(
-            items = listOf(
-                createItem("1", quantity = 2).copy(
-                    priceUnit = "points",
-                    netPriceAtomic = Long.MAX_VALUE,
-                ),
-            ),
-            currency = "USD",
-            totalSatoshis = 1,
-        )
-
-        assertNull(CheckoutBasket.fromJson(basket.toJson()))
+    fun `fromJson rejects partial charge identity negative values and overflowing totals`() {
+        val partial = createBasket(listOf(createItem("1"))).toJson()
+            .replace("\"totalSatoshis\":1000", "\"totalSatoshis\":1000,\"chargeUnit\":\"points\"")
+        val negativeQty = createBasket(listOf(createItem("1", quantity = -1))).toJson()
+        val negativeAmt = CheckoutBasket(items = listOf(createItem("1").copy(priceUnit = "points", netPriceAtomic = -1L)), currency = "USD", totalSatoshis = 1).toJson()
+        val overflow = CheckoutBasket(items = listOf(createItem("1", quantity = 2).copy(priceUnit = "points", netPriceAtomic = Long.MAX_VALUE)), currency = "USD", totalSatoshis = 1).toJson()
+        listOf(partial, negativeQty, negativeAmt, overflow).forEach { assertNull(CheckoutBasket.fromJson(it)) }
     }
 }

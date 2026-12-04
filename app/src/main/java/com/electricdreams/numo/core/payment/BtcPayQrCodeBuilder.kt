@@ -40,8 +40,6 @@ object BtcPayQrCodeBuilder {
                 decoded.paymentId()?.let { map.Add("i", it) }
                 map.Add("a", amount)
                 decoded.unit()?.let { u ->
-                    // Preserve the protocol unit exactly. A future CDK variant must fail this
-                    // preparation path instead of silently producing a sat-denominated request.
                     map.Add("u", CashuWalletManager.run { u.toUnitString() })
                 }
                 decoded.description()?.let { map.Add("d", it) }

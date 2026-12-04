@@ -60,7 +60,6 @@ import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
 import com.electricdreams.numo.core.model.Amount
 import com.electricdreams.numo.core.model.Amount.Currency
 import com.electricdreams.numo.core.model.PaymentAssetResolver
-import com.electricdreams.numo.core.model.UnitDescriptor
 import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.core.model.UnitAmountFormatter
 import com.electricdreams.numo.core.util.MintManager
@@ -400,7 +399,7 @@ class PaymentRequestActivity : AppCompatActivity() {
 
         // Get formatted amount string if provided, otherwise use a unit-aware fallback.
         formattedAmountString = intent.getStringExtra(EXTRA_FORMATTED_AMOUNT)
-            ?: formatPaymentAmountFallback(paymentAmount, paymentUnit)
+            ?: UnitAmountFormatter.formatAtomic(paymentAmount, paymentUnit)
 
         // Check if we're resuming a pending payment
         pendingPaymentId = intent.getStringExtra(EXTRA_RESUME_PAYMENT_ID)
@@ -550,41 +549,23 @@ class PaymentRequestActivity : AppCompatActivity() {
     }
 
     private fun initializePaymentUnit(): Boolean {
-        // Capture the payment unit once. Legacy callers without the extra fall back to the
-        // preference only at this boundary; all downstream work uses this immutable snapshot.
         val mintManager = MintManager.getInstance(this)
         val savedPayment = intent.getStringExtra(EXTRA_RESUME_PAYMENT_ID)?.let {
             PaymentsHistoryActivity.getPaymentEntryById(this, it)
         }
-        val rawPaymentUnit = intent.getStringExtra(EXTRA_PAYMENT_UNIT)
+        val rawUnit = intent.getStringExtra(EXTRA_PAYMENT_UNIT)
             ?: savedPayment?.getUnit()
             ?: if (intent.hasExtra(EXTRA_ARKOOR_QUOTE_ID)) "sat" else mintManager.getPreferredUnit()
-        val paymentAssetResult = PaymentAssetResolver.resolve(
-            rawUnit = rawPaymentUnit,
-            rawIssuerScope = intent.getStringExtra(EXTRA_PAYMENT_ISSUER_SCOPE)
-                ?: savedPayment?.issuerScope,
-            supportedAssets = mintManager.getSupportedChargeAssets(),
-        )
-        val paymentAsset = when (paymentAssetResult) {
-            is PaymentAssetResolver.Result.Resolved -> paymentAssetResult.asset
-            is PaymentAssetResolver.Result.Rejected -> {
-                Log.e(
-                    TAG,
-                    "Rejected payment asset: unit=$rawPaymentUnit, " +
-                        "reason=${paymentAssetResult.reason}",
-                )
-                Toast.makeText(
-                    this,
-                    R.string.payment_request_error_unsupported_unit,
-                    Toast.LENGTH_SHORT,
-                ).show()
-                finish()
-                return false
-            }
+        val rawIssuer = intent.getStringExtra(EXTRA_PAYMENT_ISSUER_SCOPE) ?: savedPayment?.issuerScope
+        val resolved = PaymentAssetResolver.resolve(rawUnit, rawIssuer, mintManager.getSupportedChargeAssets())
+        if (resolved !is PaymentAssetResolver.Result.Resolved) {
+            Log.e(TAG, "Rejected payment asset: unit=$rawUnit, result=$resolved")
+            Toast.makeText(this, R.string.payment_request_error_unsupported_unit, Toast.LENGTH_SHORT).show()
+            finish()
+            return false
         }
-        paymentUnit = paymentAsset.unit
-        paymentIssuerScope = paymentAsset.issuerScope
-
+        paymentUnit = resolved.asset.unit
+        paymentIssuerScope = resolved.asset.issuerScope
         return true
     }
 
@@ -620,10 +601,6 @@ class PaymentRequestActivity : AppCompatActivity() {
                 convertedAmountDisplay.visibility = View.GONE
             }
         }
-    }
-
-    private fun formatPaymentAmountFallback(amount: Long, unit: UnitId): String {
-        return UnitAmountFormatter.formatAtomic(amount, UnitDescriptor.defaultFor(unit))
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -734,11 +711,7 @@ class PaymentRequestActivity : AppCompatActivity() {
         statusText.visibility = View.GONE
 
         // Create the payment service (BTCPay or Local)
-        paymentService = PaymentServiceFactory.create(
-            context = this,
-            paymentUnit = paymentUnit.value,
-            issuerScope = paymentIssuerScope,
-        )
+        paymentService = PaymentServiceFactory.create(this, paymentUnit.value, paymentIssuerScope)
 
         val isBtcPay = paymentService is BTCPayPaymentService
 
@@ -985,24 +958,14 @@ class PaymentRequestActivity : AppCompatActivity() {
             // strict requirement rather than a preference, which would
             // prevent them from paying with other mints even though the POS
             // will accept them via swap.
-            val mintsForPaymentRequest =
-                if (
-                    mintManager.isSwapFromUnknownMintsEnabled() &&
-                    CashuPaymentHelper.supportsUnknownMintSwap(this, activeUnit)
-                ) {
-                    null
-                } else {
-                    allowedMints
-                }
+            val mintsForPaymentRequest = if (mintManager.isSwapFromUnknownMintsEnabled() &&
+                CashuPaymentHelper.supportsUnknownMintSwap(this, activeUnit)) null else allowedMints
 
             val generatedHce = CashuPaymentHelper.createPaymentRequest(
-                amount = paymentAmount,
-                unit = activeUnit,
-                description = getString(
-                    R.string.payment_request_default_description,
-                    formatPaymentAmountFallback(paymentAmount, paymentUnit),
-                ),
-                allowedMints = mintsForPaymentRequest,
+                paymentAmount,
+                getString(R.string.payment_request_default_description, UnitAmountFormatter.formatAtomic(paymentAmount, paymentUnit)),
+                mintsForPaymentRequest,
+                paymentUnit = activeUnit,
             )
             hcePaymentRequest = generatedHce?.original
             hcePaymentRequestBech32 = generatedHce?.bech32
@@ -2574,10 +2537,7 @@ class PaymentRequestActivity : AppCompatActivity() {
         
         // If we have tip info, show it below the converted amount
         if (tipAmountSats > 0) {
-            val tipAmountStr = UnitAmountFormatter.formatAtomic(
-                tipAmountSats,
-                UnitDescriptor.defaultFor(paymentUnit),
-            )
+            val tipAmountStr = UnitAmountFormatter.formatAtomic(tipAmountSats, paymentUnit)
             val tipText = if (tipPercentage > 0) {
                 getString(R.string.payment_request_tip_info_with_percentage, tipAmountStr, tipPercentage)
             } else {
@@ -2611,13 +2571,10 @@ class PaymentRequestActivity : AppCompatActivity() {
         }
     }
 
-    private fun getAllowedMintsForPayment(mintManager: MintManager): List<String> {
-        val supportingMints = mintManager.getAllowedMints().filter {
-            mintManager.mintSupportsUnit(it, paymentUnit.value)
+    private fun getAllowedMintsForPayment(mintManager: MintManager): List<String> =
+        mintManager.getMintsSupportingUnit(paymentUnit.value).let { mints ->
+            paymentIssuerScope?.let { scope -> mints.filter { it == scope } } ?: mints
         }
-        val issuerScope = paymentIssuerScope ?: return supportingMints
-        return supportingMints.filter { it == issuerScope }
-    }
 
     /**
      * Trigger post-payment operations (basket archiving + auto-withdrawal).
@@ -2629,11 +2586,7 @@ class PaymentRequestActivity : AppCompatActivity() {
         markBasketAsPaid()
         
         // Check for auto-withdrawal after successful payment (runs in background, survives activity destruction)
-        AutoWithdrawManager.getInstance(this).onPaymentReceived(
-            token = token,
-            lightningMintUrl = receivedMintUrl,
-            paymentUnit = paymentUnit.value,
-        )
+        AutoWithdrawManager.getInstance(this).onPaymentReceived(token, receivedMintUrl, paymentUnit.value)
     }
 
     private fun dispatchPaymentReceivedWebhook() {

@@ -25,7 +25,6 @@ import org.cashudevkit.Token
 import org.cashudevkit.CurrencyUnit
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.model.UnitAmountFormatter
-import com.electricdreams.numo.core.model.UnitDescriptor
 import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.feature.history.PaymentsHistoryActivity
 import com.electricdreams.numo.payment.PaymentIntentFactory
@@ -99,15 +98,13 @@ class PaymentReceivedActivity : AppCompatActivity() {
         tokenString = intent.getStringExtra(EXTRA_TOKEN)
         amount = intent.getLongExtra(EXTRA_AMOUNT, 0)
         fromNfcAnimation = intent.getBooleanExtra(EXTRA_FROM_NFC_ANIMATION, false)
-        val legacyUnit = com.electricdreams.numo.core.util.MintManager
-            .getInstance(this)
-            .getPreferredUnit()
-        unit = UnitId.ofOrNull(intent.getStringExtra(EXTRA_UNIT) ?: legacyUnit)
-            ?.takeUnless { it.isReserved }
-            ?: UnitId.SAT
+        val legacyUnit = com.electricdreams.numo.core.util.MintManager.getInstance(this).getPreferredUnit()
+        unit = UnitId.ofUsableOrNull(intent.getStringExtra(EXTRA_UNIT) ?: legacyUnit) ?: UnitId.SAT
         
         // Parse token to extract amount and unit if provided
-        tokenString?.takeIf { it.isNotBlank() }?.let(::parseToken)
+        if (tokenString != null && tokenString!!.isNotBlank()) {
+            parseToken(tokenString!!)
+        }
         
         // Set up UI
         updateAmountDisplay()
@@ -150,10 +147,7 @@ class PaymentReceivedActivity : AppCompatActivity() {
             
             // Extract unit
             val tokenUnit = decodedToken.unit() ?: CurrencyUnit.Sat
-            val decodedUnit = with(CashuWalletManager) { tokenUnit.toUnitString() }
-            unit = UnitId.of(decodedUnit).also {
-                require(!it.isReserved) { "Reserved token unit cannot be displayed as payment" }
-            }
+            unit = UnitId.ofUsable(CashuWalletManager.run { tokenUnit.toUnitString() })
             
             // Calculate total amount from all proofs using the public API
             amount = decodedToken.value().value.toLong()
@@ -166,10 +160,7 @@ class PaymentReceivedActivity : AppCompatActivity() {
     }
     
     private fun updateAmountDisplay() {
-        val formattedAmount = UnitAmountFormatter.formatAtomic(
-            amount,
-            UnitDescriptor.defaultFor(unit),
-        )
+        val formattedAmount = UnitAmountFormatter.formatAtomic(amount, unit)
         
         amountText.text = getString(R.string.payment_received_amount, formattedAmount)
     }

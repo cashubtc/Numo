@@ -62,7 +62,7 @@ class NostrPaymentListenerUpdateTest {
     }
 
     private fun listener(onFailure: NostrPaymentListener.ErrorHandler) = NostrPaymentListener(
-        secret, "pubkey", 10L, "sat", emptyList(), emptyList(), {}, onFailure,
+        secret, "pubkey", 10L, emptyList(), emptyList(), {}, onFailure, "sat",
     )
 
     private fun handleEvent(listener: NostrPaymentListener) {

@@ -39,9 +39,8 @@ class ThemeManagerTest {
         try {
             listOf("white", "green", "obsidian", "bitcoin_orange").forEach { theme ->
                 prefs.putString("app_theme", theme)
-                val amount = activity.findViewById<TextView>(R.id.amount_display)
                 ThemeManager(activity).applyTheme(
-                    amount,
+                    activity.findViewById(R.id.amount_display),
                     activity.findViewById(R.id.secondary_amount_display),
                     activity.findViewById(R.id.error_message),
                     activity.findViewById(R.id.currency_switch_button),
@@ -53,22 +52,15 @@ class ThemeManagerTest {
                 assertEquals(charge.typeface, selector.typeface)
                 assertNull(selector.backgroundTintList)
                 listOf(true to false, true to true, false to false).forEach { (enabled, pressed) ->
-                    charge.isEnabled = enabled
-                    selector.isEnabled = enabled
-                    charge.isPressed = pressed
-                    selector.isPressed = pressed
+                    charge.isEnabled = enabled; selector.isEnabled = enabled
+                    charge.isPressed = pressed; selector.isPressed = pressed
                     assertEquals(charge.currentTextColor, selector.currentTextColor)
                     assertEquals(
                         selector.currentTextColor,
-                        TextViewCompat.getCompoundDrawableTintList(selector)?.getColorForState(
-                            selector.drawableState, 0,
-                        ),
+                        TextViewCompat.getCompoundDrawableTintList(selector)?.getColorForState(selector.drawableState, 0),
                     )
-                    assertTrue("$theme enabled=$enabled pressed=$pressed backgrounds must match",
-                        render(charge.background).sameAs(render(selector.background)))
+                    assertTrue("$theme enabled=$enabled pressed=$pressed", render(charge.background).sameAs(render(selector.background)))
                 }
-                selector.isEnabled = true
-                assertTrue("The mint must remain selectable when Charge is disabled", selector.isEnabled)
             }
         } finally {
             prefs.remove("app_theme")
@@ -76,11 +68,9 @@ class ThemeManagerTest {
         }
     }
 
-    private fun render(drawable: Drawable): Bitmap {
-        val bitmap = Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888)
-        drawable.setBounds(0, 0, bitmap.width, bitmap.height)
+    private fun render(drawable: Drawable): Bitmap = Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888).apply {
+        drawable.setBounds(0, 0, width, height)
         drawable.jumpToCurrentState()
-        drawable.draw(Canvas(bitmap))
-        return bitmap
+        drawable.draw(Canvas(this))
     }
 }

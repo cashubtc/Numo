@@ -17,7 +17,6 @@ import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
 import com.electricdreams.numo.core.model.Amount
 import com.electricdreams.numo.core.model.AtomicAmount
 import com.electricdreams.numo.core.model.UnitAmountFormatter
-import com.electricdreams.numo.core.model.UnitDescriptor
 import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.core.model.CheckoutBasket
 import com.electricdreams.numo.core.model.CheckoutBasketItem
@@ -185,8 +184,7 @@ class TransactionDetailActivity : AppCompatActivity() {
 
         // Use BASE amount (excluding tip) for display; use absolute value for withdrawals
         val entryUnit = entry.getEntryUnit()
-        val tokenUnit = UnitId.ofOrNull(entry.getUnit())?.takeUnless { it.isReserved }
-            ?: UnitId.SAT
+        val tokenUnit = UnitId.ofUsableOrNull(entry.getUnit()) ?: UnitId.SAT
         val baseAmountSats = kotlin.math.abs(entry.getBaseAmountSats())
         val charged: ChargedAmount
 
@@ -405,9 +403,8 @@ class TransactionDetailActivity : AppCompatActivity() {
     private data class ChargedAmount(val primary: String, val sats: String? = null)
 
     /** An amount in a mint's own unit (e.g. "usd" ecash), which has no sats behind it */
-    private fun formatInTokenUnit(value: Long): String = UnitAmountFormatter.formatAtomic(
-        value, UnitDescriptor.defaultFor(UnitId.of(entry.getUnit())),
-    )
+    private fun formatInTokenUnit(value: Long): String =
+        UnitAmountFormatter.formatAtomic(value, UnitId.of(entry.getUnit()))
 
     /**
      * The tip, in the currency the sale was keyed in and valued at the sale's own price, with
@@ -434,14 +431,19 @@ class TransactionDetailActivity : AppCompatActivity() {
     }
 
     private fun displayItemsAndTotals(charged: ChargedAmount) {
-        val basketJsonToUse = savedBasket
-            ?.let(::convertSavedBasketToCheckoutBasket)
-            ?.toJson()
-            ?: checkoutBasketJson
+        // Use saved basket data if available, otherwise fall back to checkoutBasketJson
+        val basketJsonToUse = if (savedBasket != null) {
+            convertSavedBasketToCheckoutBasket(savedBasket!!).toJson()
+        } else {
+            checkoutBasketJson
+        }
 
         val basket = CheckoutBasket.fromJson(basketJsonToUse)
-        if (basket == null || basket.items.isEmpty()) return
+        if (basket == null || basket.items.isEmpty()) {
+            return
+        }
         
+        // 1. Setup Views
         val itemsHeader: TextView = findViewById(R.id.items_header)
         val itemsContainer: LinearLayout = findViewById(R.id.items_container)
         val totalsContainer: LinearLayout = findViewById(R.id.totals_container)
@@ -457,17 +459,15 @@ class TransactionDetailActivity : AppCompatActivity() {
         itemsContainer.visibility = View.VISIBLE
         totalsContainer.visibility = View.VISIBLE
 
+        // 2. Display Items
         itemsContainer.removeAllViews()
         val itemCount = basket.getTotalItemCount()
-        itemsHeader.text = if (itemCount == 1) {
-            getString(R.string.basket_receipt_items_header_single)
-        } else {
-            getString(R.string.basket_receipt_items_header_multiple, itemCount)
-        }
+        itemsHeader.text = if (itemCount == 1) getString(R.string.basket_receipt_items_header_single) else getString(R.string.basket_receipt_items_header_multiple, itemCount)
 
         val inflater = android.view.LayoutInflater.from(this)
         basket.items.forEachIndexed { index, item ->
             val itemView = inflater.inflate(R.layout.item_receipt_line, itemsContainer, false)
+            
             val qtyText = itemView.findViewById<TextView>(R.id.item_quantity)
             val nameText = itemView.findViewById<TextView>(R.id.item_name)
             val unitPriceText = itemView.findViewById<TextView>(R.id.item_unit_price)
@@ -476,21 +476,14 @@ class TransactionDetailActivity : AppCompatActivity() {
             
             qtyText.text = item.quantity.toString()
             nameText.text = item.displayName
-
+            
             val unitPrice = UnitAmountFormatter.formatAsset(item.getGrossAtomicAmount())
-            unitPriceText.text = if (item.quantity > 1) {
-                getString(R.string.basket_receipt_item_each, unitPrice)
-            } else {
-                unitPrice
-            }
+            unitPriceText.text = if (item.quantity > 1) getString(R.string.basket_receipt_item_each, unitPrice) else unitPrice
             priceText.text = UnitAmountFormatter.formatAsset(item.getGrossLineAtomicAmount())
 
             if (item.vatEnabled && item.vatRate > 0) {
-                val vatAmount = item.getGrossLineAtomicAmount() - item.getNetLineAtomicAmount()
-                itemView.findViewById<TextView>(R.id.vat_label).text =
-                    getString(R.string.basket_receipt_vat_label, item.vatRate)
-                itemView.findViewById<TextView>(R.id.vat_amount).text =
-                    UnitAmountFormatter.formatAsset(vatAmount)
+                itemView.findViewById<TextView>(R.id.vat_label).text = getString(R.string.basket_receipt_vat_label, item.vatRate)
+                itemView.findViewById<TextView>(R.id.vat_amount).text = UnitAmountFormatter.formatAsset(item.getGrossLineAtomicAmount() - item.getNetLineAtomicAmount())
                 vatDetailRow.visibility = View.VISIBLE
             } else {
                 vatDetailRow.visibility = View.GONE
@@ -502,7 +495,7 @@ class TransactionDetailActivity : AppCompatActivity() {
                 val divider = View(this).apply {
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
-                        1
+                        1 // 1px height
                     ).apply {
                         setMargins(
                             (16 * resources.displayMetrics.density).toInt(),
@@ -517,74 +510,70 @@ class TransactionDetailActivity : AppCompatActivity() {
             }
         }
 
+        // 3. Display Totals
         val groupedItems = basket.items.groupBy { it.getNetAtomicAmount().asset }
-        vatBreakdownContainer.removeAllViews()
-        satsItemsRow.visibility = View.GONE
+        val showSingleAssetVat = groupedItems.size == 1 && basket.hasVat()
 
-        if (groupedItems.size == 1 && basket.hasVat()) {
+        if (showSingleAssetVat) {
             val asset = groupedItems.keys.single()
-            val netTotal = basket.items.fold(AtomicAmount.zero(asset)) { total, item ->
-                total + item.getNetLineAtomicAmount()
-            }
             subtotalLabel.text = getString(R.string.basket_receipt_subtotal_label)
-            subtotalValue.text = UnitAmountFormatter.formatAsset(netTotal)
+            subtotalValue.text = UnitAmountFormatter.formatAsset(basket.items.fold(AtomicAmount.zero(asset)) { total, item -> total + item.getNetLineAtomicAmount() })
             subtotalRow.visibility = View.VISIBLE
-
-            basket.items
-                .filter { it.vatEnabled && it.vatRate > 0 }
-                .groupBy { it.vatRate }
-                .forEach { (rate, items) ->
-                    val vatTotal = items.fold(AtomicAmount.zero(asset)) { total, item ->
-                        total + (item.getGrossLineAtomicAmount() - item.getNetLineAtomicAmount())
-                    }
-                    addAtomicVatRow(vatBreakdownContainer, rate, vatTotal)
-                }
         } else {
             subtotalRow.visibility = View.GONE
         }
 
+        vatBreakdownContainer.removeAllViews()
+        if (showSingleAssetVat) {
+            val asset = groupedItems.keys.single()
+            basket.items.filter { it.vatEnabled && it.vatRate > 0 }.groupBy { it.vatRate }.forEach { (rate, items) ->
+                val vatTotal = items.fold(AtomicAmount.zero(asset)) { total, item -> total + (item.getGrossLineAtomicAmount() - item.getNetLineAtomicAmount()) }
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = (8 * resources.displayMetrics.density).toInt()
+                    }
+                }
+
+                val label = TextView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    text = getString(R.string.basket_receipt_vat_row_label, rate)
+                    textSize = 15f
+                    setTextColor(resources.getColor(R.color.color_text_secondary, theme))
+                }
+
+                val value = TextView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                    text = UnitAmountFormatter.formatAsset(vatTotal)
+                    textSize = 15f
+                    setTextColor(resources.getColor(R.color.color_text_secondary, theme))
+                }
+
+                row.addView(label)
+                row.addView(value)
+                vatBreakdownContainer.addView(row)
+            }
+        }
+        
+        satsItemsRow.visibility = View.GONE
+
+        // The same figure as the headline, so the two can't disagree
         finalTotalValue.text = charged.primary
         satsEquivalentText.text = charged.sats?.let { "≈ $it" }
         satsEquivalentText.visibility = if (charged.sats != null) View.VISIBLE else View.GONE
+
+        // With nothing itemised above it, the total stands alone: no gap, no rule
         val hasBreakdown = subtotalRow.visibility == View.VISIBLE ||
             vatBreakdownContainer.childCount > 0
         vatBreakdownContainer.visibility = if (hasBreakdown) View.VISIBLE else View.GONE
         findViewById<View>(R.id.totals_divider).visibility =
             if (hasBreakdown) View.VISIBLE else View.GONE
-    }
-
-    private fun addAtomicVatRow(
-        container: LinearLayout,
-        rate: Int,
-        amount: AtomicAmount,
-    ) {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                topMargin = (8 * resources.displayMetrics.density).toInt()
-            }
-        }
-        val label = TextView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                0,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                1f,
-            )
-            text = getString(R.string.basket_receipt_vat_row_label, rate)
-            textSize = 15f
-            setTextColor(resources.getColor(R.color.color_text_secondary, theme))
-        }
-        val value = TextView(this).apply {
-            text = UnitAmountFormatter.formatAsset(amount)
-            textSize = 15f
-            setTextColor(resources.getColor(R.color.color_text_secondary, theme))
-        }
-        row.addView(label)
-        row.addView(value)
-        container.addView(row)
     }
 
     /**
@@ -605,10 +594,12 @@ class TransactionDetailActivity : AppCompatActivity() {
     }
 
     private fun printReceipt() {
-        val basketJsonToUse = savedBasket
-            ?.let(::convertSavedBasketToCheckoutBasket)
-            ?.toJson()
-            ?: checkoutBasketJson
+        // Use saved basket data if available, otherwise fall back to checkoutBasketJson
+        val basketJsonToUse = if (savedBasket != null) {
+            convertSavedBasketToCheckoutBasket(savedBasket!!).toJson()
+        } else {
+            checkoutBasketJson
+        }
 
         val basket = CheckoutBasket.fromJson(basketJsonToUse)
         val receiptPrinter = com.electricdreams.numo.core.util.ReceiptPrinter(this)
@@ -660,7 +651,7 @@ class TransactionDetailActivity : AppCompatActivity() {
             bitcoinPrice = entry.bitcoinPrice,
             totalSatoshis = entry.amount,
             chargeUnit = entry.getUnit(),
-            chargeAmountAtomic = entry.getBaseAmountAtomic(),
+            chargeAmountAtomic = entry.getBaseAmountSats(),
             chargeIssuerScope = entry.issuerScope,
         )
     }

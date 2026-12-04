@@ -105,12 +105,8 @@ class PaymentRoutingCoreTest {
         val context: Context = ApplicationProvider.getApplicationContext()
 
         val intent = decision.buildIntent(
-            context = context,
-            amount = 42L,
-            paymentUnit = "points",
-            formattedAmount = "42 POINTS",
-            checkoutBasketJson = "{}",
-            paymentIssuerScope = "https://mint.example",
+            context, amount = 42L, paymentUnit = "points", formattedAmount = "42 POINTS",
+            checkoutBasketJson = "{}", paymentIssuerScope = "https://mint.example",
         )
 
         val component = intent.component
@@ -118,10 +114,7 @@ class PaymentRoutingCoreTest {
         assertEquals(ComponentName(context, PaymentRequestActivity::class.java), component)
         assertEquals(42L, intent.getLongExtra(PaymentRequestActivity.EXTRA_PAYMENT_AMOUNT, -1))
         assertEquals("points", intent.getStringExtra(PaymentRequestActivity.EXTRA_PAYMENT_UNIT))
-        assertEquals(
-            "https://mint.example",
-            intent.getStringExtra(PaymentRequestActivity.EXTRA_PAYMENT_ISSUER_SCOPE),
-        )
+        assertEquals("https://mint.example", intent.getStringExtra(PaymentRequestActivity.EXTRA_PAYMENT_ISSUER_SCOPE))
         assertEquals("42 POINTS", intent.getStringExtra(PaymentRequestActivity.EXTRA_FORMATTED_AMOUNT))
         assertEquals("{}", intent.getStringExtra(PaymentRequestActivity.EXTRA_CHECKOUT_BASKET_JSON))
     }

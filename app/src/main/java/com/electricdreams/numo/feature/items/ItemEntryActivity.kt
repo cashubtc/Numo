@@ -306,12 +306,7 @@ class ItemEntryActivity : AppCompatActivity() {
 
     private fun loadPricingData(item: Item) {
         val fiatUnit = currencyManager.getCurrentCurrency()
-        val displayAmount = if (item.vatEnabled) {
-            item.getGrossAtomicAmount(fiatUnit)
-        } else {
-            item.getNetAtomicAmount(fiatUnit)
-        }
-        pricingHandler.setAtomicPrice(displayAmount)
+        pricingHandler.setAtomicPrice(if (item.vatEnabled) item.getGrossAtomicAmount(fiatUnit) else item.getNetAtomicAmount(fiatUnit))
         pricingHandler.setVatFields(item.vatEnabled, item.vatRate, true)
     }
 

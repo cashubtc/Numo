@@ -133,36 +133,18 @@ class CashuPaymentHelperTest {
     @Test
     fun `payment request carries explicit custom unit amount and mints`() {
         val generated = CashuPaymentHelper.createPaymentRequest(
-            amount = 42L,
-            unit = "POINTS",
-            description = "Arcade credit",
-            allowedMints = listOf("https://mint.example"),
+            42L, "Arcade credit", listOf("https://mint.example"), "POINTS",
         )
-
         assertNotNull(generated)
-        val encoded = generated?.original.orEmpty()
         val payload = android.util.Base64.decode(
-            encoded.removePrefix("creqA"),
-            android.util.Base64.URL_SAFE or
-                android.util.Base64.NO_WRAP or
-                android.util.Base64.NO_PADDING,
+            generated!!.original.removePrefix("creqA"),
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
         )
         val cbor = com.upokecenter.cbor.CBORObject.DecodeFromBytes(payload)
         assertEquals("points", cbor["u"].AsString())
         assertEquals(42L, cbor["a"].AsInt64())
         assertEquals("https://mint.example", cbor["m"][0].AsString())
-    }
-
-    @Test
-    fun `reserved unit cannot create a payment request`() {
-        assertNull(
-            CashuPaymentHelper.createPaymentRequest(
-                amount = 1L,
-                unit = "auth",
-                description = null,
-                allowedMints = null,
-            ),
-        )
+        assertNull(CashuPaymentHelper.createPaymentRequest(1L, null, null, "auth"))
     }
 
     @Test
@@ -186,4 +168,28 @@ class CashuPaymentHelperTest {
         assertFalse(CashuPaymentHelper.supportsUnknownMintSwap(context, "auth"))
     }
 
+    @Test
+    fun `unknown mint swap enforces melt capability mint capability and custom issuer scoping`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = MintManager.getInstance(context)
+        val source = "https://source.example"
+        val destination = "https://destination.example"
+        manager.setMintChangeListener(null)
+        manager.getAllowedMints().toList().forEach { manager.removeMint(it) }
+        manager.addMint(destination)
+        manager.setMintUnits(destination, listOf("sat"))
+        suspend fun attempt(unit: String = "sat"): String? =
+            (SwapToLightningMintManager.swapFromUnknownMint(
+                context, emptyList(), 1_000L, source, SwapToLightningMintManager.PaymentContext(null, 1_000L, unit),
+            ) as? SwapToLightningMintManager.SwapResult.Failure)?.errorMessage
+
+        manager.setMintInfo(source, """{"nuts":{"4":{"methods":[{"method":"bolt11","unit":"sat"}]},"5":{"methods":[{"method":"bolt12","unit":"sat"}]}}}""")
+        assertEquals("Source mint does not support BOLT11 melting for sat", attempt())
+
+        manager.setMintInfo(source, """{"nuts":{"5":{"methods":[{"method":"bolt11","unit":"sat"}]}}}""")
+        manager.setMintInfo(destination, """{"nuts":{"5":{"methods":[{"method":"bolt11","unit":"sat"}]}}}""")
+        assertEquals("No configured mint supports BOLT11 minting for sat", attempt())
+
+        assertEquals("This asset must be paid by its configured issuer", attempt("points"))
+    }
 }

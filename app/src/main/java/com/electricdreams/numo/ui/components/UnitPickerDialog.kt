@@ -25,15 +25,10 @@ object UnitPickerDialog {
             header.unitPickerTitle.setText(title)
             ViewCompat.setAccessibilityHeading(header.unitPickerTitle, true)
             header.unitPickerDescription.setText(description)
-            // AlertDialog's standard message replaces its choice list, so use a header.
             builder.setCustomTitle(header.root)
         }
-        return builder
-            .setSingleChoiceItems(labels.toTypedArray(), selectedIndex) { dialog, index ->
-                dialog.dismiss()
-                onSelected(index)
-            }
-            .setNegativeButton(R.string.common_cancel, null)
-            .show()
+        return builder.setSingleChoiceItems(labels.toTypedArray(), selectedIndex) { d, i ->
+            d.dismiss(); onSelected(i)
+        }.setNegativeButton(R.string.common_cancel, null).show()
     }
 }

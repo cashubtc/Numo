@@ -220,12 +220,8 @@ class BasketManager private constructor() {
         return total
     }
 
-    /** Snapshot all gross basket lines without dropping their unit or issuer identity. */
-    fun getPriceLines(legacyFiatUnit: String): List<AtomicAmount> {
-        return basketItems.map { basketItem ->
-            basketItem.getGrossAtomicAmount(legacyFiatUnit)
-        }
-    }
+    fun getPriceLines(legacyFiatUnit: String): List<AtomicAmount> =
+        basketItems.map { it.getGrossAtomicAmount(legacyFiatUnit) }
 
     /**
      * Calculate the total price in satoshis (combining fiat and sats priced items).
@@ -234,26 +230,10 @@ class BasketManager private constructor() {
      */
     @Deprecated("Use getPriceLines and BasketPricingEngine so failures remain explicit")
     fun getTotalSatoshis(btcPrice: Double, context: android.content.Context? = null): Long {
-        val fiatUnit = UnitId.of(
-            context?.let { CurrencyManager.getInstance(it).getCurrentCurrency() } ?: "usd",
-        )
-        val rates = if (btcPrice > 0.0) {
-            UnitConversionRate.fromBitcoinPrice(
-                fiatUnit = fiatUnit,
-                fiatPerBitcoin = BigDecimal.valueOf(btcPrice),
-            )
-        } else {
-            emptyList()
-        }
-        return when (
-            val result = BasketPricingEngine(rates).normalize(
-                lines = getPriceLines(fiatUnit.value),
-                target = AssetId.global(UnitId.SAT),
-            )
-        ) {
-            is BasketNormalizationResult.Chargeable -> result.amount.value
-            else -> 0L
-        }
+        val fiatUnit = UnitId.of(context?.let { CurrencyManager.getInstance(it).getCurrentCurrency() } ?: "usd")
+        val rates = if (btcPrice > 0.0) UnitConversionRate.fromBitcoinPrice(fiatUnit, BigDecimal.valueOf(btcPrice)) else emptyList()
+        return (BasketPricingEngine(rates).normalize(getPriceLines(fiatUnit.value), AssetId.global(UnitId.SAT))
+            as? BasketNormalizationResult.Chargeable)?.amount?.value ?: 0L
     }
     
     /**

@@ -5,6 +5,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.electricdreams.numo.core.model.BasketItem
 import com.electricdreams.numo.core.model.CheckoutBasket
 import com.electricdreams.numo.core.model.CheckoutBasketItem
+import com.electricdreams.numo.core.model.UnitAmountFormatter
+import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.core.model.Item
 import com.electricdreams.numo.core.model.PriceType
 import org.junit.Assert.assertTrue
@@ -16,34 +18,6 @@ import java.util.Date
 
 @RunWith(RobolectricTestRunner::class)
 class ReceiptPrinterTest {
-
-    @Test
-    fun `legacy yen receipt preserves line prices and explicit payment denomination`() {
-        val item = CheckoutBasketItem(
-            itemId = "yen", uuid = "yen", name = "Coffee",
-            quantity = 1, priceType = "FIAT", netPriceCents = 100_000,
-            priceSats = 0, priceCurrency = "JPY", vatEnabled = false, vatRate = 0,
-        )
-        val data = ReceiptPrinter.ReceiptData(
-            basket = CheckoutBasket(items = listOf(item), currency = "JPY", totalSatoshis = 1_000),
-            paymentType = "cashu", paymentDate = Date(), transactionId = "legacy",
-            mintUrl = null, bitcoinPrice = null, totalSatoshis = 1_000, paymentUnit = "jpy",
-        )
-        val expected = com.electricdreams.numo.core.model.UnitAmountFormatter.formatAtomic(
-            1_000, com.electricdreams.numo.core.model.UnitDescriptor.defaultFor(
-                com.electricdreams.numo.core.model.UnitId.of("jpy"),
-            ),
-        )
-        val receipt = printer.generateTextReceipt(data)
-        val html = printer.generateHtmlReceipt(data)
-        assertTrue(receipt.contains("1 x $expected"))
-        assertTrue(receipt.contains("Paid:"))
-        assertTrue(!receipt.contains("100,000"))
-        assertTrue(!receipt.contains("sat"))
-        assertTrue(html.contains(expected))
-        assertTrue(!html.contains("100,000"))
-        assertTrue(!html.contains("sat"))
-    }
 
     private lateinit var context: Context
     private lateinit var printer: ReceiptPrinter
@@ -222,51 +196,36 @@ class ReceiptPrinterTest {
     }
 
     @Test
-    fun `custom unit receipt never labels atomic amounts as sats`() {
+    fun `legacy yen and custom unit receipts keep explicit denominations without sat labels`() {
+        val yenItem = CheckoutBasketItem(
+            itemId = "yen", uuid = "yen", name = "Coffee", quantity = 1, priceType = "FIAT",
+            netPriceCents = 100_000, priceSats = 0, priceCurrency = "JPY", vatEnabled = false, vatRate = 0,
+        )
+        val yenData = ReceiptPrinter.ReceiptData(
+            basket = CheckoutBasket(items = listOf(yenItem), currency = "JPY", totalSatoshis = 1_000),
+            paymentType = "cashu", paymentDate = Date(), transactionId = "legacy",
+            mintUrl = null, bitcoinPrice = null, totalSatoshis = 1_000, paymentUnit = "jpy",
+        )
+        val expectedYen = UnitAmountFormatter.formatAtomic(1_000, UnitId.of("jpy"))
+        val yenText = printer.generateTextReceipt(yenData)
+        val yenHtml = printer.generateHtmlReceipt(yenData)
+        assertTrue(yenText.contains("1 x $expectedYen") && yenText.contains("Paid:") && !yenText.contains("100,000") && !yenText.contains("sat"))
+        assertTrue(yenHtml.contains(expectedYen) && !yenHtml.contains("100,000") && !yenHtml.contains("sat"))
+
         val issuer = "https://rewards.example"
-        val item = CheckoutBasketItem(
-            itemId = "item-points",
-            uuid = "uuid-points",
-            name = "Reward",
-            quantity = 2,
-            priceType = "FIAT",
-            netPriceCents = 0,
-            priceSats = 0,
-            priceCurrency = "USD",
-            vatEnabled = false,
-            vatRate = 0,
-            priceUnit = "points",
-            netPriceAtomic = 25,
-            grossPriceAtomic = 25,
-            priceIssuerScope = issuer,
+        val customItem = CheckoutBasketItem(
+            itemId = "item-points", uuid = "uuid-points", name = "Reward", quantity = 2, priceType = "FIAT",
+            netPriceCents = 0, priceSats = 0, priceCurrency = "USD", vatEnabled = false, vatRate = 0,
+            priceUnit = "points", netPriceAtomic = 25, grossPriceAtomic = 25, priceIssuerScope = issuer,
         )
-        val basket = CheckoutBasket(
-            items = listOf(item),
-            currency = "USD",
-            totalSatoshis = 50,
-            chargeUnit = "points",
-            chargeAmountAtomic = 50,
-            chargeIssuerScope = issuer,
+        val customData = ReceiptPrinter.ReceiptData(
+            basket = CheckoutBasket(items = listOf(customItem), currency = "USD", totalSatoshis = 50, chargeUnit = "points", chargeAmountAtomic = 50, chargeIssuerScope = issuer),
+            paymentType = "cashu", paymentDate = Date(), transactionId = "points-payment",
+            mintUrl = issuer, bitcoinPrice = null, totalSatoshis = 50, paymentUnit = "points", paymentIssuerScope = issuer,
         )
-        val data = ReceiptPrinter.ReceiptData(
-            basket = basket,
-            paymentType = "cashu",
-            paymentDate = Date(),
-            transactionId = "points-payment",
-            mintUrl = issuer,
-            bitcoinPrice = null,
-            totalSatoshis = 50,
-            paymentUnit = "points",
-            paymentIssuerScope = issuer,
-        )
-
-        val receipt = printer.generateTextReceipt(data)
-        val html = printer.generateHtmlReceipt(data)
-
-        assertTrue(receipt.contains("25 POINTS"))
-        assertTrue(receipt.contains("50 POINTS"))
-        assertTrue(!receipt.contains("50 sat"))
-        assertTrue(html.contains("50 POINTS"))
-        assertTrue(!html.contains("50 sat"))
+        val customText = printer.generateTextReceipt(customData)
+        val customHtml = printer.generateHtmlReceipt(customData)
+        assertTrue(customText.contains("25 POINTS") && customText.contains("50 POINTS") && !customText.contains("50 sat"))
+        assertTrue(customHtml.contains("50 POINTS") && !customHtml.contains("50 sat"))
     }
 }

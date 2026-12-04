@@ -7,6 +7,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.model.AssetId
 import com.electricdreams.numo.core.model.AtomicAmount
+import com.electricdreams.numo.core.model.PriceType
 import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.core.util.CurrencyManager
 import com.electricdreams.numo.databinding.ActivityItemEntryBinding
@@ -19,8 +20,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
-import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.android.controller.ActivityController
@@ -42,64 +43,44 @@ class PricingHandlerTest {
         controller.setup()
         binding = ActivityItemEntryBinding.inflate(activity.layoutInflater)
         activity.setContentView(binding.root)
-        val currencyManager = mock<CurrencyManager>()
-        whenever(currencyManager.getCurrentCurrency()).thenReturn("EUR")
-        whenever(currencyManager.getCurrentSymbol()).thenReturn("€")
+        val currency = mock<CurrencyManager> {
+            on { getCurrentCurrency() } doReturn "EUR"
+            on { getCurrentSymbol() } doReturn "€"
+        }
         handler = PricingHandler(
-            priceTypeToggle = binding.priceTypeToggle,
-            btnPriceFiat = binding.btnPriceFiat,
-            btnPriceBitcoin = binding.btnPriceBitcoin,
-            priceUnitLayout = binding.priceUnitLayout,
-            priceUnitInput = binding.priceUnitInput,
-            priceUnitWarning = binding.priceUnitWarning,
-            fiatPriceLayout = binding.fiatPriceLayout,
-            satsPriceLayout = binding.satsPriceLayout,
-            priceInput = binding.itemPriceInput,
-            satsInput = binding.itemSatsInput,
-            vatSectionCard = binding.vatSectionCard,
-            switchVatEnabled = binding.switchVatEnabled,
-            vatFieldsContainer = binding.vatFieldsContainer,
-            switchPriceIncludesVat = binding.switchPriceIncludesVat,
-            vatRateInput = binding.vatRateInput,
-            priceBreakdownContainer = binding.priceBreakdownContainer,
-            textNetPrice = binding.textNetPrice,
-            textVatLabel = binding.textVatLabel,
-            textVatAmount = binding.textVatAmount,
-            textGrossPrice = binding.textGrossPrice,
-            currencyManager = currencyManager,
+            binding.priceTypeToggle, binding.btnPriceFiat, binding.btnPriceBitcoin,
+            binding.priceUnitLayout, binding.priceUnitInput, binding.priceUnitWarning,
+            binding.fiatPriceLayout, binding.satsPriceLayout, binding.itemPriceInput, binding.itemSatsInput,
+            binding.vatSectionCard, binding.switchVatEnabled, binding.vatFieldsContainer,
+            binding.switchPriceIncludesVat, binding.vatRateInput, binding.priceBreakdownContainer,
+            binding.textNetPrice, binding.textVatLabel, binding.textVatAmount, binding.textGrossPrice,
+            currency,
         )
         handler.initialize()
         handler.setVatFields(false, 0, false)
         binding.itemNameInput.setText("Credits")
-        val sku = mock<SkuHandler>()
-        whenever(sku.isValid()).thenReturn(true)
-        whenever(sku.getSku()).thenReturn("")
-        val gtin = mock<GtinHandler>()
-        whenever(gtin.isValid()).thenReturn(true)
-        whenever(gtin.getGtin()).thenReturn("")
-        validator = ItemFormValidator(
-            activity, binding.itemNameInput, handler, mock(), sku, gtin,
-        )
+        val sku = mock<SkuHandler> { on { isValid() } doReturn true; on { getSku() } doReturn "" }
+        val gtin = mock<GtinHandler> { on { isValid() } doReturn true; on { getGtin() } doReturn "" }
+        validator = ItemFormValidator(activity, binding.itemNameInput, handler, mock(), sku, gtin)
     }
 
     @After
-    fun tearDown() {
-        controller.pause().stop().destroy()
-    }
+    fun tearDown() = controller.pause().stop().destroy().let {}
 
     @Test
-    fun `pasted fractional custom prices are rejected without changing their value`() {
-        handler.setAtomicPrice(AtomicAmount(25, bux))
+    fun `custom prices preserve stored values reject pasted decimals and accept whole numbers`() {
+        handler.setAtomicPrice(AtomicAmount(2500, bux))
+        assertEquals("2500", binding.itemPriceInput.text.toString())
+        assertEquals(AtomicAmount(2500, bux), handler.getEnteredAtomicAmount())
+        assertEquals(2500L, validator.validate().priceAtomic)
+
         val input = binding.itemPriceInput
         assertEquals(0, input.inputType and InputType.TYPE_NUMBER_FLAG_DECIMAL)
         for (fractional in listOf("12.5", "12,5")) {
             requireNotNull(input.text).replace(0, input.length(), fractional)
             assertEquals(fractional, input.text.toString())
             assertFalse(validator.validate().isValid)
-            assertEquals(
-                controller.get().getString(R.string.item_entry_error_price_whole_number),
-                binding.fiatPriceLayout.error.toString(),
-            )
+            assertEquals(controller.get().getString(R.string.item_entry_error_price_whole_number), binding.fiatPriceLayout.error.toString())
             assertNull(input.error)
             assertThrows(ArithmeticException::class.java) { handler.getEnteredAtomicAmount() }
         }
@@ -114,7 +95,7 @@ class PricingHandlerTest {
     }
 
     @Test
-    fun `changing from fiat to custom does not silently truncate a fractional price`() {
+    fun `switching fiat to custom preserves fractional input until fixed and standard units accept decimals`() {
         handler.setSelectedPriceAsset(AssetId.global(UnitId.of("eur")))
         binding.itemPriceInput.setText("12.50")
         handler.setSelectedPriceAsset(bux)
@@ -124,37 +105,7 @@ class PricingHandlerTest {
         handler.setSelectedPriceAsset(AssetId.global(UnitId.of("eur")))
         assertNull(binding.fiatPriceLayout.error)
         assertEquals(1250L, handler.getEnteredAtomicAmount().value)
-    }
 
-    @Test
-    fun `stored custom atomic prices are displayed and saved without rescaling`() {
-        handler.setAtomicPrice(AtomicAmount(2500, bux))
-        assertEquals("2500", binding.itemPriceInput.text.toString())
-        assertEquals(AtomicAmount(2500, bux), handler.getEnteredAtomicAmount())
-        assertEquals(2500L, validator.validate().priceAtomic)
-    }
-
-    @Test
-    fun `VAT overflow shows an error while editing and rejects saving`() {
-        handler.setSelectedPriceAsset(bux)
-        handler.setVatFields(true, 20, false)
-        binding.itemPriceInput.setText(Long.MAX_VALUE.toString())
-
-        assertEquals(View.GONE, binding.priceBreakdownContainer.visibility)
-        assertEquals(
-            controller.get().getString(R.string.item_entry_error_price_too_large),
-            binding.fiatPriceLayout.error.toString(),
-        )
-        assertFalse(validator.validate().isValid)
-
-        binding.itemPriceInput.setText("100")
-        assertEquals(View.VISIBLE, binding.priceBreakdownContainer.visibility)
-        assertNull(binding.fiatPriceLayout.error)
-        assertEquals(120L, validator.validate().grossPriceAtomic)
-    }
-
-    @Test
-    fun `standard currencies and stablecoins still accept their defined minor units`() {
         mapOf("eur" to "12.34", "bhd" to "1.234", "usdt" to "12.34").forEach { (unit, value) ->
             handler.setSelectedPriceAsset(AssetId.global(UnitId.of(unit)))
             binding.itemPriceInput.setText(value)
@@ -162,5 +113,30 @@ class PricingHandlerTest {
             assertEquals(1234L, handler.getEnteredAtomicAmount().value)
             assertTrue(binding.itemPriceInput.inputType and InputType.TYPE_NUMBER_FLAG_DECIMAL != 0)
         }
+    }
+
+    @Test
+    fun `VAT overflow shows error while editing and ItemBuilder stores explicit custom unit over stale priceType`() {
+        handler.setSelectedPriceAsset(bux)
+        handler.setVatFields(true, 20, false)
+        binding.itemPriceInput.setText(Long.MAX_VALUE.toString())
+        assertEquals(View.GONE, binding.priceBreakdownContainer.visibility)
+        assertEquals(controller.get().getString(R.string.item_entry_error_price_too_large), binding.fiatPriceLayout.error.toString())
+        assertFalse(validator.validate().isValid)
+
+        binding.itemPriceInput.setText("100")
+        assertEquals(View.VISIBLE, binding.priceBreakdownContainer.visibility)
+        assertNull(binding.fiatPriceLayout.error)
+        assertEquals(120L, validator.validate().grossPriceAtomic)
+
+        val built = ItemBuilder().build(
+            ItemFormValidator.ValidationResult(true, "Credit", 5.0, priceUnit = "points", priceAtomic = 5L, grossPriceAtomic = 5L, priceIssuerScope = "https://mint.example"),
+            false, null, null, "", null, "", "", "", PriceType.SATS, true, 10, false, false, false,
+        )
+        assertEquals(PriceType.FIAT, built.priceType)
+        assertEquals("points", built.priceUnit)
+        assertEquals(5L, built.priceAtomic)
+        assertEquals(5L, built.grossPriceAtomic)
+        assertEquals("https://mint.example", built.priceIssuerScope)
     }
 }

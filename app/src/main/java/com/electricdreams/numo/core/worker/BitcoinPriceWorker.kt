@@ -82,7 +82,7 @@ class BitcoinPriceWorker private constructor(context: Context) {
             fetchPrice()
         } else {
             // Check how old the cached price is
-            val lastUpdateTime = getCurrentPriceTimestamp()
+            val lastUpdateTime = getPriceUpdatedAt() ?: 0L
             val currentTime = System.currentTimeMillis()
             val elapsedMinutes = TimeUnit.MILLISECONDS.toMinutes(currentTime - lastUpdateTime)
 
@@ -155,17 +155,6 @@ class BitcoinPriceWorker private constructor(context: Context) {
     fun getCurrentPrice(): Double {
         val currency = currencyManager.getCurrentCurrency()
         return priceByCurrency[currency] ?: 0.0
-    }
-
-    /** Timestamp belonging to the currently selected currency's cached quote. */
-    fun getCurrentPriceTimestamp(): Long {
-        val currency = currencyManager.getCurrentCurrency()
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getLong(
-            KEY_LAST_UPDATE_TIME_PREFIX + currency,
-            // A legacy global timestamp cannot establish this currency's freshness.
-            0L,
-        )
     }
 
     /** Get the current BTC price in USD (for backward compatibility). */
@@ -273,11 +262,10 @@ class BitcoinPriceWorker private constructor(context: Context) {
 
     /** Cache the Bitcoin price for a specific currency in SharedPreferences. */
     private fun cachePrice(currency: String, price: Double) {
-        val cachedAt = System.currentTimeMillis()
         val editor: SharedPreferences.Editor =
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
         editor.putFloat(KEY_PRICE_PREFIX + currency, price.toFloat())
-        editor.putLong(KEY_LAST_UPDATE_TIME_PREFIX + currency, cachedAt)
+        editor.putLong(KEY_LAST_UPDATE_TIME_PREFIX + currency, System.currentTimeMillis())
         editor.apply()
     }
 

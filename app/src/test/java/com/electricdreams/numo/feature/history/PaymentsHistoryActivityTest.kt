@@ -97,40 +97,17 @@ class PaymentsHistoryActivityTest {
     fun `custom unit issuer survives pending payment updates`() {
         val issuer = "https://points.example"
         val paymentId = PaymentsHistoryActivity.addPendingPayment(
-            context = context,
-            amount = 75L,
-            entryUnit = "points",
-            enteredAmount = 75L,
-            bitcoinPrice = null,
-            paymentRequest = null,
-            formattedAmount = "75 POINTS",
-            ecashUnit = "POINTS",
-            issuerScope = issuer,
-            tipAmountSats = 5L,
+            context, 75L, "points", 75L, null, null, "75 POINTS",
+            tipAmountSats = 5L, ecashUnit = "POINTS", issuerScope = issuer,
         )
-
-        PaymentsHistoryActivity.updatePendingWithLightningInfo(
-            context = context,
-            paymentId = paymentId,
-            lightningQuoteId = "quote-id",
-        )
-        PaymentsHistoryActivity.completePendingPayment(
-            context = context,
-            paymentId = paymentId,
-            token = "token",
-            paymentType = PaymentHistoryEntry.TYPE_CASHU,
-            mintUrl = issuer,
-        )
+        PaymentsHistoryActivity.updatePendingWithLightningInfo(context, paymentId, lightningQuoteId = "quote-id")
+        PaymentsHistoryActivity.completePendingPayment(context, paymentId, "token", PaymentHistoryEntry.TYPE_CASHU, issuer)
 
         val entry = PaymentsHistoryActivity.getPaymentHistory(context).single()
-        assertEquals("points", entry.getUnit())
-        assertEquals(issuer, entry.issuerScope)
+        assertEquals("points" to issuer, entry.getUnit() to entry.issuerScope)
         assertTrue(entry.getTipDisplayString().contains("POINTS"))
         val resumeIntent = PaymentIntentFactory.createResumePaymentIntent(context, entry)
-        assertEquals(
-            issuer,
-            resumeIntent.getStringExtra(PaymentRequestActivity.EXTRA_PAYMENT_ISSUER_SCOPE),
-        )
+        assertEquals(issuer, resumeIntent.getStringExtra(PaymentRequestActivity.EXTRA_PAYMENT_ISSUER_SCOPE))
     }
 
     @Test

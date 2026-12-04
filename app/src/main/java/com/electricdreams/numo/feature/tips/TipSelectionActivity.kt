@@ -157,20 +157,14 @@ class TipSelectionActivity : AppCompatActivity() {
         paymentAmountSats = intent.getLongExtra(EXTRA_PAYMENT_AMOUNT, 0)
         formattedAmount = intent.getStringExtra(EXTRA_FORMATTED_AMOUNT) ?: ""
         checkoutBasketJson = intent.getStringExtra(EXTRA_CHECKOUT_BASKET_JSON)
-        paymentIssuerScope = intent.getStringExtra(PaymentRequestActivity.EXTRA_PAYMENT_ISSUER_SCOPE)
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
+        paymentIssuerScope = intent.getStringExtra(PaymentRequestActivity.EXTRA_PAYMENT_ISSUER_SCOPE)?.trim()?.takeIf { it.isNotEmpty() }
         savedBasketId = intent.getStringExtra(PaymentRequestActivity.EXTRA_SAVED_BASKET_ID)
-        val rawPaymentUnit = intent.getStringExtra(EXTRA_PAYMENT_UNIT)
-            ?: MintManager.getInstance(this).getPreferredUnit()
-        val resolvedUnit = UnitId.ofOrNull(rawPaymentUnit)
-        if (resolvedUnit == null || resolvedUnit.isReserved) {
+        val rawPaymentUnit = intent.getStringExtra(EXTRA_PAYMENT_UNIT) ?: MintManager.getInstance(this).getPreferredUnit()
+        paymentUnit = UnitId.ofUsableOrNull(rawPaymentUnit) ?: run {
             Log.e(TAG, "Invalid payment unit: $rawPaymentUnit")
-            Toast.makeText(this, R.string.payment_request_error_invalid_amount, Toast.LENGTH_SHORT)
-                .show()
+            Toast.makeText(this, R.string.payment_request_error_invalid_amount, Toast.LENGTH_SHORT).show()
             return false
         }
-        paymentUnit = resolvedUnit
 
         // Parse entry currency
         val parsedAmount = if (isCustomUnit) null else Amount.parse(formattedAmount)
@@ -322,17 +316,12 @@ class TipSelectionActivity : AppCompatActivity() {
         percentageText.text = getString(R.string.tip_percentage_format, percentage)
         
         // Calculate tip and total
-        val tipAndTotal = runCatching {
+        val (tipSats, totalSats) = runCatching {
             val tip = TipAmountCalculator.percentageTip(paymentAmountSats, percentage)
             tip to TipAmountCalculator.total(paymentAmountSats, tip)
-        }.getOrNull()
-        if (tipAndTotal == null) {
-            totalText.text = "—"
-            button.isEnabled = false
-            button.alpha = 0.4f
-            return button
+        }.getOrNull() ?: run {
+            totalText.text = "—"; button.isEnabled = false; button.alpha = 0.4f; return button
         }
-        val (tipSats, totalSats) = tipAndTotal
         totalText.text = formatTotalAmount(totalSats)
         totalText.visibility = View.VISIBLE
 
@@ -347,10 +336,7 @@ class TipSelectionActivity : AppCompatActivity() {
 
     private fun formatTotalAmount(totalSats: Long): String {
         return if (isCustomUnit) {
-            UnitAmountFormatter.formatAtomic(
-                totalSats,
-                UnitDescriptor.defaultFor(paymentUnit),
-            )
+            UnitAmountFormatter.formatAtomic(totalSats, paymentUnit)
         } else if (entryCurrency == Currency.BTC) {
             Amount(totalSats, Currency.BTC).toString()
         } else {
@@ -529,14 +515,10 @@ class TipSelectionActivity : AppCompatActivity() {
         calculateCustomTip()
     }
 
-    private fun maxInputFractionDigits(): Int {
-        return if (isCustomUnit) {
-            UnitDescriptor.defaultFor(paymentUnit).fractionDigits
-        } else if (customInputIsBtc) {
-            0
-        } else {
-            2
-        }
+    private fun maxInputFractionDigits(): Int = when {
+        isCustomUnit -> UnitDescriptor.defaultFor(paymentUnit).fractionDigits
+        customInputIsBtc -> 0
+        else -> 2
     }
 
     private fun updateCustomAmountDisplay() {
@@ -588,11 +570,7 @@ class TipSelectionActivity : AppCompatActivity() {
             val inputValue = customInputValue.toDouble()
             
             selectedTipSats = if (isCustomUnit) {
-                AtomicAmount.fromMajorUnits(
-                    value = BigDecimal(customInputValue),
-                    asset = AssetId.global(paymentUnit),
-                    descriptor = UnitDescriptor.defaultFor(paymentUnit),
-                ).value
+                AtomicAmount.fromMajorUnits(BigDecimal(customInputValue), AssetId.global(paymentUnit), UnitDescriptor.defaultFor(paymentUnit)).value
             } else if (customInputIsBtc) {
                 inputValue.toLong() // Direct sats
             } else {
@@ -946,22 +924,15 @@ class TipSelectionActivity : AppCompatActivity() {
     }
 
     private fun proceedToPayment() {
-        val totalAmountSats = runCatching {
-            TipAmountCalculator.total(paymentAmountSats, selectedTipSats)
-        }.getOrElse { error ->
-            Log.e(TAG, "Payment total overflow", error)
-            Toast.makeText(
-                this,
-                R.string.checkout_unit_amount_too_large,
-                Toast.LENGTH_LONG,
-            ).show()
+        val totalAmountSats = runCatching { TipAmountCalculator.total(paymentAmountSats, selectedTipSats) }.getOrElse {
+            Log.e(TAG, "Payment total overflow", it)
+            Toast.makeText(this, R.string.checkout_unit_amount_too_large, Toast.LENGTH_LONG).show()
             return
         }
         
         // Validate total against mint limits (base + tip)
         val mintManager = MintManager.getInstance(this)
-        val preferredMint = paymentIssuerScope
-            ?: mintManager.getPreferredLightningMint(paymentUnit.value)
+        val preferredMint = paymentIssuerScope ?: mintManager.getPreferredLightningMint(paymentUnit.value)
         
         if (preferredMint != null) {
             // Get raw mint info and parse limits directly
@@ -995,22 +966,11 @@ class TipSelectionActivity : AppCompatActivity() {
 
     private fun handleLimitsCheckAndProceed(limits: CashuWalletManager.MintLimits?, totalAmountSats: Long) {
         if (limits != null) {
-            val limitCheck = MintLimitChecker.checkMintLimitsWithTip(
-                paymentAmountSats,
-                selectedTipSats,
-                limits,
-                paymentUnit.value,
-            )
+            val limitCheck = MintLimitChecker.checkMintLimitsWithTip(paymentAmountSats, selectedTipSats, limits, paymentUnit.value)
             if (!limitCheck.isValid) {
                 val errorMsg = when (limitCheck.limitType) {
-                    MintLimitChecker.LimitType.MAX -> getString(
-                        R.string.pos_charge_button_max_limit,
-                        formatPaymentAtomic(limitCheck.maxAmount ?: 0L),
-                    )
-                    MintLimitChecker.LimitType.MIN -> getString(
-                        R.string.pos_charge_button_min_limit,
-                        formatPaymentAtomic(limitCheck.minAmount ?: 0L),
-                    )
+                    MintLimitChecker.LimitType.MAX -> getString(R.string.pos_charge_button_max_limit, UnitAmountFormatter.formatAtomic(limitCheck.maxAmount ?: 0L, paymentUnit))
+                    MintLimitChecker.LimitType.MIN -> getString(R.string.pos_charge_button_min_limit, UnitAmountFormatter.formatAtomic(limitCheck.minAmount ?: 0L, paymentUnit))
                     else -> getString(R.string.pos_charge_button_mint_disabled)
                 }
                 Toast.makeText(this@TipSelectionActivity, errorMsg, Toast.LENGTH_LONG).show()
@@ -1021,18 +981,10 @@ class TipSelectionActivity : AppCompatActivity() {
         continuePaymentWithAmount(totalAmountSats)
     }
 
-    private fun formatPaymentAtomic(value: Long): String = UnitAmountFormatter.formatAtomic(
-        value,
-        UnitDescriptor.defaultFor(paymentUnit),
-    )
-
     private fun continuePaymentWithAmount(totalAmountSats: Long) {
         // Calculate new formatted amount (total)
         val newFormattedAmount = if (isCustomUnit) {
-            UnitAmountFormatter.formatAtomic(
-                totalAmountSats,
-                UnitDescriptor.defaultFor(paymentUnit),
-            )
+            UnitAmountFormatter.formatAtomic(totalAmountSats, paymentUnit)
         } else if (entryCurrency == Currency.BTC) {
             Amount(totalAmountSats, Currency.BTC).toString()
         } else {
@@ -1054,9 +1006,7 @@ class TipSelectionActivity : AppCompatActivity() {
         val intent = Intent(this, PaymentRequestActivity::class.java).apply {
             putExtra(PaymentRequestActivity.EXTRA_PAYMENT_AMOUNT, totalAmountSats)
             putExtra(PaymentRequestActivity.EXTRA_PAYMENT_UNIT, paymentUnit.value)
-            paymentIssuerScope?.let {
-                putExtra(PaymentRequestActivity.EXTRA_PAYMENT_ISSUER_SCOPE, it)
-            }
+            paymentIssuerScope?.let { putExtra(PaymentRequestActivity.EXTRA_PAYMENT_ISSUER_SCOPE, it) }
             putExtra(PaymentRequestActivity.EXTRA_FORMATTED_AMOUNT, newFormattedAmount)
             putExtra(EXTRA_TIP_AMOUNT_SATS, selectedTipSats)
             putExtra(EXTRA_TIP_PERCENTAGE, selectedTipPercentage)
@@ -1065,9 +1015,7 @@ class TipSelectionActivity : AppCompatActivity() {
             checkoutBasketJson?.let {
                 putExtra(PaymentRequestActivity.EXTRA_CHECKOUT_BASKET_JSON, it)
             }
-            savedBasketId?.let {
-                putExtra(PaymentRequestActivity.EXTRA_SAVED_BASKET_ID, it)
-            }
+            savedBasketId?.let { putExtra(PaymentRequestActivity.EXTRA_SAVED_BASKET_ID, it) }
         }
         
         startActivityForResultCompat(intent, REQUEST_CODE_PAYMENT)
