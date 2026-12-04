@@ -130,6 +130,11 @@ class WithdrawWorstCaseRenderTest {
         confirm("confirm_small_refused", 999_999_999, 999_999_999, LONG_INVOICE, showFrom = true, fee = 9_999_999, state = "REFUSED")
 
     @Test
+    @Config(qualifiers = "w320dp-h568dp-xhdpi", fontScale = 1.3f)
+    fun `confirm an ecash token on a small phone at a large font`() =
+        confirm("confirm_small_ecash", 123_456_789, 123_456_799, "", showFrom = true, fee = 0, ecash = true)
+
+    @Test
     @Config(qualifiers = "w411dp-h914dp-night-xxhdpi")
     fun `confirm in dark, still sending`() =
         confirm("confirm_dark_pending", 1_500, 4_001, DEMO_ADDRESS, showFrom = false, fee = 20, state = "PENDING")
@@ -142,11 +147,16 @@ class WithdrawWorstCaseRenderTest {
         val intent = Intent(context, WithdrawLightningActivity::class.java)
             .putExtra(WithdrawLightningActivity.EXTRA_AMOUNT, 999_999_999L)
             .putExtra(WithdrawLightningActivity.EXTRA_CURRENT, LONG_INVOICE)
+            .putExtra(
+                WithdrawLightningActivity.EXTRA_CONFIRM_ARGS,
+                WithdrawConfirmActivity.args(LONG_NAME_MINT, 999_999_999L, 999_999_999L, showFrom = true)
+            )
         ActivityScenario.launch<WithdrawLightningActivity>(intent).use { scenario ->
             idle()
             scenario.onActivity { activity ->
                 save(activity, "to_small_worst")
                 assertOnScreen(activity, activity.findViewById(R.id.next_button))
+                assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.ecash_row).visibility)
             }
         }
     }
@@ -195,7 +205,6 @@ class WithdrawWorstCaseRenderTest {
                 val room = amount.width - amount.totalPaddingLeft - amount.totalPaddingRight
                 assertTrue("$name: amount fits", amount.paint.measureText(amount.text.toString()) <= room + 1)
                 assertOnScreen(activity, activity.findViewById(R.id.next_button))
-                assertOnScreen(activity, activity.findViewById(R.id.ecash_button))
                 val keypad = activity.findViewById<GridLayout>(R.id.keypad)
                 (0 until keypad.childCount).forEach { assertOnScreen(activity, keypad.getChildAt(it)) }
             }
@@ -210,6 +219,7 @@ class WithdrawWorstCaseRenderTest {
         showFrom: Boolean,
         fee: Long,
         state: String = "READY",
+        ecash: Boolean = false,
     ) {
         MintManager.getInstance(context).setMintInfo(LONG_NAME_MINT, "{\"name\":\"${NAMES[LONG_NAME_MINT]}\"}")
         // Robolectric draws no frames, so a smooth scroll would never get anywhere; with
@@ -218,7 +228,7 @@ class WithdrawWorstCaseRenderTest {
         // A mint that never answers: the quote this screen asks for is set by hand below.
         ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", mock<WalletRepository>())
         val intent = WithdrawConfirmActivity.intent(
-            context, WithdrawConfirmActivity.args(LONG_NAME_MINT, amount, balance, showFrom), destination
+            context, WithdrawConfirmActivity.args(LONG_NAME_MINT, amount, balance, showFrom), destination, ecash
         )
         ActivityScenario.launch<WithdrawConfirmActivity>(intent).use { scenario ->
             settle()
@@ -238,6 +248,7 @@ class WithdrawWorstCaseRenderTest {
                 val room = amountText.width - amountText.totalPaddingLeft - amountText.totalPaddingRight
                 assertTrue("$name: amount fits", amountText.paint.measureText(amountText.text.toString()) <= room + 1)
                 assertOnScreen(activity, activity.findViewById(R.id.send_button))
+                if (ecash) assertOnScreen(activity, activity.findViewById(R.id.ecash_note))
                 // An outcome is scrolled into view on a small phone, so the button's label
                 // never arrives without its reason; otherwise the rows lead.
                 val card = activity.findViewById<View>(R.id.status_card)

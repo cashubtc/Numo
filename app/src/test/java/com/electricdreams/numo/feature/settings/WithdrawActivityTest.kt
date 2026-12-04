@@ -62,7 +62,6 @@ class WithdrawActivityTest {
         launch { activity ->
             assertEquals(View.INVISIBLE, activity.findViewById<View>(R.id.available_text).visibility)
             assertFalse(button(activity, R.id.next_button).isEnabled)
-            assertFalse(button(activity, R.id.ecash_button).isEnabled)
         }
     }
 
@@ -80,7 +79,6 @@ class WithdrawActivityTest {
 
             assertEquals(sats(1_500), text(activity, R.id.amount_text))
             assertTrue(button(activity, R.id.next_button).isEnabled)
-            assertTrue(button(activity, R.id.ecash_button).isEnabled)
         }
     }
 
@@ -109,7 +107,15 @@ class WithdrawActivityTest {
                 text(activity, R.id.available_text)
             )
             assertFalse(button(activity, R.id.next_button).isEnabled)
-            assertFalse(button(activity, R.id.ecash_button).isEnabled)
+        }
+    }
+
+    @Test
+    fun `the only way on is Next`() {
+        launch { activity ->
+            val actions = activity.findViewById<android.view.ViewGroup>(R.id.action_bar)
+            assertEquals(1, actions.childCount)
+            assertEquals(R.id.next_button, actions.getChildAt(0).id)
         }
     }
 
@@ -129,7 +135,7 @@ class WithdrawActivityTest {
     }
 
     @Test
-    fun `Next with a saved address opens the confirm screen`() {
+    fun `Next with a saved address still asks where, with it filled in`() {
         withBalance(4_001)
         LightningAddressManager.getInstance(context).setLightningAddress("shop@wallet.com")
 
@@ -141,11 +147,33 @@ class WithdrawActivityTest {
             button(activity, R.id.next_button).performClick()
 
             val started = shadowOf(activity).nextStartedActivity
-            assertEquals(WithdrawConfirmActivity::class.java.name, started.component?.className)
-            assertEquals("shop@wallet.com", started.getStringExtra(WithdrawConfirmActivity.EXTRA_DESTINATION))
-            assertEquals(100L, started.getLongExtra(WithdrawConfirmActivity.EXTRA_AMOUNT, 0))
-            assertEquals(4_001L, started.getLongExtra(WithdrawConfirmActivity.EXTRA_BALANCE, 0))
+            assertEquals(WithdrawLightningActivity::class.java.name, started.component?.className)
+            assertEquals("shop@wallet.com", started.getStringExtra(WithdrawLightningActivity.EXTRA_CURRENT))
+            assertEquals(4_001L, started.getBundleExtra(WithdrawLightningActivity.EXTRA_CONFIRM_ARGS)?.getLong(WithdrawConfirmActivity.EXTRA_BALANCE))
             assertEquals(null, shadowOf(activity).nextStartedActivity)
+        }
+    }
+
+    @Test
+    fun `Next with a destination chosen here goes straight to confirm`() {
+        withBalance(4_001)
+
+        launch { activity ->
+            awaitBalance(activity)
+            ReflectionHelpers.callInstanceMethod<Unit>(
+                activity, "useDestination",
+                ReflectionHelpers.ClassParameter.from(
+                    WithdrawDestination::class.java,
+                    WithdrawDestination.LightningAddress("till@wallet.com")
+                )
+            )
+            press(activity, "1", "0", "0")
+            button(activity, R.id.next_button).performClick()
+
+            val started = shadowOf(activity).nextStartedActivity
+            assertEquals(WithdrawConfirmActivity::class.java.name, started.component?.className)
+            assertEquals("till@wallet.com", started.getStringExtra(WithdrawConfirmActivity.EXTRA_DESTINATION))
+            assertEquals(100L, started.getLongExtra(WithdrawConfirmActivity.EXTRA_AMOUNT, 0))
         }
     }
 

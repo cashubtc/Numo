@@ -30,7 +30,6 @@
     <string name="withdraw_send_amount">Enviar %1$s</string>
     <string name="withdraw_sending">Enviando…</string>
     <string name="withdraw_failed_title">El pago no se completó</string>
-    <string name="withdraw_failed_body">La mint no pudo completar este pago. Inténtalo de nuevo o vuelve y cambia el destino.</string>
     <string name="withdraw_try_again">Intentar de nuevo</string>
     <string name="withdraw_pending_title">Aún enviando</string>
     <string name="withdraw_pending_body">El pago aún no se ha liquidado y todavía puede completarse. Revisa tu cartera antes de volver a enviar.</string>
@@ -38,9 +37,9 @@
     <string name="withdraw_ecash_title">Exportar como ecash</string>
     <string name="withdraw_ecash_create">Crear token</string>
     <string name="withdraw_ecash_creating">Creando token…</string>
-    <string name="withdraw_ecash_confirm_title">¿Crear un token de %1$s?</string>
     <string name="withdraw_ecash_confirm_message">Sale de tu saldo ahora. Cualquiera con el token puede reclamarlo, así que compártelo solo con la persona a la que va dirigido.</string>
     <string name="withdraw_ecash_result_caption">Token de ecash</string>
+    <string name="withdraw_to_ecash_subtitle">En lugar de Lightning, un token para escanear o compartir</string>
     <string name="withdraw_ecash_share">Compartir token</string>
     <string name="withdraw_ecash_copy">Copiar</string>
     <string name="withdraw_ecash_saved_note">También se guardó en Actividad.</string>
@@ -71,7 +70,6 @@
     <string name="withdraw_sent_to_invoice">Enviado a una factura Lightning</string>
     <string name="withdraw_sent_fee">Comisión de red: %1$s</string>
     <string name="withdraw_next">Siguiente</string>
-    <string name="withdraw_ecash_button">Ecash</string>
     <string name="withdraw_available">%1$s disponibles</string>
     <string name="withdraw_available_in">%1$s en %2$s</string>
     <string name="withdraw_source_option">%1$s, %2$s</string>

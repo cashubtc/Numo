@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Confirm a withdrawal on its own screen, after the keypad (and the To step when there is no
-     saved address): the amount as the headline, the record's rows (To changes the destination),
-     any outcome in the attention card under them, and one button that says what happens. The
-     card opens into the space above the button, so nothing on the screen moves for it. -->
+<!-- Confirm a withdrawal on its own screen, after the To step: the amount as the headline, the
+     record's rows (To changes the destination), any outcome in the attention card under them,
+     and one button that says what happens. The card opens into the space above the button, so
+     nothing on the screen moves for it. An ecash token has no fee or total, and the line over
+     its button says what a token means. -->
 <com.electricdreams.numo.ui.components.SettingsPageLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -153,7 +154,9 @@
 
                     </LinearLayout>
 
+                    <!-- Fee and total: over Lightning only -->
                     <LinearLayout
+                        android:id="@+id/fee_row"
                         style="@style/Widget.Numo.WithdrawDetailRow"
                         android:screenReaderFocusable="true">
 
@@ -191,6 +194,7 @@
                     </LinearLayout>
 
                     <LinearLayout
+                        android:id="@+id/total_row"
                         style="@style/Widget.Numo.WithdrawDetailRow"
                         android:screenReaderFocusable="true">
 
@@ -280,12 +284,25 @@
 
         </ScrollView>
 
-        <FrameLayout
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:orientation="vertical"
             android:paddingHorizontal="@dimen/settings_page_margin"
             android:paddingTop="@dimen/space_m"
             android:paddingBottom="@dimen/space_l">
+
+            <!-- A token is a bearer note: said right over Create token, never scrolled away -->
+            <TextView
+                android:id="@+id/ecash_note"
+                style="@style/Text.SettingsCaption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_m"
+                android:gravity="center"
+                android:text="@string/withdraw_ecash_confirm_message"
+                android:visibility="gone"
+                tools:visibility="visible" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/send_button"
@@ -295,7 +312,7 @@
                 android:accessibilityLiveRegion="polite"
                 tools:text="Send 1,500 sat" />
 
-        </FrameLayout>
+        </LinearLayout>
 
     </LinearLayout>
 

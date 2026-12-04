@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Withdraw opens on the amount, as Cash App's money flows do, typed on Numo's own POS keys.
-     The balance sits above it, auto-withdraw's state under it; Next asks where, Ecash makes a
-     token. Scan in the top bar goes straight to an invoice. -->
+     The balance sits above it, auto-withdraw's state under it, and Next asks where it goes.
+     Scan in the top bar goes straight to an invoice. -->
 <com.electricdreams.numo.ui.components.SettingsPageLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -150,38 +150,23 @@
 
         </androidx.constraintlayout.widget.ConstraintLayout>
 
-        <LinearLayout
+        <!-- One way on: Next asks where (a Lightning address, an invoice, or an ecash token) -->
+        <FrameLayout
             android:id="@+id/action_bar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:baselineAligned="false"
-            android:orientation="horizontal"
             android:paddingHorizontal="@dimen/settings_page_margin"
             android:paddingTop="@dimen/space_s"
             android:paddingBottom="@dimen/space_l">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/ecash_button"
-                style="@style/Widget.Button.Secondary.Outlined"
-                android:layout_width="0dp"
-                android:layout_height="@dimen/button_height"
-                android:layout_marginEnd="@dimen/space_xs"
-                android:layout_weight="1"
-                android:text="@string/withdraw_ecash_button"
-                android:textAppearance="@style/Text.Button"
-                android:textColor="@color/text_button_primary"
-                android:textSize="16sp" />
-
-            <com.google.android.material.button.MaterialButton
                 android:id="@+id/next_button"
                 style="@style/Widget.Button.Primary.Green"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="@dimen/button_height"
-                android:layout_marginStart="@dimen/space_xs"
-                android:layout_weight="1"
                 android:text="@string/withdraw_next" />
 
-        </LinearLayout>
+        </FrameLayout>
 
     </LinearLayout>
 

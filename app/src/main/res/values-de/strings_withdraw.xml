@@ -30,7 +30,6 @@
     <string name="withdraw_send_amount">%1$s senden</string>
     <string name="withdraw_sending">Wird gesendet…</string>
     <string name="withdraw_failed_title">Zahlung nicht durchgegangen</string>
-    <string name="withdraw_failed_body">Die Mint konnte diese Zahlung nicht ausführen. Versuche es erneut oder geh zurück und ändere das Ziel.</string>
     <string name="withdraw_try_again">Erneut versuchen</string>
     <string name="withdraw_pending_title">Wird noch gesendet</string>
     <string name="withdraw_pending_body">Die Zahlung ist noch nicht abgeschlossen und kann noch durchgehen. Prüfe dein Wallet, bevor du erneut sendest.</string>
@@ -38,9 +37,9 @@
     <string name="withdraw_ecash_title">Als Ecash exportieren</string>
     <string name="withdraw_ecash_create">Token erstellen</string>
     <string name="withdraw_ecash_creating">Token wird erstellt…</string>
-    <string name="withdraw_ecash_confirm_title">Token über %1$s erstellen?</string>
     <string name="withdraw_ecash_confirm_message">Der Betrag verlässt sofort dein Guthaben. Jeder mit dem Token kann ihn einlösen – teile ihn nur mit der Person, für die er bestimmt ist.</string>
     <string name="withdraw_ecash_result_caption">Ecash-Token</string>
+    <string name="withdraw_to_ecash_subtitle">Statt Lightning ein Token zum Scannen oder Teilen</string>
     <string name="withdraw_ecash_share">Token teilen</string>
     <string name="withdraw_ecash_copy">Kopieren</string>
     <string name="withdraw_ecash_saved_note">Auch in Aktivität gespeichert.</string>
@@ -70,7 +69,6 @@
     <string name="withdraw_sent_to_invoice">An eine Lightning-Rechnung gesendet</string>
     <string name="withdraw_sent_fee">Netzwerkgebühr: %1$s</string>
     <string name="withdraw_next">Weiter</string>
-    <string name="withdraw_ecash_button">Ecash</string>
     <string name="withdraw_available">%1$s verfügbar</string>
     <string name="withdraw_available_in">%1$s bei %2$s</string>
     <string name="withdraw_source_option">%1$s, %2$s</string>

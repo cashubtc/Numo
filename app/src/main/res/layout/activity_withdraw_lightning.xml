@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Where the withdrawal goes, asked only when there is no saved address or the merchant taps
-     To on the confirm screen. The amount already typed heads the screen, as Cash App's To step
-     does; one field takes an address or an invoice, with Paste and Scan under it. Autofill is
-     off for the field: it would offer the merchant's own email addresses, not wallets. -->
+<!-- Where the withdrawal goes, after the keypad's Next (the saved address filled in) or To on
+     the confirm screen. The amount already typed heads the screen, as Cash App's To step does;
+     one field takes an address or an invoice, with Paste and Scan under it, and an ecash token
+     is the other way to send it. Autofill is off for the field: it would offer the merchant's
+     own email addresses, not wallets. -->
 <com.electricdreams.numo.ui.components.SettingsPageLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -110,6 +111,50 @@
                         app:iconGravity="textStart"
                         app:iconSize="18dp"
                         app:iconTint="@color/color_text_secondary" />
+
+                </LinearLayout>
+
+                <!-- Or not over Lightning at all: a token to scan or share, offered when
+                     there is an amount to make one for -->
+                <LinearLayout
+                    android:id="@+id/ecash_row"
+                    style="@style/Widget.Numo.WithdrawDetailRow"
+                    android:layout_marginTop="@dimen/space_l"
+                    android:background="@drawable/bg_row_ripple"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:visibility="gone"
+                    tools:visibility="visible">
+
+                    <ImageView
+                        style="@style/Widget.Numo.WithdrawDetailIcon"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_qr_code" />
+
+                    <LinearLayout style="@style/Widget.Numo.WithdrawDetailText">
+
+                        <TextView
+                            style="@style/Text.BodyBold"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/withdraw_ecash_result_caption" />
+
+                        <TextView
+                            style="@style/Text.Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/row_subtitle_gap"
+                            android:text="@string/withdraw_to_ecash_subtitle" />
+
+                    </LinearLayout>
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginStart="@dimen/space_s"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_chevron_forward"
+                        app:tint="@color/color_text_tertiary" />
 
                 </LinearLayout>
 
