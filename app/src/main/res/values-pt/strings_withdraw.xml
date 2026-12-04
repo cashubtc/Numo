@@ -86,7 +86,7 @@
     <string name="withdraw_insufficient_title">Não cobre a taxa</string>
     <string name="withdraw_quote_failed_title">Não foi possível obter uma cotação</string>
     <string name="withdraw_quote_failed_body">A mint não respondeu. Tente novamente em instantes.</string>
-    <string name="withdraw_failed_body_sheet">A mint não conseguiu concluir este pagamento. Tente novamente, ou toque em Para e envie para outro destino.</string>
+    <string name="withdraw_failed_body_confirm">A mint não conseguiu concluir este pagamento. Tente novamente, ou toque em Para e envie para outro destino.</string>
     <string name="withdraw_to_amount_header">Enviando %1$s</string>
     <string name="withdraw_fee_unknown">Desconhecida</string>
     <string name="withdraw_scan">Ler QR</string>

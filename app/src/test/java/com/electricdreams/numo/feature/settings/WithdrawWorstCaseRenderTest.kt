@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Looper
+import android.provider.Settings
 import android.view.View
 import android.widget.Button
 import android.widget.GridLayout
@@ -114,19 +115,24 @@ class WithdrawWorstCaseRenderTest {
         keypad("keypad_dark_worst", WORST_MINTS, type = "999999999", destination = LONG_ADDRESS)
     }
 
-    // ── Confirm sheet ─────────────────────────────────────────────────────────
+    // ── Confirm ───────────────────────────────────────────────────────────────
 
     @Test
-    fun `confirm sheet with demo data`() = sheet("sheet_demo", 1_500, 4_001, DEMO_ADDRESS, showFrom = false, fee = 20)
+    fun `confirm with demo data`() = confirm("confirm_demo", 1_500, 4_001, DEMO_ADDRESS, showFrom = false, fee = 20)
 
     @Test
-    fun `confirm sheet with the worst case`() =
-        sheet("sheet_worst", 123_456_789, 123_456_799, LONG_ADDRESS, showFrom = true, fee = 2_469_136, state = "INSUFFICIENT")
+    fun `confirm with the worst case`() =
+        confirm("confirm_worst", 123_456_789, 123_456_799, LONG_ADDRESS, showFrom = true, fee = 2_469_136, state = "INSUFFICIENT")
 
     @Test
     @Config(qualifiers = "w320dp-h568dp-xhdpi", fontScale = 1.3f)
-    fun `confirm sheet on a small phone at a large font, refused`() =
-        sheet("sheet_small_refused", 999_999_999, 999_999_999, LONG_INVOICE, showFrom = true, fee = 9_999_999, state = "REFUSED")
+    fun `confirm on a small phone at a large font, refused`() =
+        confirm("confirm_small_refused", 999_999_999, 999_999_999, LONG_INVOICE, showFrom = true, fee = 9_999_999, state = "REFUSED")
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-night-xxhdpi")
+    fun `confirm in dark, still sending`() =
+        confirm("confirm_dark_pending", 1_500, 4_001, DEMO_ADDRESS, showFrom = false, fee = 20, state = "PENDING")
 
     // ── To, Sent ──────────────────────────────────────────────────────────────
 
@@ -196,7 +202,7 @@ class WithdrawWorstCaseRenderTest {
         }
     }
 
-    private fun sheet(
+    private fun confirm(
         name: String,
         amount: Long,
         balance: Long,
@@ -205,31 +211,37 @@ class WithdrawWorstCaseRenderTest {
         fee: Long,
         state: String = "READY",
     ) {
-        withBalances(mapOf(LONG_NAME_MINT to balance))
-        ActivityScenario.launch<WithdrawActivity>(Intent(context, WithdrawActivity::class.java)).use { scenario ->
+        MintManager.getInstance(context).setMintInfo(LONG_NAME_MINT, "{\"name\":\"${NAMES[LONG_NAME_MINT]}\"}")
+        // Robolectric draws no frames, so a smooth scroll would never get anywhere; with
+        // animations off the outcome is scrolled into view at once, as it ends up on a device.
+        Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        // A mint that never answers: the quote this screen asks for is set by hand below.
+        ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", mock<WalletRepository>())
+        val intent = WithdrawConfirmActivity.intent(
+            context, WithdrawConfirmActivity.args(LONG_NAME_MINT, amount, balance, showFrom), destination
+        )
+        ActivityScenario.launch<WithdrawConfirmActivity>(intent).use { scenario ->
             settle()
             scenario.onActivity { activity ->
-                WithdrawConfirmSheet.newInstance(LONG_NAME_MINT, amount, balance, destination, showFrom)
-                    .show(activity.supportFragmentManager, WithdrawConfirmSheet.TAG)
-            }
-            settle()
-            scenario.onActivity { activity ->
-                val sheet = activity.supportFragmentManager.findFragmentByTag(WithdrawConfirmSheet.TAG) as WithdrawConfirmSheet
-                ReflectionHelpers.setField(sheet, "feeReserve", fee)
-                val states = Class.forName("${WithdrawConfirmSheet::class.java.name}\$State").enumConstants
+                ReflectionHelpers.setField(activity, "feeReserve", fee)
+                val states = Class.forName("${WithdrawConfirmActivity::class.java.name}\$State").enumConstants
                 ReflectionHelpers.callInstanceMethod<Unit>(
-                    sheet, "setState",
+                    activity, "setState",
                     ReflectionHelpers.ClassParameter(states.first().javaClass, states.first { (it as Enum<*>).name == state })
                 )
             }
             settle()
             scenario.onActivity { activity ->
-                val sheet = activity.supportFragmentManager.findFragmentByTag(WithdrawConfirmSheet.TAG) as WithdrawConfirmSheet
-                val window = sheet.dialog?.window ?: error("No sheet window")
-                save(window.decorView, name)
-                assertEquals(name, 1, sheet.requireView().findViewById<TextView>(R.id.amount_text).lineCount)
-                val send = sheet.requireView().findViewById<Button>(R.id.send_button)
-                assertTrue("$name: send button laid out", send.width > 0 && send.height > 0)
+                save(activity, name)
+                val amountText = activity.findViewById<TextView>(R.id.amount_text)
+                assertEquals(name, 1, amountText.lineCount)
+                val room = amountText.width - amountText.totalPaddingLeft - amountText.totalPaddingRight
+                assertTrue("$name: amount fits", amountText.paint.measureText(amountText.text.toString()) <= room + 1)
+                assertOnScreen(activity, activity.findViewById(R.id.send_button))
+                // An outcome is scrolled into view on a small phone, so the button's label
+                // never arrives without its reason; otherwise the rows lead.
+                val card = activity.findViewById<View>(R.id.status_card)
+                assertOnScreen(activity, if (card.visibility == View.VISIBLE) card else activity.findViewById(R.id.to_row))
             }
         }
     }

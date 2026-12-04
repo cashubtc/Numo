@@ -86,7 +86,7 @@
     <string name="withdraw_insufficient_title">No alcanza para la comisión</string>
     <string name="withdraw_quote_failed_title">No se pudo obtener una cotización</string>
     <string name="withdraw_quote_failed_body">La mint no respondió. Vuelve a intentarlo en un momento.</string>
-    <string name="withdraw_failed_body_sheet">La mint no pudo completar este pago. Vuelve a intentarlo, o toca Para y envíalo a otro destino.</string>
+    <string name="withdraw_failed_body_confirm">La mint no pudo completar este pago. Vuelve a intentarlo, o toca Para y envíalo a otro destino.</string>
     <string name="withdraw_to_amount_header">Enviando %1$s</string>
     <string name="withdraw_fee_unknown">Desconocida</string>
     <string name="withdraw_scan">Escanear</string>

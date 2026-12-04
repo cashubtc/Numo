@@ -1,61 +1,62 @@
 package com.electricdreams.numo.feature.settings
 
-import android.content.DialogInterface
+import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Bundle
 import android.util.Log
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import android.view.animation.PathInterpolator
-import android.widget.FrameLayout
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.HapticFeedbackConstantsCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.cashudevkit.MeltQuote
 
 import com.electricdreams.numo.R
+import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.dev.WalletLogger
+import com.electricdreams.numo.core.update.holdPaymentScreen
 import com.electricdreams.numo.core.update.launchPaymentOperation
 import com.electricdreams.numo.core.util.LightningAddressManager
 import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
-import com.electricdreams.numo.databinding.SheetWithdrawConfirmBinding
+import com.electricdreams.numo.databinding.ActivityWithdrawConfirmBinding
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
 import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
+import com.electricdreams.numo.ui.util.applySettingsWindowInsets
 import com.electricdreams.numo.ui.util.isAnimationEnabled
 
 /**
- * Confirms a withdrawal over the keypad, as Cash App confirms a cash-out. It fetches the fee as
- * it opens, sends in place, and keeps every outcome in the sheet: a refusal offers Try again, and
- * once a payment might have left (pending, or the mint stopped answering) nothing offers to send
- * again. A paid withdrawal goes on to checkout's result screen.
+ * Confirms a withdrawal on its own screen, the step after the keypad (and after To, when there
+ * is no saved address). It fetches the fee as it opens, sends in place, and keeps every outcome
+ * here: a refusal offers Try again, To sends it somewhere else, and once a payment might have
+ * left (pending, or the mint stopped answering) nothing offers to send again. A paid withdrawal
+ * goes on to checkout's result screen.
+ *
+ * The keypad hears back where the money went, and whether the withdrawal ended, so it shows
+ * the destination it ended on and starts over after a withdrawal.
  */
-class WithdrawConfirmSheet : BottomSheetDialogFragment() {
-
-    /** The keypad screen, which owns the amount and the destination. */
-    interface Host {
-        fun onChangeDestination()
-        fun onWithdrawalFinished()
-    }
+class WithdrawConfirmActivity : AppCompatActivity() {
 
     private enum class State { QUOTING, QUOTE_FAILED, INSUFFICIENT, READY, SENDING, REFUSED, PENDING, UNCONFIRMED }
 
-    private var _binding: SheetWithdrawConfirmBinding? = null
-    private val binding get() = _binding!!
+    private lateinit var binding: ActivityWithdrawConfirmBinding
+    private lateinit var lightningAddressManager: LightningAddressManager
 
     private lateinit var mintUrl: String
     private lateinit var destination: WithdrawDestination
+    private var typedAmount = 0L
     private var amount = 0L
     private var balance = 0L
 
@@ -65,95 +66,85 @@ class WithdrawConfirmSheet : BottomSheetDialogFragment() {
     private var state = State.QUOTING
     private var quoteJob: Job? = null
 
-    private val host: Host? get() = activity as? Host
-
-    override fun getTheme(): Int = R.style.Theme_Numo_BottomSheet
-
-    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        _binding = SheetWithdrawConfirmBinding.inflate(inflater, container, false)
-        return binding.root
+    /** While a payment is in flight Back waits: nothing on this screen can change it. */
+    private val holdWhileSending = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = Unit
     }
 
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-        val args = requireArguments()
-        mintUrl = args.getString(ARG_MINT_URL).orEmpty()
-        amount = args.getLong(ARG_AMOUNT)
-        balance = args.getLong(ARG_BALANCE)
-        val lightningAddressManager = LightningAddressManager.getInstance(requireContext())
-        destination = WithdrawDestination.parse(args.getString(ARG_DESTINATION).orEmpty()) {
-            lightningAddressManager.isValidLightningAddress(it)
+    private val toLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val raw = result.data?.getStringExtra(WithdrawLightningActivity.EXTRA_DESTINATION)
+            if (result.resultCode != RESULT_OK || raw.isNullOrBlank()) return@registerForActivityResult
+            val parsed = parse(raw)
+            if (parsed is WithdrawDestination.Invoice || parsed is WithdrawDestination.LightningAddress) {
+                changeDestination(parsed)
+            }
         }
 
-        bindStatic(args.getBoolean(ARG_SHOW_FROM))
-        binding.closeButton.setOnClickListener { finish() }
-        binding.toRow.setOnClickListener {
-            dismiss()
-            host?.onChangeDestination()
-        }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (!holdPaymentScreen()) return
+        // Android can restore this screen without the POS having started the wallet.
+        CashuWalletManager.init(this)
+        binding = ActivityWithdrawConfirmBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        applySettingsWindowInsets(this, binding.root)
+        lightningAddressManager = LightningAddressManager.getInstance(this)
+
+        mintUrl = intent.getStringExtra(EXTRA_MINT_URL).orEmpty()
+        typedAmount = intent.getLongExtra(EXTRA_AMOUNT, 0)
+        balance = intent.getLongExtra(EXTRA_BALANCE, 0)
+        val raw = savedInstanceState?.getString(STATE_DESTINATION) ?: intent.getStringExtra(EXTRA_DESTINATION)
+        destination = parse(raw.orEmpty())
+        amount = amountFor(destination)
+
+        binding.topBar.onNavClick { onBackPressedDispatcher.onBackPressed() }
+        onBackPressedDispatcher.addCallback(this, holdWhileSending)
+        binding.toRow.setOnClickListener { openToScreen() }
         binding.sendButton.setOnClickListener { onPrimaryAction() }
+        bindStatic(intent.getBooleanExtra(EXTRA_SHOW_FROM, false))
 
         if (savedInstanceState != null) {
             quoteId = savedInstanceState.getString(STATE_QUOTE_ID)
             feeReserve = savedInstanceState.getLong(STATE_FEE_RESERVE, -1).takeIf { it >= 0 }
             historyEntryId = savedInstanceState.getString(STATE_HISTORY_ID)
             val saved = State.valueOf(savedInstanceState.getString(STATE_NAME, State.QUOTING.name))
-            // Recreated mid-send: the melt finishes in the background, but this sheet can no
+            // Recreated mid-send: the melt finishes in the background, but this screen can no
             // longer know how, so it must not offer to send again.
-            state = when (saved) {
-                State.SENDING -> State.UNCONFIRMED
-                State.QUOTING -> State.QUOTING
-                else -> saved
-            }
+            state = if (saved == State.SENDING) State.UNCONFIRMED else saved
             bindFee()
             render()
             if (state == State.QUOTING) fetchQuote()
         } else {
             render()
-            fetchQuote()
+            startQuote()
         }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        // Opens fully, with no half-open stop, like the app's other sheets.
-        (dialog as? BottomSheetDialog)?.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)
-            ?.let { sheet ->
-                BottomSheetBehavior.from(sheet).apply {
-                    skipCollapsed = true
-                    state = BottomSheetBehavior.STATE_EXPANDED
-                }
-            }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putString(STATE_DESTINATION, raw(destination))
         outState.putString(STATE_QUOTE_ID, quoteId)
         outState.putLong(STATE_FEE_RESERVE, feeReserve ?: -1)
         outState.putString(STATE_HISTORY_ID, historyEntryId)
         outState.putString(STATE_NAME, state.name)
     }
 
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
-    }
-
-    override fun onCancel(dialog: DialogInterface) {
-        super.onCancel(dialog)
-        // Swiped or tapped away after a payment may have left: the keypad starts over.
-        if (state == State.PENDING || state == State.UNCONFIRMED) host?.onWithdrawalFinished()
-    }
-
     private fun bindStatic(showFrom: Boolean) {
-        binding.amountText.text = WithdrawUi.sats(amount)
-        val priceWorker = BitcoinPriceWorker.getInstance(requireContext())
-        val fiat = priceWorker.satoshisToFiat(amount)
-        binding.fiatText.text = priceWorker.formatFiatAmount(fiat)
-        binding.fiatText.visibility = if (fiat > 0) View.VISIBLE else View.GONE
-        binding.toValue.text = destinationLabel()
         binding.fromRow.visibility = if (showFrom) View.VISIBLE else View.GONE
-        binding.fromValue.text = MintManager.getInstance(requireContext()).getMintDisplayName(mintUrl)
+        binding.fromValue.text = MintManager.getInstance(this).getMintDisplayName(mintUrl)
+        bindDestination()
+    }
+
+    /** The amount, its price and where it goes: what To can change. */
+    private fun bindDestination() {
+        binding.amountText.text = WithdrawUi.sats(amount)
+        // Without a price yet, no fiat line: "$0.00" under a real amount would be wrong.
+        val priceWorker = BitcoinPriceWorker.getInstance(this)
+        val hasPrice = priceWorker.getCurrentPrice() > 0
+        binding.fiatText.visibility = if (hasPrice) View.VISIBLE else View.INVISIBLE
+        if (hasPrice) binding.fiatText.text = priceWorker.formatFiatAmount(priceWorker.satoshisToFiat(amount))
+        binding.toValue.text = destinationLabel()
         bindFee()
     }
 
@@ -182,16 +173,48 @@ class WithdrawConfirmSheet : BottomSheetDialogFragment() {
         }
     }
 
+    // ── Destination ───────────────────────────────────────────────────────────
+
+    private fun openToScreen() {
+        toLauncher.launch(
+            Intent(this, WithdrawLightningActivity::class.java)
+                .putExtra(WithdrawLightningActivity.EXTRA_AMOUNT, typedAmount)
+                .putExtra(WithdrawLightningActivity.EXTRA_CURRENT, raw(destination))
+        )
+    }
+
+    /** Somewhere else, from To: a new quote, and a new record if this one was already tried. */
+    private fun changeDestination(parsed: WithdrawDestination) {
+        if (parsed == destination) return
+        destination = parsed
+        amount = amountFor(parsed)
+        quoteId = null
+        feeReserve = null
+        historyEntryId = null
+        clearStatus()
+        bindDestination()
+        startQuote()
+    }
+
+    /** An invoice that names its own amount is paid for that amount. */
+    private fun amountFor(d: WithdrawDestination): Long =
+        (d as? WithdrawDestination.Invoice)?.amountSats ?: typedAmount
+
     // ── Quote ─────────────────────────────────────────────────────────────────
+
+    /** A quote for an amount the balance can't cover would only be refused, so it isn't asked for. */
+    private fun startQuote() {
+        if (amount > balance) setState(State.INSUFFICIENT) else fetchQuote()
+    }
 
     /** Asks the mint for a quote; [thenSend] carries on to the melt when the fee hasn't grown. */
     private fun fetchQuote(thenSend: Boolean = false) {
         val previousFee = feeReserve
         quoteJob?.cancel()
         setState(if (thenSend) State.SENDING else State.QUOTING)
-        quoteJob = viewLifecycleOwner.lifecycleScope.launchPaymentOperation {
+        quoteJob = lifecycleScope.launchPaymentOperation {
             val quote: MeltQuote = try {
-                WithdrawMelt.quote(requireContext(), mintUrl, destination, amount)
+                WithdrawMelt.quote(this@WithdrawConfirmActivity, mintUrl, destination, amount)
             } catch (e: Exception) {
                 Log.e(TAG, "Unable to get melt quote", e)
                 setState(if (thenSend) State.REFUSED else State.QUOTE_FAILED)
@@ -232,22 +255,24 @@ class WithdrawConfirmSheet : BottomSheetDialogFragment() {
         val quote = quoteId ?: return
         setState(State.SENDING)
         val entryId = ensureHistoryEntry(quote)
-        val running = WithdrawMelt.start(requireContext(), mintUrl, quote, amount, destinationLabel(), entryId)
-        viewLifecycleOwner.lifecycleScope.launch {
+        // From here the keypad starts over however this ends, even straight on to Sent.
+        publishResult()
+        val running = WithdrawMelt.start(this, mintUrl, quote, amount, destinationLabel(), entryId)
+        lifecycleScope.launch {
             val result = withTimeoutOrNull(UI_WAIT_MS) { running.await() }
             if (result != null) {
                 onMeltResult(result)
                 return@launch
             }
             // Lightning can take minutes to settle. Free the merchant now, and keep
-            // listening while the sheet is open in case it resolves.
+            // listening while this screen is open in case it resolves.
             setState(State.PENDING)
             onMeltResult(running.await())
         }
     }
 
     private fun ensureHistoryEntry(quote: String): String {
-        val manager = AutoWithdrawManager.getInstance(requireContext())
+        val manager = AutoWithdrawManager.getInstance(this)
         historyEntryId?.let {
             manager.updateWithdrawalStatus(it, WithdrawHistoryEntry.STATUS_PENDING)
             return it
@@ -267,7 +292,7 @@ class WithdrawConfirmSheet : BottomSheetDialogFragment() {
         when (result) {
             is MeltResult.Paid -> {
                 startActivity(
-                    Intent(requireContext(), WithdrawSuccessActivity::class.java)
+                    Intent(this, WithdrawSuccessActivity::class.java)
                         .putExtra(WithdrawSuccessActivity.EXTRA_AMOUNT, amount)
                         .putExtra(WithdrawSuccessActivity.EXTRA_FEE_PAID, result.feePaid)
                         .putExtra(
@@ -288,20 +313,27 @@ class WithdrawConfirmSheet : BottomSheetDialogFragment() {
         }
     }
 
-    /** Closes the sheet; once a withdrawal ended or may have left, the keypad starts over. */
-    private fun finish() {
+    /**
+     * Keeps the keypad's answer current, so however this screen closes (Back, Done, or on to
+     * Sent) the keypad shows where the money went and, once a withdrawal ended or may have
+     * left, starts over.
+     */
+    private fun publishResult() {
         val ended = state == State.PENDING || state == State.UNCONFIRMED || historyEntryId != null
-        dismiss()
-        if (ended) host?.onWithdrawalFinished()
+        setResult(
+            RESULT_OK,
+            Intent()
+                .putExtra(EXTRA_DESTINATION, raw(destination))
+                .putExtra(EXTRA_ENDED, ended)
+        )
     }
 
     // ── Rendering ─────────────────────────────────────────────────────────────
 
     private fun setState(newState: State) {
         val wasSending = state == State.SENDING
-        val wasRetrying = _binding != null && isRetryingQuote()
+        val wasRetrying = isRetryingQuote()
         state = newState
-        if (_binding == null) return
         // A send the mint turned down, or a retry that failed again, answers the tap that
         // started it, as Sent's confirm does.
         if ((wasSending && newState == State.REFUSED) || (wasRetrying && newState == State.QUOTE_FAILED)) {
@@ -309,37 +341,24 @@ class WithdrawConfirmSheet : BottomSheetDialogFragment() {
         }
         bindFee()
         render()
-        keepSheetFitted()
+        publishResult()
     }
 
     private fun isRetryingQuote() = state == State.QUOTING && binding.statusCard.isVisible
 
-    /**
-     * A state that lands while the sheet is still sliding open (a quote that fails at once
-     * offline) changes its height under a slide aimed at the old height, which would leave
-     * the button below the screen. Re-aiming the slide lands it on the new height.
-     */
-    private fun keepSheetFitted() {
-        val behavior = (dialog as? BottomSheetDialog)?.behavior ?: return
-        binding.root.post {
-            if (behavior.state == BottomSheetBehavior.STATE_SETTLING) {
-                behavior.state = BottomSheetBehavior.STATE_EXPANDED
-            }
-        }
-    }
-
     private fun render() {
-        val busy = state == State.SENDING || state == State.QUOTING
-        // A payment in flight can't be swiped away, and nothing in the sheet can change it.
-        isCancelable = state != State.SENDING
-        binding.closeButton.isEnabled = state != State.SENDING
-        binding.closeButton.alpha = if (state == State.SENDING) DISABLED_ALPHA else 1f
-        val canChangeDestination = state == State.READY || state == State.REFUSED ||
-            state == State.QUOTE_FAILED || state == State.INSUFFICIENT
-        binding.toRow.isEnabled = canChangeDestination
+        val sending = state == State.SENDING
+        // A payment in flight can't be backed out of, and nothing on this screen can change it.
+        holdWhileSending.isEnabled = sending
+        binding.topBar.setNavEnabled(!sending)
+        // To works until a payment is on its way (a new destination just asks for a new quote).
+        // Once one may have left, its chevron goes too, as nothing here can redirect it.
+        val mayHaveLeft = state == State.PENDING || state == State.UNCONFIRMED
+        binding.toRow.isEnabled = !sending && !mayHaveLeft
+        binding.toChevron.visibility = if (mayHaveLeft) View.INVISIBLE else View.VISIBLE
 
         // Asking again after a failed quote keeps the failure in view and works in the button,
-        // so the sheet doesn't shrink and grow back for a retry that may fail the same way.
+        // so the card doesn't vanish and come back for a retry that may fail the same way.
         val retrying = isRetryingQuote()
         val label = when (state) {
             State.QUOTING -> if (retrying) {
@@ -353,15 +372,15 @@ class WithdrawConfirmSheet : BottomSheetDialogFragment() {
             State.INSUFFICIENT -> getString(R.string.withdraw_change_amount)
             State.PENDING, State.UNCONFIRMED -> getString(R.string.withdraw_done)
         }
-        WithdrawUi.setButtonBusy(binding.sendButton, state == State.SENDING || retrying, label)
+        WithdrawUi.setButtonBusy(binding.sendButton, sending || retrying, label)
         binding.sendButton.isEnabled = state != State.QUOTING || retrying
-        if (state == State.SENDING) binding.sendButton.isEnabled = true
-        binding.sendButton.isClickable = !busy
+        if (sending) binding.sendButton.isEnabled = true
+        binding.sendButton.isClickable = !sending && state != State.QUOTING
 
         when (state) {
             State.REFUSED -> showStatus(
                 R.drawable.ic_warning, R.color.color_error,
-                getString(R.string.withdraw_failed_title), getString(R.string.withdraw_failed_body_sheet)
+                getString(R.string.withdraw_failed_title), getString(R.string.withdraw_failed_body_confirm)
             )
             State.QUOTE_FAILED -> showStatus(
                 R.drawable.ic_warning, R.color.color_error,
@@ -382,65 +401,84 @@ class WithdrawConfirmSheet : BottomSheetDialogFragment() {
             )
             // Keep an outcome visible while retrying; clear it only once ready again.
             State.SENDING, State.QUOTING -> Unit
-            State.READY -> {
-                binding.statusCard.animate().cancel()
-                binding.statusCard.alpha = 1f
-                binding.statusCard.visibility = View.GONE
-            }
+            State.READY -> clearStatus()
         }
     }
 
     /**
-     * The card leads the sheet, which grows upward from its bottom edge to make room, so the
-     * amount, rows and button never move. The layout changes at once: a transition would
-     * have to move the sheet's edge, which is the sheet behaviour's to move, and the two
-     * fight. Only the card itself eases in, as checkout's QR does.
+     * The card opens under the rows, into the space above the button, so nothing on the screen
+     * moves for it. It eases in, as checkout's QR does.
      */
     private fun showStatus(@DrawableRes icon: Int, @ColorRes tint: Int, title: String, body: String) {
         binding.statusIcon.setImageResource(icon)
-        binding.statusIcon.imageTintList = ContextCompat.getColorStateList(requireContext(), tint)
+        binding.statusIcon.imageTintList = ContextCompat.getColorStateList(this, tint)
         binding.statusTitle.text = title
         binding.statusBody.text = body
         val card = binding.statusCard
+        val animate = isAnimationEnabled()
+        // On a small phone the rows can fill the screen; bring the outcome (new, or a new
+        // one in its place) into view, so the button's label never changes without its reason.
+        card.doOnLayout { it.requestRectangleOnScreen(Rect(0, 0, it.width, it.height), !animate) }
         if (card.isVisible) return
         card.isVisible = true
-        if (!requireContext().isAnimationEnabled()) return
+        if (!animate) return
         card.alpha = 0f
         card.animate().alpha(1f).setDuration(STATUS_REVEAL_MS).setInterpolator(enterInterpolator).start()
     }
 
-    private fun destinationLabel(): String = when (val d = destination) {
-        is WithdrawDestination.LightningAddress -> d.address
+    private fun clearStatus() {
+        binding.statusCard.animate().cancel()
+        binding.statusCard.alpha = 1f
+        binding.statusCard.visibility = View.GONE
+    }
+
+    private fun destinationLabel(): String = raw(destination)
+
+    private fun parse(raw: String): WithdrawDestination =
+        WithdrawDestination.parse(raw) { lightningAddressManager.isValidLightningAddress(it) }
+
+    private fun raw(d: WithdrawDestination): String = when (d) {
         is WithdrawDestination.Invoice -> d.invoice
-        else -> ""
+        is WithdrawDestination.LightningAddress -> d.address
+        is WithdrawDestination.Invalid -> d.raw
+        WithdrawDestination.Empty -> ""
     }
 
     companion object {
-        const val TAG = "WithdrawConfirmSheet"
+        private const val TAG = "WithdrawConfirm"
         private const val UI_WAIT_MS = 20_000L
-        private const val DISABLED_ALPHA = 0.38f
         // Checkout's QR reveal: 180ms on Material 3's emphasized decelerate.
         private const val STATUS_REVEAL_MS = 180L
         private val enterInterpolator = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
-        private const val ARG_MINT_URL = "mint_url"
-        private const val ARG_AMOUNT = "amount"
-        private const val ARG_BALANCE = "balance"
-        private const val ARG_DESTINATION = "destination"
-        private const val ARG_SHOW_FROM = "show_from"
+
+        const val EXTRA_MINT_URL = "mint_url"
+        const val EXTRA_AMOUNT = "amount"
+        const val EXTRA_BALANCE = "balance"
+        const val EXTRA_SHOW_FROM = "show_from"
+
+        /** In: where to send. Out: where it ended up going, which To may have changed. */
+        const val EXTRA_DESTINATION = WithdrawLightningActivity.EXTRA_DESTINATION
+
+        /** Out: the withdrawal was sent, refused, or may have left, so the keypad starts over. */
+        const val EXTRA_ENDED = "ended"
+
+        private const val STATE_DESTINATION = "destination"
         private const val STATE_QUOTE_ID = "quote_id"
         private const val STATE_FEE_RESERVE = "fee_reserve"
         private const val STATE_HISTORY_ID = "history_entry_id"
         private const val STATE_NAME = "state"
 
-        fun newInstance(mintUrl: String, amount: Long, balance: Long, destination: String, showFrom: Boolean) =
-            WithdrawConfirmSheet().apply {
-                arguments = Bundle().apply {
-                    putString(ARG_MINT_URL, mintUrl)
-                    putLong(ARG_AMOUNT, amount)
-                    putLong(ARG_BALANCE, balance)
-                    putString(ARG_DESTINATION, destination)
-                    putBoolean(ARG_SHOW_FROM, showFrom)
-                }
-            }
+        /** What this screen needs besides the destination, which the keypad or To adds. */
+        fun args(mintUrl: String, amount: Long, balance: Long, showFrom: Boolean) = Bundle().apply {
+            putString(EXTRA_MINT_URL, mintUrl)
+            putLong(EXTRA_AMOUNT, amount)
+            putLong(EXTRA_BALANCE, balance)
+            putBoolean(EXTRA_SHOW_FROM, showFrom)
+        }
+
+        fun intent(context: Context, args: Bundle, destination: String): Intent =
+            Intent(context, WithdrawConfirmActivity::class.java)
+                .putExtras(args)
+                .putExtra(EXTRA_DESTINATION, destination)
     }
 }

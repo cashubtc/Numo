@@ -20,8 +20,9 @@ import com.electricdreams.numo.ui.util.applySettingsWindowInsets
 
 /**
  * Where a withdrawal goes: one field for a Lightning address or an invoice, with Paste and Scan
- * under it. Asked only when there is no saved address, or from To in the confirm sheet; it hands
- * the destination back to the keypad, which opens the sheet.
+ * under it. From the keypad, with an amount ready to send, Next carries on to the confirm
+ * screen in this screen's place, so Back from there returns to the keypad. Otherwise (from To
+ * on the confirm screen, or before an amount is typed) it hands the destination back.
  */
 class WithdrawLightningActivity : AppCompatActivity() {
 
@@ -144,7 +145,7 @@ class WithdrawLightningActivity : AppCompatActivity() {
         binding.nextButton.isEnabled =
             destination is WithdrawDestination.Invoice || destination is WithdrawDestination.LightningAddress
         // An invoice that names its own amount is paid for that amount, so the header says so
-        // before the sheet does.
+        // before the confirm screen does.
         showAmount((destination as? WithdrawDestination.Invoice)?.amountSats ?: typedAmount)
     }
 
@@ -183,7 +184,16 @@ class WithdrawLightningActivity : AppCompatActivity() {
             is WithdrawDestination.LightningAddress -> d.address
             else -> return
         }
-        setResult(RESULT_OK, Intent().putExtra(EXTRA_DESTINATION, value))
+        val confirm = intent.getBundleExtra(EXTRA_CONFIRM_ARGS)
+        if (confirm != null) {
+            // The confirm screen answers the keypad directly, as if the keypad had opened it.
+            startActivity(
+                WithdrawConfirmActivity.intent(this, confirm, value)
+                    .addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT)
+            )
+        } else {
+            setResult(RESULT_OK, Intent().putExtra(EXTRA_DESTINATION, value))
+        }
         finish()
     }
 
@@ -195,5 +205,8 @@ class WithdrawLightningActivity : AppCompatActivity() {
         const val EXTRA_AMOUNT = "amount"
         const val EXTRA_CURRENT = "current_destination"
         const val EXTRA_DESTINATION = "destination"
+
+        /** The confirm screen's arguments: when set, Next goes on to it instead of back. */
+        const val EXTRA_CONFIRM_ARGS = "confirm_args"
     }
 }

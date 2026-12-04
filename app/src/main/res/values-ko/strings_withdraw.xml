@@ -86,7 +86,7 @@
     <string name="withdraw_insufficient_title">수수료를 감당하기에 부족합니다</string>
     <string name="withdraw_quote_failed_title">견적을 받지 못했습니다</string>
     <string name="withdraw_quote_failed_body">민트가 응답하지 않았습니다. 잠시 후 다시 시도하세요.</string>
-    <string name="withdraw_failed_body_sheet">민트가 이 결제를 완료하지 못했습니다. 다시 시도하거나 받는 곳을 눌러 다른 곳으로 보내세요.</string>
+    <string name="withdraw_failed_body_confirm">민트가 이 결제를 완료하지 못했습니다. 다시 시도하거나 받는 곳을 눌러 다른 곳으로 보내세요.</string>
     <string name="withdraw_to_amount_header">%1$s 보내기</string>
     <string name="withdraw_fee_unknown">알 수 없음</string>
     <string name="withdraw_scan">스캔</string>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Where the withdrawal goes, asked only when there is no saved address or the merchant taps
-     To in the confirm sheet. The amount already typed heads the screen, as Cash App's To step
+     To on the confirm screen. The amount already typed heads the screen, as Cash App's To step
      does; one field takes an address or an invoice, with Paste and Scan under it. Autofill is
      off for the field: it would offer the merchant's own email addresses, not wallets. -->
 <com.electricdreams.numo.ui.components.SettingsPageLayout

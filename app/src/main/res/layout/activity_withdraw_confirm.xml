@@ -1,0 +1,302 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Confirm a withdrawal on its own screen, after the keypad (and the To step when there is no
+     saved address): the amount as the headline, the record's rows (To changes the destination),
+     any outcome in the attention card under them, and one button that says what happens. The
+     card opens into the space above the button, so nothing on the screen moves for it. -->
+<com.electricdreams.numo.ui.components.SettingsPageLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    tools:context=".feature.settings.WithdrawConfirmActivity">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <com.electricdreams.numo.ui.components.NumoTopBar
+            android:id="@+id/top_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:topBarSettingsStyle="true"
+            app:topBarTitle="@string/withdraw_send_title" />
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipToPadding="false"
+            android:fillViewport="true">
+
+            <LinearLayout
+                android:id="@+id/content"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingHorizontal="@dimen/settings_page_margin"
+                android:paddingTop="@dimen/space_xl"
+                android:paddingBottom="@dimen/space_xl">
+
+                <!-- The keypad's amount, at the keypad's size: one line in a fixed height,
+                     shrinking to fit, so a long amount never wraps or moves the rows. -->
+                <TextView
+                    android:id="@+id/amount_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/withdraw_amount_height"
+                    android:ellipsize="none"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:textColor="@color/color_text_primary"
+                    android:textSize="64sp"
+                    android:textStyle="bold"
+                    app:autoSizeMaxTextSize="64sp"
+                    app:autoSizeMinTextSize="24sp"
+                    app:autoSizeStepGranularity="2sp"
+                    app:autoSizeTextType="uniform"
+                    tools:text="1,500 sat" />
+
+                <!-- Held while there is no price yet, so the price arriving moves nothing -->
+                <TextView
+                    android:id="@+id/fiat_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:textColor="@color/color_text_secondary"
+                    android:textSize="22sp"
+                    android:visibility="invisible"
+                    tools:text="$0.78"
+                    tools:visibility="visible" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_xl"
+                    android:orientation="vertical">
+
+                    <!-- To: tap to send somewhere else -->
+                    <LinearLayout
+                        android:id="@+id/to_row"
+                        style="@style/Widget.Numo.WithdrawDetailRow"
+                        android:background="@drawable/bg_row_ripple"
+                        android:clickable="true"
+                        android:focusable="true">
+
+                        <ImageView
+                            style="@style/Widget.Numo.WithdrawDetailIcon"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_wallet" />
+
+                        <LinearLayout style="@style/Widget.Numo.WithdrawDetailText">
+
+                            <TextView
+                                style="@style/Text.BodyBold"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/withdraw_row_to" />
+
+                            <TextView
+                                android:id="@+id/to_value"
+                                style="@style/Text.Body"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                android:ellipsize="middle"
+                                android:singleLine="true"
+                                tools:text="shop@wallet.com" />
+
+                        </LinearLayout>
+
+                        <ImageView
+                            android:id="@+id/to_chevron"
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:layout_marginStart="@dimen/space_s"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_chevron_forward"
+                            app:tint="@color/color_text_tertiary" />
+
+                    </LinearLayout>
+
+                    <!-- From: only when more than one mint holds money -->
+                    <LinearLayout
+                        android:id="@+id/from_row"
+                        style="@style/Widget.Numo.WithdrawDetailRow"
+                        android:screenReaderFocusable="true"
+                        android:visibility="gone">
+
+                        <ImageView
+                            style="@style/Widget.Numo.WithdrawDetailIcon"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_bank" />
+
+                        <LinearLayout style="@style/Widget.Numo.WithdrawDetailText">
+
+                            <TextView
+                                style="@style/Text.BodyBold"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/withdraw_row_from" />
+
+                            <TextView
+                                android:id="@+id/from_value"
+                                style="@style/Text.Body"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                android:ellipsize="end"
+                                android:singleLine="true"
+                                tools:text="Testnut mint" />
+
+                        </LinearLayout>
+
+                    </LinearLayout>
+
+                    <LinearLayout
+                        style="@style/Widget.Numo.WithdrawDetailRow"
+                        android:screenReaderFocusable="true">
+
+                        <ImageView
+                            style="@style/Widget.Numo.WithdrawDetailIcon"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_lightning_bolt" />
+
+                        <LinearLayout style="@style/Widget.Numo.WithdrawDetailText">
+
+                            <TextView
+                                style="@style/Text.BodyBold"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/withdraw_row_fee" />
+
+                            <TextView
+                                android:id="@+id/fee_value"
+                                style="@style/Text.Body"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                tools:text="Up to 20 sat" />
+
+                            <TextView
+                                android:id="@+id/fee_note"
+                                style="@style/Text.Caption"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                android:text="@string/withdraw_row_fee_note" />
+
+                        </LinearLayout>
+
+                    </LinearLayout>
+
+                    <LinearLayout
+                        style="@style/Widget.Numo.WithdrawDetailRow"
+                        android:screenReaderFocusable="true">
+
+                        <ImageView
+                            style="@style/Widget.Numo.WithdrawDetailIcon"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_receipt" />
+
+                        <LinearLayout style="@style/Widget.Numo.WithdrawDetailText">
+
+                            <TextView
+                                style="@style/Text.BodyBold"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/withdraw_row_total" />
+
+                            <TextView
+                                android:id="@+id/total_value"
+                                style="@style/Text.Body"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                tools:text="Up to 1,520 sat" />
+
+                        </LinearLayout>
+
+                    </LinearLayout>
+
+                </LinearLayout>
+
+                <!-- An outcome, under what it is about and above the button that acts on it -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/status_card"
+                    style="@style/Widget.Numo.SettingsCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_m"
+                    android:accessibilityLiveRegion="polite"
+                    android:visibility="gone"
+                    app:cardBackgroundColor="@color/color_bg_surface"
+                    tools:visibility="visible">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:padding="@dimen/space_l">
+
+                        <ImageView
+                            android:id="@+id/status_icon"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_warning"
+                            app:tint="@color/color_error" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="@dimen/space_l"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/status_title"
+                                style="@style/Text.BodyBold"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                tools:text="@string/withdraw_failed_title" />
+
+                            <TextView
+                                android:id="@+id/status_body"
+                                style="@style/Text.SettingsCaption"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/space_xs"
+                                tools:text="@string/withdraw_failed_body_confirm" />
+
+                        </LinearLayout>
+
+                    </LinearLayout>
+
+                </com.google.android.material.card.MaterialCardView>
+
+            </LinearLayout>
+
+        </ScrollView>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="@dimen/settings_page_margin"
+            android:paddingTop="@dimen/space_m"
+            android:paddingBottom="@dimen/space_l">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/send_button"
+                style="@style/Widget.Button.Primary.Green"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/button_height"
+                android:accessibilityLiveRegion="polite"
+                tools:text="Send 1,500 sat" />
+
+        </FrameLayout>
+
+    </LinearLayout>
+
+</com.electricdreams.numo.ui.components.SettingsPageLayout>
