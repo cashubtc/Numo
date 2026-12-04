@@ -17,7 +17,6 @@
     <string name="withdraw_to_clear">Borrar</string>
     <string name="withdraw_amount_max">Máx.</string>
     <string name="withdraw_amount_too_large">Supera los %1$s disponibles.</string>
-    <string name="withdraw_error_insufficient">Con comisiones, puedes enviar hasta %1$s.</string>
     <string name="withdraw_paste_empty">No hay nada para pegar</string>
     <string name="withdraw_error_quote">No se pudo cotizar. Inténtalo de nuevo.</string>
     <string name="withdraw_error_wallet">Tu cartera aún no está lista. Inténtalo de nuevo en un momento.</string>
@@ -29,10 +28,7 @@
     <string name="withdraw_row_total">Total</string>
     <string name="withdraw_send_amount">Enviar %1$s</string>
     <string name="withdraw_sending">Enviando…</string>
-    <string name="withdraw_failed_title">El pago no se completó</string>
     <string name="withdraw_try_again">Intentar de nuevo</string>
-    <string name="withdraw_pending_title">Aún enviando</string>
-    <string name="withdraw_pending_body">El pago aún no se ha liquidado y todavía puede completarse. Revisa tu cartera antes de volver a enviar.</string>
     <string name="withdraw_done">Listo</string>
     <string name="withdraw_ecash_title">Exportar como ecash</string>
     <string name="withdraw_ecash_create">Crear token</string>
@@ -57,8 +53,6 @@
     <string name="auto_withdraw_percentage_value">%1$d %%</string>
     <string name="withdraw_recent_invoice">Factura Lightning</string>
     <string name="withdraw_ecash_qr_enlarge">Ampliar</string>
-    <string name="withdraw_unconfirmed_title">No se pudo confirmar el pago</string>
-    <string name="withdraw_unconfirmed_body">Perdimos la conexión con la mint antes de su respuesta. El pago aún puede completarse, así que revisa tu cartera antes de volver a enviar.</string>
     <string name="withdraw_fee_changed">La comisión de red cambió. Revisa el nuevo total y envía.</string>
     <string name="withdraw_auto_threshold_range">Entre %1$s y %2$s</string>
     <string name="withdraw_auto_address_hint">nombre@wallet.com</string>
@@ -82,12 +76,18 @@
     <string name="withdraw_keypad_delete">Borrar</string>
     <string name="withdraw_fee_loading">Consultando la comisión…</string>
     <string name="withdraw_change_amount">Cambiar importe</string>
-    <string name="withdraw_insufficient_title">No alcanza para la comisión</string>
-    <string name="withdraw_quote_failed_title">No se pudo obtener una cotización</string>
-    <string name="withdraw_quote_failed_body">La mint no respondió. Vuelve a intentarlo en un momento.</string>
-    <string name="withdraw_failed_body_confirm">La mint no pudo completar este pago. Vuelve a intentarlo, o toca Para y envíalo a otro destino.</string>
     <string name="withdraw_to_amount_header">Enviando %1$s</string>
     <string name="withdraw_fee_unknown">Desconocida</string>
     <string name="withdraw_scan">Escanear</string>
     <string name="withdraw_source_name_host">%1$s (%2$s)</string>
+    <string name="withdraw_outcome_offline">No tienes conexión. Conéctate a internet y vuelve a intentarlo.</string>
+    <string name="withdraw_outcome_address">Esa dirección no respondió. Revísala o vuelve a intentarlo en un momento.</string>
+    <string name="withdraw_outcome_invoice">La mint no puede pagar esta factura. Puede que haya caducado o que ya esté pagada.</string>
+    <string name="withdraw_outcome_declined">La mint no hará este pago. Prueba con otro importe u otro destino.</string>
+    <string name="withdraw_outcome_mint">Tu mint no responde. Vuelve a intentarlo en un momento.</string>
+    <string name="withdraw_outcome_refused">El pago no se completó. No salió nada de tu saldo.</string>
+    <string name="withdraw_outcome_insufficient">Con la comisión, supera tu saldo. Puedes enviar hasta %1$s.</string>
+    <string name="withdraw_outcome_pending">Sigue enviándose. Lightning puede tardar unos minutos, así que revisa tu cartera antes de volver a enviar.</string>
+    <string name="withdraw_outcome_unconfirmed">Perdimos la conexión con la mint antes de que confirmara. El pago aún puede completarse, así que revisa tu cartera antes de volver a enviar.</string>
+    <string name="withdraw_send_elsewhere">Enviar a otro destino</string>
 </resources>

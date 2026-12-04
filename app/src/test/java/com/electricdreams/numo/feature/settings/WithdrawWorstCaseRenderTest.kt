@@ -222,8 +222,7 @@ class WithdrawWorstCaseRenderTest {
         ecash: Boolean = false,
     ) {
         MintManager.getInstance(context).setMintInfo(LONG_NAME_MINT, "{\"name\":\"${NAMES[LONG_NAME_MINT]}\"}")
-        // Robolectric draws no frames, so a smooth scroll would never get anywhere; with
-        // animations off the outcome is scrolled into view at once, as it ends up on a device.
+        // Animations off, so an outcome's line is drawn where it settles, not mid-fade.
         Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         // A mint that never answers: the quote this screen asks for is set by hand below.
         ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", mock<WalletRepository>())
@@ -248,11 +247,10 @@ class WithdrawWorstCaseRenderTest {
                 val room = amountText.width - amountText.totalPaddingLeft - amountText.totalPaddingRight
                 assertTrue("$name: amount fits", amountText.paint.measureText(amountText.text.toString()) <= room + 1)
                 assertOnScreen(activity, activity.findViewById(R.id.send_button))
-                if (ecash) assertOnScreen(activity, activity.findViewById(R.id.ecash_note))
-                // An outcome is scrolled into view on a small phone, so the button's label
-                // never arrives without its reason; otherwise the rows lead.
-                val card = activity.findViewById<View>(R.id.status_card)
-                assertOnScreen(activity, if (card.visibility == View.VISIBLE) card else activity.findViewById(R.id.to_row))
+                // An outcome, or a token's terms, sits over the button: never scrolled away.
+                val footnote = activity.findViewById<View>(R.id.footnote)
+                if (footnote.visibility == View.VISIBLE) assertOnScreen(activity, footnote)
+                assertOnScreen(activity, activity.findViewById(R.id.to_row))
             }
         }
     }
