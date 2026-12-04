@@ -3,76 +3,108 @@ package com.electricdreams.numo.feature.settings
 import android.content.BroadcastReceiver
 import android.content.Intent
 import android.os.Bundle
-import android.text.format.DateUtils
 import android.util.Log
 import android.view.View
-import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.cashu.CashuWalletManager
+import com.electricdreams.numo.core.update.holdPaymentScreen
 import com.electricdreams.numo.core.util.BalanceRefreshBroadcast
 import com.electricdreams.numo.core.util.LightningAddressManager
+import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import com.electricdreams.numo.databinding.ActivityWithdrawBinding
-import com.electricdreams.numo.databinding.ItemWithdrawRecentBinding
-import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawSettingsActivity
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawSettingsManager
-import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
-import com.electricdreams.numo.feature.history.PaymentsHistoryActivity
-import com.electricdreams.numo.payment.PaymentIntentFactory
-import com.electricdreams.numo.ui.util.TransactionTransitions
-import com.electricdreams.numo.ui.util.WithdrawalRows
+import com.electricdreams.numo.feature.scanner.QRScannerActivity
+import com.electricdreams.numo.ui.components.ConfirmationBottomSheet
+import com.electricdreams.numo.ui.util.DialogHelper
 import com.electricdreams.numo.ui.util.applySettingsWindowInsets
 
+/** A mint the merchant can withdraw from, with its current balance in sats. */
+data class WithdrawSource(val mintUrl: String, val balance: Long)
+
 /**
- * Withdraw hub: what is ready to leave the terminal, one action to send it to the
- * merchant's wallet, the auto-withdraw rule, and the most recent withdrawals.
+ * Withdraw: the amount first, on the POS's keys, with the balance above it and auto-withdraw's
+ * state under it. Next sends it to the saved Lightning address (or asks where), Ecash turns it
+ * into a token, and scanning an invoice goes straight to the confirm sheet.
  */
-class WithdrawActivity : AppCompatActivity() {
+class WithdrawActivity : AppCompatActivity(), WithdrawConfirmSheet.Host {
 
     private lateinit var binding: ActivityWithdrawBinding
-    private var hasLoaded = false
+    private lateinit var keypad: WithdrawKeypad
+    private lateinit var lightningAddressManager: LightningAddressManager
+
+    private var funded: List<WithdrawSource> = emptyList()
+    private var source: WithdrawSource? = null
+
+    /** Where this withdrawal goes when it isn't the saved address: scanned, pasted or typed. */
+    private var destination: WithdrawDestination? = null
+
+    private val scanLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val raw = result.data?.getStringExtra(QRScannerActivity.EXTRA_QR_VALUE)
+            if (result.resultCode == RESULT_OK && !raw.isNullOrBlank()) onScanned(raw)
+        }
+
+    private val toLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val raw = result.data?.getStringExtra(WithdrawLightningActivity.EXTRA_DESTINATION)
+            if (result.resultCode != RESULT_OK || raw.isNullOrBlank()) return@registerForActivityResult
+            val parsed = parse(raw)
+            if (parsed is WithdrawDestination.Invoice || parsed is WithdrawDestination.LightningAddress) {
+                useDestination(parsed)
+                // The To screen was the step between Next and the sheet, so carry on.
+                showConfirmSheet()
+            }
+        }
 
     private val balanceRefreshReceiver: BroadcastReceiver =
         BalanceRefreshBroadcast.createReceiver { reason ->
             Log.d(TAG, "Balance refresh broadcast received: $reason")
-            loadBalance()
+            loadBalances()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // A recent withdrawal grows into its details, as it does in Activity.
-        TransactionTransitions.prepareList(this)
         super.onCreate(savedInstanceState)
+        if (!holdPaymentScreen()) return
         // Android can restore this screen without the POS having started the wallet.
         CashuWalletManager.init(this)
         binding = ActivityWithdrawBinding.inflate(layoutInflater)
         setContentView(binding.root)
         applySettingsWindowInsets(this, binding.root)
 
+        lightningAddressManager = LightningAddressManager.getInstance(this)
+        keypad = WithdrawKeypad(this, binding.keypad, onChanged = { onAmountTyped() }, maxProvider = { maxSendable() })
+
         binding.topBar.onNavClick { finish() }
-        binding.sendButton.setOnClickListener {
-            startActivity(Intent(this, WithdrawLightningActivity::class.java))
-        }
-        binding.exportButton.setOnClickListener {
-            startActivity(Intent(this, WithdrawEcashActivity::class.java))
-        }
-        binding.autoWithdrawRow.setOnClickListener {
+        binding.topBar.onActionClick { scanLauncher.launch(scanIntent()) }
+        binding.availableText.setOnClickListener { chooseSource() }
+        binding.autoWithdrawStatus.setOnClickListener {
             startActivity(Intent(this, AutoWithdrawSettingsActivity::class.java))
         }
-        binding.seeAllRow.setOnClickListener {
-            startActivity(Intent(this, PaymentsHistoryActivity::class.java))
-        }
+        binding.toText.setOnClickListener { openToScreen() }
+        binding.nextButton.setOnClickListener { onNext() }
+        binding.ecashButton.setOnClickListener { confirmEcash() }
 
-        // Hold the headline until the first balance arrives, then fade it in once,
-        // so the screen never re-flows in front of the merchant.
-        setHeadlineAlpha(0f)
-        setActionsEnabled(false)
+        savedInstanceState?.let { state ->
+            state.getString(STATE_DESTINATION)?.let { destination = parse(it).takeIf(::isPayable) }
+            keypad.set(state.getLong(STATE_AMOUNT))
+        }
+        render()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putLong(STATE_AMOUNT, keypad.value)
+        destination?.let { outState.putString(STATE_DESTINATION, raw(it)) }
     }
 
     override fun onStart() {
@@ -87,121 +119,223 @@ class WithdrawActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        loadBalance()
+        if (isFinishing) return
         bindAutoWithdraw()
-        bindRecent()
+        loadBalances()
     }
 
-    private fun loadBalance() {
-        // Until the wallet is up there is no balance to show, and "0 sat" would be wrong;
-        // the headline stays hidden until the wallet_initialized refresh arrives.
+    // ── Balance ────────────────────────────────────────────────────────────────
+
+    private fun loadBalances() {
+        // Until the wallet is up there is no balance to show, and "0 sat" would be wrong.
         if (CashuWalletManager.getWallet() == null) return
         lifecycleScope.launch {
-            val total = try {
-                withContext(Dispatchers.IO) { CashuWalletManager.getAllMintBalances().values.sum() }
+            val balances = try {
+                withContext(Dispatchers.IO) { CashuWalletManager.getAllMintBalances() }
             } catch (e: Exception) {
-                Log.e(TAG, "Unable to load balance", e)
-                0L
+                Log.e(TAG, "Unable to load balances", e)
+                return@launch
             }
-            bindBalance(total)
-            if (!hasLoaded) {
-                hasLoaded = true
-                listOf(binding.balanceText, binding.fiatText, binding.emptyHint).forEach {
-                    it.animate().alpha(1f).setDuration(FADE_MS).setInterpolator(LinearOutSlowInInterpolator()).start()
-                }
-            }
+            funded = balances.filterValues { it > 0 }
+                .map { (url, balance) -> WithdrawSource(url, balance) }
+                .sortedByDescending { it.balance }
+            source = funded.firstOrNull { it.mintUrl == source?.mintUrl } ?: funded.firstOrNull()
+            render()
         }
     }
 
-    private fun bindBalance(total: Long) {
-        binding.balanceText.text = WithdrawUi.sats(total)
+    private fun chooseSource() {
+        if (funded.size < 2) return
+        val mintManager = MintManager.getInstance(this)
+        val labels = funded.map {
+            getString(R.string.withdraw_source_option, mintManager.getMintDisplayName(it.mintUrl), WithdrawUi.sats(it.balance))
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.withdraw_from_label)
+            .setSingleChoiceItems(labels, funded.indexOf(source)) { dialog, which ->
+                source = funded[which]
+                render()
+                dialog.dismiss()
+            }
+            .show()
+    }
 
-        val priceWorker = BitcoinPriceWorker.getInstance(this)
-        val fiat = priceWorker.satoshisToFiat(total)
-        // INVISIBLE rather than GONE keeps the headline block a constant height.
-        if (fiat > 0) {
-            binding.fiatText.text = priceWorker.formatFiatAmount(fiat)
-            binding.fiatText.visibility = View.VISIBLE
-        } else {
-            binding.fiatText.visibility = View.INVISIBLE
+    /** Leaves room for Lightning routing fees, which the mint reserves up front. */
+    private fun maxSendable(): Long = ((source?.balance ?: 0L) * (1 - FEE_BUFFER_PERCENT)).toLong()
+
+    // ── Amount and destination ────────────────────────────────────────────────
+
+    private fun onAmountTyped() {
+        // An invoice fixes its own amount; typing a different one means a new destination.
+        val invoiceAmount = (destination as? WithdrawDestination.Invoice)?.amountSats
+        if (invoiceAmount != null && invoiceAmount != keypad.value) destination = null
+        render()
+    }
+
+    private fun onScanned(raw: String) {
+        val parsed = parse(raw)
+        if (!isPayable(parsed)) {
+            WithdrawUi.snackbar(binding.nextButton, getString(R.string.withdraw_scan_unusable))
+            return
+        }
+        useDestination(parsed)
+        // An invoice that names its amount has nothing left to type.
+        if (parsed is WithdrawDestination.Invoice && parsed.amountSats != null) showConfirmSheet()
+    }
+
+    private fun useDestination(parsed: WithdrawDestination) {
+        destination = parsed
+        if (parsed is WithdrawDestination.Invoice) parsed.amountSats?.let { keypad.set(it) }
+        // The saved address is also where auto-withdraw sends, so a one-off payment never
+        // replaces it; it only fills it in when none is set yet.
+        if (parsed is WithdrawDestination.LightningAddress && !lightningAddressManager.hasLightningAddress()) {
+            lightningAddressManager.setLightningAddress(parsed.address)
+        }
+        render()
+    }
+
+    private fun savedAddress(): WithdrawDestination.LightningAddress? =
+        lightningAddressManager.getLightningAddress()
+            .takeIf { lightningAddressManager.isValidLightningAddress(it) }
+            ?.let { WithdrawDestination.LightningAddress(it) }
+
+    private fun onNext() {
+        if (destination == null && savedAddress() == null) openToScreen() else showConfirmSheet()
+    }
+
+    private fun openToScreen() {
+        toLauncher.launch(
+            Intent(this, WithdrawLightningActivity::class.java)
+                .putExtra(WithdrawLightningActivity.EXTRA_AMOUNT, keypad.value)
+                .putExtra(WithdrawLightningActivity.EXTRA_CURRENT, destination?.let(::raw) ?: savedAddress()?.address)
+        )
+    }
+
+    private fun showConfirmSheet() {
+        val from = source ?: return
+        val target = destination ?: savedAddress() ?: return
+        val amount = (target as? WithdrawDestination.Invoice)?.amountSats ?: keypad.value
+        if (amount <= 0 || amount > from.balance) return
+        if (supportFragmentManager.findFragmentByTag(WithdrawConfirmSheet.TAG) != null) return
+        WithdrawConfirmSheet.newInstance(from.mintUrl, amount, from.balance, raw(target), showFrom = funded.size > 1)
+            .show(supportFragmentManager, WithdrawConfirmSheet.TAG)
+    }
+
+    // ── Ecash ─────────────────────────────────────────────────────────────────
+
+    private fun confirmEcash() {
+        val from = source ?: return
+        val amount = keypad.value
+        if (amount <= 0 || amount > from.balance) return
+        if (supportFragmentManager.findFragmentByTag(ECASH_SHEET_TAG) != null) return
+        ConfirmationBottomSheet.show(
+            supportFragmentManager,
+            DialogHelper.ConfirmationConfig(
+                title = getString(R.string.withdraw_ecash_confirm_title, WithdrawUi.sats(amount)),
+                message = getString(R.string.withdraw_ecash_confirm_message),
+                confirmText = getString(R.string.withdraw_ecash_create),
+                onConfirm = {
+                    startActivity(
+                        Intent(this, WithdrawEcashActivity::class.java)
+                            .putExtra(WithdrawEcashActivity.EXTRA_MINT_URL, from.mintUrl)
+                            .putExtra(WithdrawEcashActivity.EXTRA_AMOUNT, amount)
+                    )
+                    keypad.set(0)
+                }
+            )
+        )
+    }
+
+    // ── Sheet callbacks ───────────────────────────────────────────────────────
+
+    override fun onChangeDestination() = openToScreen()
+
+    override fun onWithdrawalFinished() {
+        destination = null
+        keypad.set(0)
+        loadBalances()
+    }
+
+    // ── Rendering ─────────────────────────────────────────────────────────────
+
+    private fun render() {
+        val from = source
+        val amount = keypad.value
+        val loaded = CashuWalletManager.getWallet() != null && (from != null || funded.isEmpty())
+
+        // The balance line, or why the amount is too much; with two funded mints it picks one.
+        val tooMuch = from != null && amount > from.balance
+        binding.availableText.visibility = if (loaded) View.VISIBLE else View.INVISIBLE
+        binding.availableText.text = when {
+            from == null -> getString(R.string.withdraw_hub_empty)
+            tooMuch -> getString(R.string.withdraw_amount_too_large, WithdrawUi.sats(from.balance))
+            funded.size > 1 -> getString(
+                R.string.withdraw_available_in,
+                WithdrawUi.sats(from.balance),
+                MintManager.getInstance(this).getMintDisplayName(from.mintUrl)
+            )
+            else -> getString(R.string.withdraw_available, WithdrawUi.sats(from.balance))
+        }
+        binding.availableText.setTextColor(getColor(if (tooMuch) R.color.color_error else R.color.color_text_secondary))
+        binding.availableText.isClickable = funded.size > 1
+        binding.availableText.setCompoundDrawablesRelativeWithIntrinsicBounds(
+            0, 0, if (funded.size > 1 && !tooMuch) R.drawable.ic_chevron_down else 0, 0
+        )
+
+        val target = destination
+        binding.toText.visibility = if (target != null) View.VISIBLE else View.GONE
+        if (target != null) {
+            binding.toText.text = when (target) {
+                is WithdrawDestination.LightningAddress -> getString(R.string.withdraw_to_value, target.address)
+                else -> getString(R.string.withdraw_to_value, getString(R.string.withdraw_recent_invoice))
+            }
         }
 
-        binding.emptyHint.visibility = if (total <= 0) View.VISIBLE else View.GONE
-        setActionsEnabled(total > 0)
+        binding.amountText.text = WithdrawUi.sats(amount)
+        binding.amountText.setTextColor(
+            getColor(if (amount == 0L) R.color.color_text_tertiary else R.color.color_text_primary)
+        )
+        val priceWorker = BitcoinPriceWorker.getInstance(this)
+        val fiat = priceWorker.satoshisToFiat(amount)
+        binding.fiatText.text = priceWorker.formatFiatAmount(fiat)
+
+        val sendable = from != null && amount in 1..from.balance
+        binding.nextButton.isEnabled = sendable
+        binding.ecashButton.isEnabled = sendable
     }
 
     private fun bindAutoWithdraw() {
         val settings = AutoWithdrawSettingsManager.getInstance(this)
-        val hasAddress = LightningAddressManager.getInstance(this)
-            .isValidLightningAddress(settings.getDefaultLightningAddress())
-        val subtitle = when {
-            !settings.isGloballyEnabled() -> getString(R.string.withdraw_hub_auto_off)
+        val hasAddress = lightningAddressManager.isValidLightningAddress(settings.getDefaultLightningAddress())
+        binding.autoWithdrawStatus.text = when {
+            !settings.isGloballyEnabled() -> getString(R.string.withdraw_auto_status_off)
             // Switched on but with nowhere to send, the rule never runs; say so.
-            !hasAddress -> getString(R.string.withdraw_hub_auto_needs_address)
-            else -> getString(
-                R.string.withdraw_hub_auto_on,
-                settings.getDefaultPercentage(),
-                WithdrawUi.sats(settings.getDefaultThreshold())
-            )
-        }
-        binding.autoWithdrawRow.setSubtitle(subtitle)
-    }
-
-    private fun bindRecent() {
-        val history = AutoWithdrawManager.getInstance(this).getHistory()
-        binding.recentList.removeAllViews()
-        history.take(RECENT_LIMIT).forEach { entry ->
-            val row = ItemWithdrawRecentBinding.inflate(layoutInflater, binding.recentList, true)
-            bindRecentRow(row, entry)
-        }
-        binding.recentEmptyText.visibility = if (history.isEmpty()) View.VISIBLE else View.GONE
-        binding.seeAllRow.visibility = if (history.isEmpty()) View.GONE else View.VISIBLE
-    }
-
-    /** Binds a row the way Activity shows a withdrawal; the details delete by id themselves. */
-    private fun bindRecentRow(row: ItemWithdrawRecentBinding, entry: WithdrawHistoryEntry) {
-        val destination = entry.destination.ifBlank { entry.lightningAddress.orEmpty() }
-        row.recentTitle.text = when {
-            entry.token != null -> getString(R.string.withdraw_recent_token)
-            entry.destinationType == "manual_invoice" ||
-                (destination.startsWith("ln", ignoreCase = true) && !destination.contains('@')) ->
-                getString(R.string.withdraw_recent_invoice)
-            entry.automatic -> getString(R.string.withdraw_recent_auto_to, destination)
-            else -> getString(R.string.withdraw_recent_to, destination)
-        }
-        row.recentDate.text = DateUtils.formatDateTime(
-            this,
-            entry.timestamp,
-            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH
-        )
-        WithdrawalRows.bind(
-            row.recentIcon,
-            row.recentAmount,
-            row.recentStatus,
-            WithdrawalRows.state(entry.isPending(), entry.isFailed()),
-            WithdrawUi.sats(entry.amountSats)
-        )
-
-        row.root.transitionName = TransactionTransitions.nameFor(entry.id)
-        row.root.setOnClickListener {
-            TransactionTransitions.open(this, row.root, PaymentIntentFactory.createTransactionDetailIntent(this, entry))
+            !hasAddress -> getString(R.string.withdraw_auto_status_needs_address)
+            else -> getString(R.string.withdraw_auto_status_on, WithdrawUi.sats(settings.getDefaultThreshold()))
         }
     }
 
-    private fun setActionsEnabled(enabled: Boolean) {
-        binding.sendButton.isEnabled = enabled
-        binding.exportButton.isEnabled = enabled
-    }
+    private fun scanIntent() = Intent(this, QRScannerActivity::class.java)
+        .putExtra(QRScannerActivity.EXTRA_TITLE, getString(R.string.withdraw_scan_qr))
 
-    private fun setHeadlineAlpha(alpha: Float) {
-        binding.balanceText.alpha = alpha
-        binding.fiatText.alpha = alpha
-        binding.emptyHint.alpha = alpha
+    private fun parse(raw: String): WithdrawDestination =
+        WithdrawDestination.parse(raw) { lightningAddressManager.isValidLightningAddress(it) }
+
+    private fun isPayable(d: WithdrawDestination) =
+        d is WithdrawDestination.Invoice || d is WithdrawDestination.LightningAddress
+
+    private fun raw(d: WithdrawDestination): String = when (d) {
+        is WithdrawDestination.Invoice -> d.invoice
+        is WithdrawDestination.LightningAddress -> d.address
+        is WithdrawDestination.Invalid -> d.raw
+        WithdrawDestination.Empty -> ""
     }
 
     companion object {
         private const val TAG = "WithdrawActivity"
-        private const val RECENT_LIMIT = 3
-        private const val FADE_MS = 150L
+        private const val ECASH_SHEET_TAG = "ConfirmationBottomSheet"
+        private const val FEE_BUFFER_PERCENT = 0.02
+        private const val STATE_AMOUNT = "amount"
+        private const val STATE_DESTINATION = "destination"
     }
 }

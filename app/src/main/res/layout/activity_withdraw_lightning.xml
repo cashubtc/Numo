@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Where the withdrawal goes, asked only when there is no saved address or the merchant taps
+     To in the confirm sheet. The amount already typed heads the screen, as Cash App's To step
+     does; one field takes an address or an invoice, with Paste and Scan under it. -->
 <com.electricdreams.numo.ui.components.SettingsPageLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -26,27 +29,28 @@
             android:clipToPadding="false"
             android:fillViewport="true">
 
-            <!-- Three outlined fields, as on every other form in the app. -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:paddingHorizontal="@dimen/settings_page_margin"
-                android:paddingTop="@dimen/space_l"
+                android:paddingTop="@dimen/space_s"
                 android:paddingBottom="@dimen/space_xl">
 
-                <include
-                    android:id="@+id/source"
-                    layout="@layout/component_withdraw_source"
+                <TextView
+                    android:id="@+id/amount_text"
+                    style="@style/Text.Body"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="@dimen/space_l"
+                    android:gravity="center"
+                    tools:text="Sending 1,200 sat" />
 
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/to_layout"
                     style="@style/Widget.Numo.SettingsTextInput"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_m"
                     android:hint="@string/withdraw_to_label"
                     app:endIconContentDescription="@string/withdraw_to_clear"
                     app:endIconMode="clear_text"
@@ -69,7 +73,6 @@
 
                 </com.google.android.material.textfield.TextInputLayout>
 
-                <!-- The two ways an invoice usually arrives, side by side under the field. -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -106,13 +109,6 @@
 
                 </LinearLayout>
 
-                <include
-                    android:id="@+id/amount"
-                    layout="@layout/component_withdraw_amount"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_xl" />
-
             </LinearLayout>
 
         </ScrollView>
@@ -125,12 +121,12 @@
             android:paddingBottom="@dimen/space_l">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/review_button"
+                android:id="@+id/next_button"
                 style="@style/Widget.Button.Primary.Green"
                 android:layout_width="match_parent"
                 android:layout_height="@dimen/button_height"
                 android:enabled="false"
-                android:text="@string/withdraw_review" />
+                android:text="@string/withdraw_next" />
 
         </FrameLayout>
 

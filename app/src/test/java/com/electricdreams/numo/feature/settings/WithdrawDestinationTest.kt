@@ -56,6 +56,12 @@ class WithdrawDestinationTest {
     }
 
     @Test
+    fun `an invoice with one character changed fails its checksum`() {
+        val damaged = SPEC_INVOICE_2500U.dropLast(1) + if (SPEC_INVOICE_2500U.last() == 'q') 'p' else 'q'
+        assertTrue(parse(damaged) is WithdrawDestination.Invalid)
+    }
+
+    @Test
     fun `invoice pasted with line breaks is joined`() {
         val wrapped = SPEC_INVOICE_2500U.chunked(40).joinToString("\n")
         assertEquals(WithdrawDestination.Invoice(SPEC_INVOICE_2500U, 250_000L), parse(wrapped))

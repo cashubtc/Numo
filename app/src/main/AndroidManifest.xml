@@ -441,19 +441,6 @@
                 android:value=".feature.settings.WithdrawActivity" />
         </activity>
 
-        <activity android:name="com.electricdreams.numo.feature.settings.WithdrawMeltQuoteActivity"
-            android:exported="false"
-            android:label="@string/withdraw_review_title"
-            android:theme="@style/Theme.Numo.Settings"
-            android:screenOrientation="portrait"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
-            android:parentActivityName=".feature.settings.WithdrawLightningActivity"
-            android:windowSoftInputMode="adjustResize">
-            <meta-data
-                android:name="android.support.PARENT_ACTIVITY"
-                android:value=".feature.settings.WithdrawLightningActivity" />
-        </activity>
-
         <activity android:name="com.electricdreams.numo.feature.settings.WithdrawSuccessActivity"
             android:exported="false"
             android:label="@string/withdraw_hub_title"

@@ -41,16 +41,35 @@ sealed class WithdrawDestination {
         }
 
         /**
-         * Whether [invoice] has a whole BOLT11 data part: bech32 characters only, and at least
-         * a timestamp, a signature and a checksum long. A half-pasted invoice stays Invalid
-         * instead of being announced as "Lightning invoice for …".
+         * Whether [invoice] is a whole BOLT11 invoice: bech32 characters only, at least a timestamp,
+         * a signature and a checksum long, and that checksum right. A half-pasted or damaged
+         * invoice stays Invalid instead of being announced as "Lightning invoice for …".
          */
         private fun isCompleteInvoice(invoice: String): Boolean {
             val separator = invoice.lastIndexOf('1')
             if (separator <= 2) return false
             val data = invoice.substring(separator + 1)
-            return data.length >= MIN_INVOICE_DATA_CHARS && data.all { it in BECH32_CHARSET }
+            return data.length >= MIN_INVOICE_DATA_CHARS &&
+                data.all { it in BECH32_CHARSET } &&
+                hasValidChecksum(invoice.substring(0, separator), data)
         }
+
+        /** Bech32's own checksum, so a mistyped or damaged invoice is caught before the mint. */
+        private fun hasValidChecksum(hrp: String, data: String): Boolean {
+            val values = hrp.map { it.code shr 5 } + 0 + hrp.map { it.code and 31 } +
+                data.map { BECH32_CHARSET.indexOf(it) }
+            var checksum = 1
+            for (value in values) {
+                val top = checksum ushr 25
+                checksum = ((checksum and 0x1ffffff) shl 5) xor value
+                for (i in 0 until 5) {
+                    if ((top shr i) and 1 == 1) checksum = checksum xor BECH32_GENERATOR[i]
+                }
+            }
+            return checksum == 1
+        }
+
+        private val BECH32_GENERATOR = intArrayOf(0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3)
 
         private const val BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 

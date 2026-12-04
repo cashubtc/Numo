@@ -33,36 +33,6 @@
                 android:paddingHorizontal="@dimen/settings_page_margin"
                 android:paddingBottom="@dimen/space_xl">
 
-                <!-- Form: the same From and Amount fields as Send to wallet -->
-                <LinearLayout
-                    android:id="@+id/form_container"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingTop="@dimen/space_l">
-
-                    <include
-                        android:id="@+id/source"
-                        layout="@layout/component_withdraw_source"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
-
-                    <include
-                        android:id="@+id/amount"
-                        layout="@layout/component_withdraw_amount"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/space_m" />
-
-                    <TextView
-                        style="@style/Text.SettingsBody"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/space_xl"
-                        android:text="@string/withdraw_ecash_note" />
-
-                </LinearLayout>
-
                 <!-- Result: checkout's QR leads at the same size and frame (bare on white, a white
                      rounded quiet zone in dark), with the amount beneath it in checkout's type. -->
                 <LinearLayout
@@ -71,9 +41,7 @@
                     android:layout_height="wrap_content"
                     android:gravity="center_horizontal"
                     android:orientation="vertical"
-                    android:paddingTop="@dimen/space_m"
-                    android:visibility="gone"
-                    tools:visibility="visible">
+                    android:paddingTop="@dimen/space_m">
 
                     <androidx.constraintlayout.widget.ConstraintLayout
                         android:layout_width="match_parent"
@@ -103,6 +71,15 @@
                                 android:focusable="true"
                                 android:foreground="?attr/selectableItemBackground"
                                 android:scaleType="fitCenter" />
+
+                            <!-- Checkout's loading spinner, while the mint makes the token -->
+                            <ProgressBar
+                                android:id="@+id/qr_loading"
+                                android:layout_width="48dp"
+                                android:layout_height="48dp"
+                                android:layout_gravity="center"
+                                android:indeterminate="true"
+                                android:visibility="gone" />
 
                         </FrameLayout>
 
@@ -147,15 +124,18 @@
                         android:maxLines="2"
                         android:padding="@dimen/space_m"
                         android:textColor="@color/color_text_primary"
+                        android:visibility="invisible"
                         tools:text="cashuBo2FteCJodHRwczovL21pbnQubWluaWJpdHMuY2FzaC9CaXRjb2luYXVjc2F0YXSBomFpSAD" />
 
                     <TextView
+                        android:id="@+id/saved_note"
                         style="@style/Text.SettingsCaption"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/space_m"
                         android:gravity="center"
-                        android:text="@string/withdraw_ecash_saved_note" />
+                        android:text="@string/withdraw_ecash_saved_note"
+                        android:visibility="invisible" />
 
                 </LinearLayout>
 

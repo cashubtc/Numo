@@ -1,0 +1,105 @@
+package com.electricdreams.numo.feature.settings
+
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.view.LayoutInflater
+import android.widget.Button
+import android.widget.GridLayout
+
+import com.electricdreams.numo.R
+import com.electricdreams.numo.util.getVibrator
+import com.electricdreams.numo.util.vibrateCompat
+
+/**
+ * The POS keypad's keys and feel (keypad_button_green_screen, the same click), for a sat amount.
+ * Max takes C's place; a long press on delete clears the amount, as on most phone keypads.
+ */
+class WithdrawKeypad(
+    private val context: Context,
+    keypad: GridLayout,
+    private val onChanged: (Long) -> Unit,
+    private val maxProvider: () -> Long,
+) {
+
+    private val digits = StringBuilder()
+    private val vibrator = context.getVibrator()
+
+    /** Sats typed so far. */
+    val value: Long get() = digits.toString().toLongOrNull() ?: 0L
+
+    init {
+        val inflater = LayoutInflater.from(context)
+        KEYS.forEach { key ->
+            val button = inflater.inflate(R.layout.keypad_button_green_screen, keypad, false) as Button
+            button.text = if (key == KEY_MAX) context.getString(R.string.withdraw_amount_max) else key
+            // The POS paints its keys in the till's theme; here they take the settings ink.
+            button.setTextColor(context.getColor(R.color.color_text_primary))
+            if (key == KEY_DELETE) button.contentDescription = context.getString(R.string.withdraw_keypad_delete)
+            button.setOnClickListener {
+                click()
+                press(key)
+            }
+            if (key == KEY_DELETE) {
+                button.setOnLongClickListener {
+                    click()
+                    set(0)
+                    true
+                }
+            }
+            button.layoutParams = GridLayout.LayoutParams().apply {
+                width = 0
+                height = 0
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                rowSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                setMargins(4, 2, 4, 2)
+            }
+            keypad.addView(button)
+        }
+    }
+
+    /** Replaces the amount, for Max and for an invoice that carries its own. */
+    fun set(sats: Long) {
+        digits.clear()
+        if (sats > 0) digits.append(sats)
+        onChanged(value)
+    }
+
+    private fun press(key: String) {
+        when (key) {
+            KEY_MAX -> set(maxProvider())
+            KEY_DELETE -> {
+                if (digits.isNotEmpty()) digits.setLength(digits.length - 1)
+                onChanged(value)
+            }
+            else -> {
+                // Nine digits, as on the POS: more than all the bitcoin there is in sats.
+                if (digits.length < MAX_DIGITS && !(digits.isEmpty() && key == "0")) digits.append(key)
+                onChanged(value)
+            }
+        }
+    }
+
+    /** The POS keypad's click. */
+    private fun click() {
+        val v = vibrator ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+        } else {
+            v.vibrateCompat(VIBRATE_MS)
+        }
+    }
+
+    companion object {
+        private const val KEY_MAX = "max"
+        private const val KEY_DELETE = "<"
+        private const val MAX_DIGITS = 9
+        private const val VIBRATE_MS = 20L
+        private val KEYS = listOf(
+            "1", "2", "3",
+            "4", "5", "6",
+            "7", "8", "9",
+            KEY_MAX, "0", KEY_DELETE,
+        )
+    }
+}
