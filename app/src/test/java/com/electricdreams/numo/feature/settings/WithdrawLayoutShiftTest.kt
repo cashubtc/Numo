@@ -179,6 +179,15 @@ class WithdrawLayoutShiftTest {
     }
 
     @Test
+    fun `sheet holds entirely still while a failed quote is asked for again`() =
+        sheet("sheet_quote_retry", start = { setState(it, "QUOTE_FAILED") }) { sheet ->
+            setState(sheet, "QUOTING")
+        }.also {
+            // The failure stays in view through the retry, so not even the edge moves.
+            assertTrue(File(out, "sheet_quote_retry.md").readText().lines().none { "MOVED" in it })
+        }
+
+    @Test
     fun `sheet holds its rows and button when the fee does not fit`() = sheet("sheet_insufficient", amount = 4_000) { sheet ->
         arrive(sheet, fee = 20, state = "INSUFFICIENT")
     }
