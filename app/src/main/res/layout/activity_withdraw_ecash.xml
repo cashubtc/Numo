@@ -103,39 +103,65 @@
                         app:autoSizeTextType="uniform"
                         tools:text="150 sat" />
 
+                    <!-- What the code is for, in one plain line, as Cash App captions its QR -->
                     <TextView
                         style="@style/Text.PaymentCaption"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/space_xs"
                         android:gravity="center"
-                        android:text="@string/withdraw_ecash_result_caption" />
+                        android:text="@string/withdraw_ecash_scan_caption" />
 
-                    <TextView
-                        android:id="@+id/token_text"
-                        style="@style/Text.Caption"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
+                    <!-- The token as Cash App shows an address: a row, not a box of text, its
+                         edges in line with the code's. Its start and end (the start alone is
+                         the same for every token), and a copy icon that turns to a check.
+                         Held invisible until the token is made, so it arriving moves nothing. -->
+                    <LinearLayout
+                        android:id="@+id/token_row"
+                        style="@style/Widget.Numo.WithdrawDetailRow"
+                        android:layout_marginHorizontal="@dimen/space_s"
                         android:layout_marginTop="@dimen/space_xl"
-                        android:background="@drawable/bg_withdraw_banner"
-                        android:backgroundTint="@color/color_bg_surface"
-                        android:ellipsize="end"
-                        android:fontFamily="monospace"
-                        android:maxLines="2"
-                        android:padding="@dimen/space_m"
-                        android:textColor="@color/color_text_primary"
+                        android:background="@drawable/bg_row_ripple"
+                        android:clickable="true"
+                        android:focusable="true"
                         android:visibility="invisible"
-                        tools:text="cashuBo2FteCJodHRwczovL21pbnQubWluaWJpdHMuY2FzaC9CaXRjb2luYXVjc2F0YXSBomFpSAD" />
+                        tools:visibility="visible">
 
-                    <TextView
-                        android:id="@+id/saved_note"
-                        style="@style/Text.SettingsCaption"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/space_m"
-                        android:gravity="center"
-                        android:text="@string/withdraw_ecash_saved_note"
-                        android:visibility="invisible" />
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                style="@style/Text.BodyBold"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/withdraw_ecash_result_caption" />
+
+                            <TextView
+                                android:id="@+id/token_text"
+                                style="@style/Text.Body"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                android:importantForAccessibility="no"
+                                android:singleLine="true"
+                                tools:text="cashuBo2F…WEYIGFze" />
+
+                        </LinearLayout>
+
+                        <ImageView
+                            android:id="@+id/copy_icon"
+                            android:layout_width="@dimen/icon_size_small"
+                            android:layout_height="@dimen/icon_size_small"
+                            android:layout_marginStart="@dimen/space_m"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_copy"
+                            app:tint="@color/color_text_secondary" />
+
+                    </LinearLayout>
+
 
                 </LinearLayout>
 
@@ -151,15 +177,17 @@
             android:paddingTop="@dimen/space_s"
             android:paddingBottom="@dimen/space_l">
 
-            <!-- Above the primary action, as on checkout's result screen -->
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/copy_button"
-                style="@style/Widget.Numo.Button.Quiet"
+            <!-- A footnote over the action, as Cash App puts its own; held until the token is
+                 made, so it arriving moves nothing -->
+            <TextView
+                android:id="@+id/saved_note"
+                style="@style/Text.SettingsCaption"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="@dimen/space_s"
-                android:text="@string/withdraw_ecash_copy"
-                android:visibility="gone" />
+                android:layout_marginBottom="@dimen/space_m"
+                android:gravity="center"
+                android:text="@string/withdraw_ecash_saved_note"
+                android:visibility="invisible" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/primary_button"

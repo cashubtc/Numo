@@ -39,6 +39,7 @@
     <string name="withdraw_ecash_creating">Creating token…</string>
     <string name="withdraw_ecash_confirm_message">It leaves your balance now. Anyone with the token can claim it, so share it only with the person it\'s for.</string>
     <string name="withdraw_ecash_result_caption">Ecash token</string>
+    <string name="withdraw_ecash_scan_caption">Scan with a Cashu wallet to claim it</string>
     <string name="withdraw_to_ecash_subtitle">Instead of Lightning, a token to scan or share</string>
     <string name="withdraw_ecash_share">Share token</string>
     <string name="withdraw_ecash_copy">Copy</string>

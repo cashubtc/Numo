@@ -90,7 +90,12 @@ class WithdrawEcashActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, backHandler)
         binding.topBar.onNavClick { onBackPressedDispatcher.onBackPressed() }
         binding.primaryButton.setOnClickListener { shareToken() }
-        binding.copyButton.setOnClickListener { copyToken() }
+        binding.tokenRow.setOnClickListener { copyToken() }
+        // TalkBack says what the row does, not the shortened token.
+        ViewCompat.replaceAccessibilityAction(
+            binding.tokenRow, AccessibilityActionCompat.ACTION_CLICK,
+            getString(R.string.withdraw_ecash_copy), null
+        )
         binding.tokenQr.setOnClickListener { setFullscreenQr(true) }
         ViewCompat.replaceAccessibilityAction(
             binding.tokenQr,
@@ -202,9 +207,8 @@ class WithdrawEcashActivity : AppCompatActivity() {
     private fun showResult(encoded: String) {
         token = encoded
         WithdrawUi.animateLayoutChange(binding.root)
-        binding.copyButton.visibility = View.VISIBLE
-        binding.tokenText.text = encoded
-        binding.tokenText.visibility = View.VISIBLE
+        binding.tokenText.text = WithdrawUi.shortCode(encoded)
+        binding.tokenRow.visibility = View.VISIBLE
         binding.savedNote.visibility = View.VISIBLE
         binding.primaryButton.isEnabled = true
         binding.primaryButton.text = getString(R.string.withdraw_ecash_share)
@@ -332,6 +336,7 @@ class WithdrawEcashActivity : AppCompatActivity() {
         startActivity(Intent.createChooser(send, getString(R.string.withdraw_ecash_share)))
     }
 
+    /** Copies the whole token; the row's icon answers with a check, as Cash App's does. */
     private fun copyToken() {
         val value = token ?: return
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -340,7 +345,13 @@ class WithdrawEcashActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             WithdrawUi.snackbar(binding.primaryButton, getString(R.string.withdraw_cashu_copied))
         }
+        val icon = binding.copyIcon
+        icon.removeCallbacks(restoreCopyIcon)
+        icon.setImageResource(R.drawable.ic_check)
+        icon.postDelayed(restoreCopyIcon, COPIED_MS)
     }
+
+    private val restoreCopyIcon = Runnable { binding.copyIcon.setImageResource(R.drawable.ic_copy) }
 
     companion object {
         private const val TAG = "WithdrawEcash"
@@ -357,6 +368,8 @@ class WithdrawEcashActivity : AppCompatActivity() {
         // Checkout's QR reveal (PaymentRequestActivity), so a code lands the same way here.
         private const val QR_REVEAL_MS = 180L
         private const val QR_SPINNER_FADE_MS = 120L
+        // How long the copy icon shows its check before it can be read as "copy" again.
+        private const val COPIED_MS = 2_000L
         private val enterInterpolator = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
         private val exitInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
         private const val DEFAULT_SPEED_INDEX = 1
