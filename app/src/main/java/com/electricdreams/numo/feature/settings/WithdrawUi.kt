@@ -2,8 +2,8 @@ package com.electricdreams.numo.feature.settings
 
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.PathInterpolator
 import android.widget.Button
-import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.transition.ChangeBounds
 import androidx.transition.Fade
 import androidx.transition.TransitionManager
@@ -18,22 +18,28 @@ import com.electricdreams.numo.core.model.Amount
 /** Shared presentation helpers for the withdraw screens. */
 internal object WithdrawUi {
 
-    private const val TRANSITION_MS = 220L
+    private const val MOVE_MS = 220L
+    private const val ENTER_MS = 220L
+    private const val EXIT_MS = 120L
+
+    // Material 3's motion tokens: standard easing for what moves on screen, emphasized
+    // decelerate for what arrives (checkout's result uses the same curve).
+    private val standardInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+    private val enterInterpolator = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
 
     fun sats(value: Long): String = Amount(value, Amount.Currency.BTC).toString()
 
     /**
-     * Animates the next layout change under [root]: views that appear or disappear fade
-     * while everything they push moves with them, together rather than in sequence, so
-     * a state change never makes the content below it jump.
+     * Animates the next layout change under [root]: what it pushes moves at once, what
+     * arrives eases in with it, and what leaves gets out of the way faster than the space
+     * closes behind it. The system's animator scale applies, so Remove animations skips it.
      */
     fun animateLayoutChange(root: ViewGroup) {
         val transition = TransitionSet()
             .setOrdering(TransitionSet.ORDERING_TOGETHER)
-            .addTransition(Fade())
-            .addTransition(ChangeBounds())
-            .setDuration(TRANSITION_MS)
-            .setInterpolator(FastOutSlowInInterpolator())
+            .addTransition(Fade(Fade.OUT).setDuration(EXIT_MS).setInterpolator(standardInterpolator))
+            .addTransition(ChangeBounds().setDuration(MOVE_MS).setInterpolator(standardInterpolator))
+            .addTransition(Fade(Fade.IN).setDuration(ENTER_MS).setInterpolator(enterInterpolator))
         TransitionManager.beginDelayedTransition(root, transition)
     }
 

@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.View
+import android.view.animation.PathInterpolator
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -19,8 +20,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.core.view.isVisible
-import androidx.interpolator.view.animation.FastOutLinearInInterpolator
-import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,6 +47,7 @@ import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
 import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
 import com.electricdreams.numo.ui.util.QrCodeGenerator
 import com.electricdreams.numo.ui.util.applySettingsWindowInsets
+import com.electricdreams.numo.ui.util.isAnimationEnabled
 
 /**
  * An ecash token for an amount typed and confirmed on the withdraw keypad: a bearer token the
@@ -64,6 +64,7 @@ class WithdrawEcashActivity : AppCompatActivity() {
     private var isCreating = false
 
     private var animatedQrJob: Job? = null
+    private var qrShown = false
     private var qrSpeedIndex = DEFAULT_SPEED_INDEX
 
     private val backHandler = object : OnBackPressedCallback(false) {
@@ -140,7 +141,8 @@ class WithdrawEcashActivity : AppCompatActivity() {
                 finish()
                 return@launchPaymentOperation
             }
-            setCreating(false)
+            // The spinner stays until the code is drawn, then hands over to it.
+            setCreating(false, keepSpinner = true)
             showResult(encoded)
         }
     }
@@ -184,11 +186,11 @@ class WithdrawEcashActivity : AppCompatActivity() {
         e is FfiException.Cdk && e.errorMessage.contains("insufficient", ignoreCase = true)
 
     /** While the mint makes the token, checkout's spinner holds the QR's place. */
-    private fun setCreating(creating: Boolean) {
+    private fun setCreating(creating: Boolean, keepSpinner: Boolean = false) {
         isCreating = creating
         backHandler.isEnabled = creating || binding.fullscreenOverlay.isVisible
         binding.topBar.setNavEnabled(!creating)
-        binding.qrLoading.visibility = if (creating) View.VISIBLE else View.GONE
+        if (creating || !keepSpinner) binding.qrLoading.visibility = if (creating) View.VISIBLE else View.GONE
         WithdrawUi.setButtonBusy(
             binding.primaryButton,
             creating,
@@ -200,7 +202,6 @@ class WithdrawEcashActivity : AppCompatActivity() {
     private fun showResult(encoded: String) {
         token = encoded
         WithdrawUi.animateLayoutChange(binding.root)
-        binding.qrLoading.visibility = View.GONE
         binding.copyButton.visibility = View.VISIBLE
         binding.tokenText.text = encoded
         binding.tokenText.visibility = View.VISIBLE
@@ -226,13 +227,39 @@ class WithdrawEcashActivity : AppCompatActivity() {
                 }
             }
             if (bitmap != null) {
-                binding.tokenQr.setImageBitmap(bitmap)
-                binding.fullscreenQr.setImageBitmap(bitmap)
+                showQrFrame(bitmap)
                 binding.qrSpeedButton.visibility = View.GONE
             } else {
                 startAnimatedQr(encoded)
             }
         }
+    }
+
+    /** Draws a code; the first one is revealed as checkout reveals its QR. */
+    private fun showQrFrame(frame: Bitmap) {
+        binding.tokenQr.setImageBitmap(frame)
+        binding.fullscreenQr.setImageBitmap(frame)
+        if (qrShown) return
+        qrShown = true
+        val spinner = binding.qrLoading
+        if (!isAnimationEnabled() || !binding.tokenQr.isAttachedToWindow) {
+            spinner.visibility = View.GONE
+            return
+        }
+        binding.tokenQr.alpha = 0f
+        binding.tokenQr.animate()
+            .alpha(1f)
+            .setDuration(QR_REVEAL_MS)
+            .setInterpolator(enterInterpolator)
+            .start()
+        spinner.animate()
+            .alpha(0f)
+            .setDuration(QR_SPINNER_FADE_MS)
+            .withEndAction {
+                spinner.visibility = View.GONE
+                spinner.alpha = 1f
+            }
+            .start()
     }
 
     private fun startAnimatedQr(encoded: String) {
@@ -250,8 +277,7 @@ class WithdrawEcashActivity : AppCompatActivity() {
                     val frame = withContext(Dispatchers.Default) {
                         QrCodeGenerator.generate(encoder.nextPart(), ANIMATED_QR_SIZE_PX, Color.BLACK, Color.WHITE, roundedDots = false)
                     }
-                    binding.tokenQr.setImageBitmap(frame)
-                    binding.fullscreenQr.setImageBitmap(frame)
+                    showQrFrame(frame)
                     delay(QR_SPEEDS[qrSpeedIndex].second)
                 }
             }
@@ -272,16 +298,26 @@ class WithdrawEcashActivity : AppCompatActivity() {
         } else {
             View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         }
-        // In eases out; out is quicker, since the merchant already knows where it goes.
+        // The code settles up from just under full size as the backdrop fades in; leaving is
+        // quicker and only fades, since the merchant already knows where it goes. Both ease
+        // out, so a tap on close answers at once.
+        val code = binding.fullscreenQr
         if (show) {
             overlay.alpha = 0f
             overlay.visibility = View.VISIBLE
             overlay.animate().alpha(1f).setDuration(FADE_IN_MS)
-                .setInterpolator(LinearOutSlowInInterpolator()).withEndAction(null).start()
+                .setInterpolator(enterInterpolator).withEndAction(null).start()
+            if (isAnimationEnabled()) {
+                code.scaleX = FULLSCREEN_START_SCALE
+                code.scaleY = FULLSCREEN_START_SCALE
+                code.animate().scaleX(1f).scaleY(1f).setDuration(FADE_IN_MS)
+                    .setInterpolator(enterInterpolator).start()
+            }
             binding.fullscreenClose.requestFocus()
         } else {
+            // A close mid-open lets the code finish settling while it fades: nothing snaps.
             overlay.animate().alpha(0f).setDuration(FADE_OUT_MS)
-                .setInterpolator(FastOutLinearInInterpolator())
+                .setInterpolator(exitInterpolator)
                 .withEndAction { overlay.visibility = View.GONE }
                 .start()
         }
@@ -317,6 +353,12 @@ class WithdrawEcashActivity : AppCompatActivity() {
         private const val ANIMATED_QR_SIZE_PX = 512
         private const val FADE_IN_MS = 200L
         private const val FADE_OUT_MS = 150L
+        private const val FULLSCREEN_START_SCALE = 0.96f
+        // Checkout's QR reveal (PaymentRequestActivity), so a code lands the same way here.
+        private const val QR_REVEAL_MS = 180L
+        private const val QR_SPINNER_FADE_MS = 120L
+        private val enterInterpolator = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
+        private val exitInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
         private const val DEFAULT_SPEED_INDEX = 1
         private val QR_SPEEDS = listOf(
             R.string.withdraw_animated_qr_speed_slow to 250L,
