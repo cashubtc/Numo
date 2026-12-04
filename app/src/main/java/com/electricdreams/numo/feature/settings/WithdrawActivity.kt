@@ -27,6 +27,7 @@ import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawSettingsActivity
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawSettingsManager
 import com.electricdreams.numo.feature.scanner.QRScannerActivity
 import com.electricdreams.numo.ui.util.applySettingsWindowInsets
+import com.electricdreams.numo.ui.util.isAnimationEnabled
 
 /** A mint the merchant can withdraw from, with its current balance in sats. */
 data class WithdrawSource(val mintUrl: String, val balance: Long)
@@ -93,7 +94,13 @@ class WithdrawActivity : AppCompatActivity() {
         applySettingsWindowInsets(this, binding.root)
 
         lightningAddressManager = LightningAddressManager.getInstance(this)
-        keypad = WithdrawKeypad(this, binding.keypad, onChanged = { onAmountTyped() }, maxProvider = { maxSendable() })
+        keypad = WithdrawKeypad(
+            this,
+            binding.keypad,
+            onChanged = { onAmountTyped() },
+            maxProvider = { maxSendable() },
+            onMax = { revealAmount() },
+        )
 
         binding.topBar.onNavClick { finish() }
         binding.topBar.onActionClick { scanLauncher.launch(scanIntent()) }
@@ -187,10 +194,22 @@ class WithdrawActivity : AppCompatActivity() {
     // ── Amount and destination ────────────────────────────────────────────────
 
     private fun onAmountTyped() {
+        // A key typed while Max's amount is still arriving lands at once: typing never waits.
+        WithdrawUi.settle(binding.amountText, binding.fiatText)
         // An invoice fixes its own amount; typing a different one means a new destination.
         val invoiceAmount = (destination as? WithdrawDestination.Invoice)?.amountSats
         if (invoiceAmount != null && invoiceAmount != keypad.value) destination = null
         render()
+    }
+
+    /**
+     * Max swaps the whole amount at once, which would otherwise just blink to a new number.
+     * It settles down into place instead, from the balance it came from, the fiat a beat
+     * behind. Typed digits stay instant: they come tens at a time and must keep up.
+     */
+    private fun revealAmount() {
+        if (!isAnimationEnabled()) return
+        WithdrawUi.settleIn(listOf(binding.amountText, binding.fiatText), resources.getDimension(R.dimen.space_s))
     }
 
     private fun onScanned(raw: String) {

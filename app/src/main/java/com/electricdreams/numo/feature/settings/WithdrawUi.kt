@@ -21,6 +21,7 @@ internal object WithdrawUi {
     private const val MOVE_MS = 220L
     private const val ENTER_MS = 220L
     private const val EXIT_MS = 120L
+    private const val STAGGER_MS = 40L
 
     // Material 3's motion tokens: standard easing for what moves on screen, emphasized
     // decelerate for what arrives (checkout's result uses the same curve).
@@ -52,6 +53,35 @@ internal object WithdrawUi {
             .addTransition(ChangeBounds().setDuration(MOVE_MS).setInterpolator(standardInterpolator))
             .addTransition(Fade(Fade.IN).setDuration(ENTER_MS).setInterpolator(enterInterpolator))
         TransitionManager.beginDelayedTransition(root, transition)
+    }
+
+    /**
+     * Brings in values that replaced others all at once: each fades in as it settles
+     * [distancePx] down into place, [STAGGER_MS] after the one before. Only transform and
+     * alpha change, so nothing around them moves. The caller skips it under Remove animations.
+     */
+    fun settleIn(views: List<View>, distancePx: Float) {
+        views.forEachIndexed { index, view ->
+            view.animate().cancel()
+            view.alpha = 0f
+            view.translationY = -distancePx
+            view.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(index * STAGGER_MS)
+                .setDuration(ENTER_MS)
+                .setInterpolator(enterInterpolator)
+                .start()
+        }
+    }
+
+    /** Ends a [settleIn] where it would land, at once. */
+    fun settle(vararg views: View) {
+        views.forEach { view ->
+            view.animate().cancel()
+            view.alpha = 1f
+            view.translationY = 0f
+        }
     }
 
     /**
