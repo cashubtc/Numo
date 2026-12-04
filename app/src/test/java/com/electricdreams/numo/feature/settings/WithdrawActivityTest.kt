@@ -129,7 +129,7 @@ class WithdrawActivityTest {
     }
 
     @Test
-    fun `Next with a saved address opens the confirm sheet`() {
+    fun `Next with a saved address opens the confirm screen`() {
         withBalance(4_001)
         LightningAddressManager.getInstance(context).setLightningAddress("shop@wallet.com")
 
@@ -137,9 +137,86 @@ class WithdrawActivityTest {
             awaitBalance(activity)
             press(activity, "1", "0", "0")
             button(activity, R.id.next_button).performClick()
+            // A second tap before the screen opens doesn't open another.
+            button(activity, R.id.next_button).performClick()
+
+            val started = shadowOf(activity).nextStartedActivity
+            assertEquals(WithdrawConfirmActivity::class.java.name, started.component?.className)
+            assertEquals("shop@wallet.com", started.getStringExtra(WithdrawConfirmActivity.EXTRA_DESTINATION))
+            assertEquals(100L, started.getLongExtra(WithdrawConfirmActivity.EXTRA_AMOUNT, 0))
+            assertEquals(4_001L, started.getLongExtra(WithdrawConfirmActivity.EXTRA_BALANCE, 0))
+            assertEquals(null, shadowOf(activity).nextStartedActivity)
+        }
+    }
+
+    @Test
+    fun `Next without an address asks where, then carries on to confirm`() {
+        withBalance(4_001)
+
+        launch { activity ->
+            awaitBalance(activity)
+            press(activity, "1", "0", "0")
+            button(activity, R.id.next_button).performClick()
+
+            val started = shadowOf(activity).nextStartedActivity
+            assertEquals(WithdrawLightningActivity::class.java.name, started.component?.className)
+            val args = started.getBundleExtra(WithdrawLightningActivity.EXTRA_CONFIRM_ARGS)
+            assertEquals(MINT, args?.getString(WithdrawConfirmActivity.EXTRA_MINT_URL))
+            assertEquals(100L, args?.getLong(WithdrawConfirmActivity.EXTRA_AMOUNT))
+        }
+    }
+
+    @Test
+    fun `a withdrawal that ended starts the keypad over, showing nothing stale`() {
+        withBalance(4_001)
+
+        launch { activity ->
+            awaitBalance(activity)
+            press(activity, "1", "0", "0")
+            button(activity, R.id.next_button).performClick()
+            val started = shadowOf(activity).nextStartedActivity
+
+            // Confirm (by way of To) answers with where the money went and that it's done.
+            shadowOf(activity).receiveResult(
+                started,
+                android.app.Activity.RESULT_OK,
+                Intent()
+                    .putExtra(WithdrawConfirmActivity.EXTRA_DESTINATION, "shop@wallet.com")
+                    .putExtra(WithdrawConfirmActivity.EXTRA_ENDED, true)
+            )
             idle()
 
-            assertTrue(activity.supportFragmentManager.findFragmentByTag(WithdrawConfirmSheet.TAG) != null)
+            assertEquals(sats(0), text(activity, R.id.amount_text))
+            assertEquals(View.INVISIBLE, activity.findViewById<View>(R.id.to_text).visibility)
+            // A first address is kept, so the next withdrawal goes straight to confirm.
+            assertEquals("shop@wallet.com", LightningAddressManager.getInstance(context).getLightningAddress())
+        }
+    }
+
+    @Test
+    fun `backing out of confirm keeps the amount and shows where it was going`() {
+        withBalance(4_001)
+
+        launch { activity ->
+            awaitBalance(activity)
+            press(activity, "1", "0", "0")
+            button(activity, R.id.next_button).performClick()
+            val started = shadowOf(activity).nextStartedActivity
+
+            shadowOf(activity).receiveResult(
+                started,
+                android.app.Activity.RESULT_OK,
+                Intent()
+                    .putExtra(WithdrawConfirmActivity.EXTRA_DESTINATION, "shop@wallet.com")
+                    .putExtra(WithdrawConfirmActivity.EXTRA_ENDED, false)
+            )
+            idle()
+
+            assertEquals(sats(100), text(activity, R.id.amount_text))
+            assertEquals(
+                activity.getString(R.string.withdraw_to_value, "shop@wallet.com"),
+                text(activity, R.id.to_text)
+            )
         }
     }
 

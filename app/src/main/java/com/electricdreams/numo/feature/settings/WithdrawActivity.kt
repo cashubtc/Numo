@@ -33,10 +33,11 @@ data class WithdrawSource(val mintUrl: String, val balance: Long)
 
 /**
  * Withdraw: the amount first, on the POS's keys, with the balance above it and auto-withdraw's
- * state under it. Next sends it to the saved Lightning address (or asks where), Ecash turns it
- * into a token, and scanning an invoice goes straight to the confirm sheet.
+ * state under it. Next goes on to the confirm screen for the saved Lightning address (or asks
+ * where first), Ecash turns it into a token, and scanning an invoice with an amount goes
+ * straight to the confirm screen.
  */
-class WithdrawActivity : AppCompatActivity(), WithdrawConfirmSheet.Host {
+class WithdrawActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityWithdrawBinding
     private lateinit var keypad: WithdrawKeypad
@@ -54,16 +55,26 @@ class WithdrawActivity : AppCompatActivity(), WithdrawConfirmSheet.Host {
             if (result.resultCode == RESULT_OK && !raw.isNullOrBlank()) onScanned(raw)
         }
 
-    private val toLauncher =
+    /** Set between launching To or Confirm and coming back, so a double tap opens one. */
+    private var opening = false
+
+    /**
+     * To and Confirm both answer here: To with where to send, when it was opened without an
+     * amount to carry on with; Confirm (directly, or by way of To) with where the money went
+     * and whether the withdrawal ended.
+     */
+    private val sendLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val raw = result.data?.getStringExtra(WithdrawLightningActivity.EXTRA_DESTINATION)
-            if (result.resultCode != RESULT_OK || raw.isNullOrBlank()) return@registerForActivityResult
-            val parsed = parse(raw)
-            if (parsed is WithdrawDestination.Invoice || parsed is WithdrawDestination.LightningAddress) {
-                useDestination(parsed)
-                // The To screen was the step between Next and the sheet, so carry on.
-                showConfirmSheet()
-            }
+            opening = false
+            val data = result.data ?: return@registerForActivityResult
+            if (result.resultCode != RESULT_OK) return@registerForActivityResult
+            data.getStringExtra(WithdrawConfirmActivity.EXTRA_DESTINATION)
+                ?.let(::parse)
+                ?.takeIf(::isPayable)
+                // The saved address is where Next goes anyway; only something else is shown.
+                ?.takeIf { it != (destination ?: savedAddress()) }
+                ?.let(::useDestination)
+            if (data.getBooleanExtra(WithdrawConfirmActivity.EXTRA_ENDED, false)) onWithdrawalFinished()
         }
 
     private val balanceRefreshReceiver: BroadcastReceiver =
@@ -119,6 +130,7 @@ class WithdrawActivity : AppCompatActivity(), WithdrawConfirmSheet.Host {
 
     override fun onResume() {
         super.onResume()
+        opening = false
         if (isFinishing) return
         bindAutoWithdraw()
         loadBalances()
@@ -190,7 +202,7 @@ class WithdrawActivity : AppCompatActivity(), WithdrawConfirmSheet.Host {
         }
         useDestination(parsed)
         // An invoice that names its amount has nothing left to type.
-        if (parsed is WithdrawDestination.Invoice && parsed.amountSats != null) showConfirmSheet()
+        if (parsed is WithdrawDestination.Invoice && parsed.amountSats != null) openConfirm()
     }
 
     private fun useDestination(parsed: WithdrawDestination) {
@@ -210,25 +222,35 @@ class WithdrawActivity : AppCompatActivity(), WithdrawConfirmSheet.Host {
             ?.let { WithdrawDestination.LightningAddress(it) }
 
     private fun onNext() {
-        if (destination == null && savedAddress() == null) openToScreen() else showConfirmSheet()
+        if (destination == null && savedAddress() == null) openToScreen() else openConfirm()
     }
 
+    /** With an amount ready to send, To's Next carries on to Confirm; otherwise it comes back. */
     private fun openToScreen() {
-        toLauncher.launch(
+        if (opening) return
+        opening = true
+        sendLauncher.launch(
             Intent(this, WithdrawLightningActivity::class.java)
                 .putExtra(WithdrawLightningActivity.EXTRA_AMOUNT, keypad.value)
                 .putExtra(WithdrawLightningActivity.EXTRA_CURRENT, destination?.let(::raw) ?: savedAddress()?.address)
+                .apply { confirmArgs()?.let { putExtra(WithdrawLightningActivity.EXTRA_CONFIRM_ARGS, it) } }
         )
     }
 
-    private fun showConfirmSheet() {
-        val from = source ?: return
+    private fun openConfirm() {
         val target = destination ?: savedAddress() ?: return
+        val args = confirmArgs(target) ?: return
+        if (opening) return
+        opening = true
+        sendLauncher.launch(WithdrawConfirmActivity.intent(this, args, raw(target)))
+    }
+
+    /** What Confirm needs besides the destination, or null when there is nothing to send. */
+    private fun confirmArgs(target: WithdrawDestination? = null): Bundle? {
+        val from = source ?: return null
         val amount = (target as? WithdrawDestination.Invoice)?.amountSats ?: keypad.value
-        if (amount <= 0 || amount > from.balance) return
-        if (supportFragmentManager.findFragmentByTag(WithdrawConfirmSheet.TAG) != null) return
-        WithdrawConfirmSheet.newInstance(from.mintUrl, amount, from.balance, raw(target), showFrom = funded.size > 1)
-            .show(supportFragmentManager, WithdrawConfirmSheet.TAG)
+        if (amount <= 0 || amount > from.balance) return null
+        return WithdrawConfirmActivity.args(from.mintUrl, keypad.value, from.balance, showFrom = funded.size > 1)
     }
 
     // ── Ecash ─────────────────────────────────────────────────────────────────
@@ -256,11 +278,10 @@ class WithdrawActivity : AppCompatActivity(), WithdrawConfirmSheet.Host {
         )
     }
 
-    // ── Sheet callbacks ───────────────────────────────────────────────────────
+    // ── After a withdrawal ────────────────────────────────────────────────────
 
-    override fun onChangeDestination() = openToScreen()
-
-    override fun onWithdrawalFinished() {
+    /** Sent, refused or on its way: the keypad starts over, and the balance has changed. */
+    private fun onWithdrawalFinished() {
         destination = null
         keypad.set(0)
         loadBalances()

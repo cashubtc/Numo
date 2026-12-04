@@ -155,68 +155,68 @@ class WithdrawLayoutShiftTest {
             idle()
             val withDestination = scenario.boxes(::keypadViews)
             report("keypad_destination_set", empty, withDestination, mustHold = KEYPAD_HOLD + "amount_text")
-            scenario.onActivity { (it as WithdrawConfirmSheet.Host).onWithdrawalFinished() }
+            scenario.onActivity { ReflectionHelpers.callInstanceMethod<Unit>(it, "onWithdrawalFinished") }
             settle()
             report("keypad_withdrawal_finished", withDestination, scenario.boxes(::keypadViews), mustHold = KEYPAD_HOLD + "amount_text")
         }
     }
 
-    // ── Confirm sheet ─────────────────────────────────────────────────────────
+    // ── Confirm ───────────────────────────────────────────────────────────────
 
     @Test
-    fun `sheet holds still when the quote arrives`() = sheet("sheet_quote_ready") { sheet ->
-        arrive(sheet, fee = 20, state = "READY")
+    fun `confirm holds still when the quote arrives`() = confirm("confirm_quote_ready") { screen ->
+        arrive(screen, fee = 20, state = "READY")
     }
 
     @Test
-    fun `sheet holds still when a zero-fee quote arrives`() = sheet("sheet_quote_ready_no_fee") { sheet ->
-        arrive(sheet, fee = 0, state = "READY")
+    fun `confirm holds still when a zero-fee quote arrives`() = confirm("confirm_quote_ready_no_fee") { screen ->
+        arrive(screen, fee = 0, state = "READY")
     }
 
     @Test
-    fun `sheet holds its rows and button when the quote fails`() = sheet("sheet_quote_failed") { sheet ->
-        setState(sheet, "QUOTE_FAILED")
+    fun `confirm holds its rows and button when the quote fails`() = confirm("confirm_quote_failed") { screen ->
+        setState(screen, "QUOTE_FAILED")
     }
 
     @Test
-    fun `sheet holds entirely still while a failed quote is asked for again`() =
-        sheet("sheet_quote_retry", start = { setState(it, "QUOTE_FAILED") }) { sheet ->
-            setState(sheet, "QUOTING")
+    fun `confirm holds entirely still while a failed quote is asked for again`() =
+        confirm("confirm_quote_retry", start = { setState(it, "QUOTE_FAILED") }) { screen ->
+            setState(screen, "QUOTING")
         }.also {
-            // The failure stays in view through the retry, so not even the edge moves.
-            assertTrue(File(out, "sheet_quote_retry.md").readText().lines().none { "MOVED" in it })
+            // The failure stays in view through the retry, so nothing at all moves.
+            assertTrue(File(out, "confirm_quote_retry.md").readText().lines().none { "MOVED" in it })
         }
 
     @Test
-    fun `sheet holds its rows and button when the fee does not fit`() = sheet("sheet_insufficient", amount = 4_000) { sheet ->
-        arrive(sheet, fee = 20, state = "INSUFFICIENT")
+    fun `confirm holds its rows and button when the fee does not fit`() = confirm("confirm_insufficient", amount = 4_000) { screen ->
+        arrive(screen, fee = 20, state = "INSUFFICIENT")
     }
 
     @Test
-    fun `sheet holds its rows and button when the payment is refused`() =
-        sheet("sheet_refused", start = { arrive(it, fee = 20, state = "READY") }) { sheet ->
-            setState(sheet, "SENDING")
-            setState(sheet, "REFUSED")
+    fun `confirm holds its rows and button when the payment is refused`() =
+        confirm("confirm_refused", start = { arrive(it, fee = 20, state = "READY") }) { screen ->
+            setState(screen, "SENDING")
+            setState(screen, "REFUSED")
         }
 
     @Test
-    fun `sheet holds its rows and button when the payment is pending`() =
-        sheet("sheet_pending", start = { arrive(it, fee = 20, state = "READY") }) { sheet ->
-            setState(sheet, "SENDING")
-            setState(sheet, "PENDING")
+    fun `confirm holds its rows and button when the payment is pending`() =
+        confirm("confirm_pending", start = { arrive(it, fee = 20, state = "READY") }) { screen ->
+            setState(screen, "SENDING")
+            setState(screen, "PENDING")
         }
 
     @Test
-    fun `sheet holds its rows and button when a retry clears the outcome`() =
-        sheet(
-            "sheet_retry_ready",
+    fun `confirm holds its rows and button when a retry clears the outcome`() =
+        confirm(
+            "confirm_retry_ready",
             start = {
                 arrive(it, fee = 20, state = "READY")
                 setState(it, "REFUSED")
             }
-        ) { sheet ->
-            setState(sheet, "SENDING")
-            setState(sheet, "READY")
+        ) { screen ->
+            setState(screen, "SENDING")
+            setState(screen, "READY")
         }
 
     // ── To screen ─────────────────────────────────────────────────────────────
@@ -290,62 +290,55 @@ class WithdrawLayoutShiftTest {
         "done_button" to activity.findViewById(R.id.done_button),
     )
 
-    private fun sheetViews(root: View): Map<String, View> = mapOf(
-        "close_button" to root.findViewById(R.id.close_button),
-        "amount_text" to root.findViewById(R.id.amount_text),
-        "to_row" to root.findViewById(R.id.to_row),
-        "send_button" to root.findViewById(R.id.send_button),
+    private fun confirmViews(activity: Activity): Map<String, View> = mapOf(
+        "top_bar" to activity.findViewById(R.id.top_bar),
+        "amount_text" to activity.findViewById(R.id.amount_text),
+        "to_row" to activity.findViewById(R.id.to_row),
+        "fee_value" to activity.findViewById(R.id.fee_value),
+        "total_value" to activity.findViewById(R.id.total_value),
+        "send_button" to activity.findViewById(R.id.send_button),
     )
 
     /**
-     * Opens the sheet on a quote that never returns, sets up [start], then runs [change] and
-     * records where everything settles. Robolectric doesn't run the transitions themselves,
-     * so this measures resting places; the motion between them is checked on a device.
+     * Opens Confirm on a quote that never returns, sets up [start], then runs [change] and
+     * records where everything settles. Robolectric doesn't run the card's fade, so this
+     * measures resting places; the motion between them is checked on a device.
      */
-    private fun sheet(
+    private fun confirm(
         name: String,
         amount: Long = 1_500,
-        start: (WithdrawConfirmSheet) -> Unit = {},
-        change: (WithdrawConfirmSheet) -> Unit,
+        start: (WithdrawConfirmActivity) -> Unit = {},
+        change: (WithdrawConfirmActivity) -> Unit,
     ) {
         withWallet(holdQuote = true)
-        ActivityScenario.launch<WithdrawActivity>(Intent(context, WithdrawActivity::class.java)).use { scenario ->
+        val intent = WithdrawConfirmActivity.intent(
+            context, WithdrawConfirmActivity.args(MINT, amount, BALANCE, showFrom = false), "shop@wallet.com"
+        )
+        ActivityScenario.launch<WithdrawConfirmActivity>(intent).use { scenario ->
             settle()
-            scenario.onActivity { activity ->
-                WithdrawConfirmSheet.newInstance(MINT, amount, BALANCE, "shop@wallet.com", false)
-                    .show(activity.supportFragmentManager, WithdrawConfirmSheet.TAG)
-            }
+            scenario.onActivity(start)
             settle()
-            var sheet: WithdrawConfirmSheet? = null
-            scenario.onActivity { activity ->
-                sheet = activity.supportFragmentManager.findFragmentByTag(WithdrawConfirmSheet.TAG) as WithdrawConfirmSheet
-            }
-            val opened = sheet ?: error("No sheet")
-            start(opened)
+            val before = scenario.boxes(::confirmViews)
+            scenario.onActivity { save(it.window.decorView, "${name}_0") }
+            scenario.onActivity(change)
             settle()
-            val root = opened.requireView()
-            val decor = opened.dialog?.window?.decorView ?: error("No sheet window")
-            val before = boxes(sheetViews(root))
-            save(decor, "${name}_0")
-            change(opened)
-            settle()
-            save(decor, "${name}_1")
-            report(name, before, boxes(sheetViews(root)), mustHold = SHEET_HOLD)
+            scenario.onActivity { save(it.window.decorView, "${name}_1") }
+            report(name, before, scenario.boxes(::confirmViews), mustHold = CONFIRM_HOLD)
         }
     }
 
     /** A quote landing, as fetchQuote does it: the fee first, then the state. */
-    private fun arrive(sheet: WithdrawConfirmSheet, fee: Long, state: String) {
-        ReflectionHelpers.setField(sheet, "feeReserve", fee)
-        ReflectionHelpers.setField(sheet, "quoteId", "quote")
-        ReflectionHelpers.callInstanceMethod<Unit>(sheet, "bindFee")
-        setState(sheet, state)
+    private fun arrive(screen: WithdrawConfirmActivity, fee: Long, state: String) {
+        ReflectionHelpers.setField(screen, "feeReserve", fee)
+        ReflectionHelpers.setField(screen, "quoteId", "quote")
+        ReflectionHelpers.callInstanceMethod<Unit>(screen, "bindFee")
+        setState(screen, state)
     }
 
-    private fun setState(sheet: WithdrawConfirmSheet, name: String) {
-        val states = Class.forName("${WithdrawConfirmSheet::class.java.name}\$State").enumConstants
+    private fun setState(screen: WithdrawConfirmActivity, name: String) {
+        val states = Class.forName("${WithdrawConfirmActivity::class.java.name}\$State").enumConstants
         ReflectionHelpers.callInstanceMethod<Unit>(
-            sheet, "setState",
+            screen, "setState",
             ReflectionHelpers.ClassParameter(states.first().javaClass, states.first { (it as Enum<*>).name == name })
         )
     }
@@ -434,7 +427,8 @@ class WithdrawLayoutShiftTest {
         private const val MINT = "https://testnut.cashu.space"
         private const val BALANCE = 4_001L
         private val KEYPAD_HOLD = setOf("key_1", "key_delete", "ecash_button", "next_button", "auto_withdraw_status")
-        private val SHEET_HOLD = setOf("amount_text", "to_row", "send_button")
+        // The whole screen: an outcome opens below the rows, so nothing on it may move.
+        private val CONFIRM_HOLD = setOf("top_bar", "amount_text", "to_row", "fee_value", "total_value", "send_button")
         private val TO_HOLD = setOf("to_layout", "paste_button", "scan_button", "next_button")
     }
 }

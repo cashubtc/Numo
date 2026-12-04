@@ -119,6 +119,27 @@ class WithdrawLightningActivityTest {
     }
 
     @Test
+    fun `with an amount to send, Next carries on to confirm in this screen's place`() {
+        val args = WithdrawConfirmActivity.args("https://mint.example.com", 1_500, 4_001, showFrom = false)
+        val intent = intent(amount = 1_500).putExtra(WithdrawLightningActivity.EXTRA_CONFIRM_ARGS, args)
+        ActivityScenario.launch<WithdrawLightningActivity>(intent).use { scenario ->
+            idle()
+            scenario.onActivity { activity ->
+                input(activity).setText("shop@wallet.com")
+                next(activity).performClick()
+
+                val started = shadowOf(activity).nextStartedActivity
+                assertEquals(WithdrawConfirmActivity::class.java.name, started.component?.className)
+                assertEquals("shop@wallet.com", started.getStringExtra(WithdrawConfirmActivity.EXTRA_DESTINATION))
+                assertEquals(1_500L, started.getLongExtra(WithdrawConfirmActivity.EXTRA_AMOUNT, 0))
+                // Confirm answers the keypad, and Back from it goes to the keypad, not here.
+                assertTrue(started.flags and Intent.FLAG_ACTIVITY_FORWARD_RESULT != 0)
+                assertTrue(activity.isFinishing)
+            }
+        }
+    }
+
+    @Test
     fun `malformed destination is only flagged once editing is done`() {
         launch { activity ->
             input(activity).setText("shop@wallet")
