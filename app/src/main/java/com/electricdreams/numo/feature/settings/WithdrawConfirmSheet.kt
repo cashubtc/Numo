@@ -14,6 +14,7 @@ import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import androidx.core.view.HapticFeedbackConstantsCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -311,7 +312,7 @@ class WithdrawConfirmSheet : BottomSheetDialogFragment() {
         keepSheetFitted()
     }
 
-    private fun isRetryingQuote() = state == State.QUOTING && binding.statusCard.visibility == View.VISIBLE
+    private fun isRetryingQuote() = state == State.QUOTING && binding.statusCard.isVisible
 
     /**
      * A state that lands while the sheet is still sliding open (a quote that fails at once
@@ -401,8 +402,8 @@ class WithdrawConfirmSheet : BottomSheetDialogFragment() {
         binding.statusTitle.text = title
         binding.statusBody.text = body
         val card = binding.statusCard
-        if (card.visibility == View.VISIBLE) return
-        card.visibility = View.VISIBLE
+        if (card.isVisible) return
+        card.isVisible = true
         if (!requireContext().isAnimationEnabled()) return
         card.alpha = 0f
         card.animate().alpha(1f).setDuration(STATUS_REVEAL_MS).setInterpolator(enterInterpolator).start()
