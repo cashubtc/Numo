@@ -34,7 +34,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_xs"
         android:text="@string/mint_selection_subtitle"
-            android:textAppearance="@style/Text.Body" />
+            style="@style/Text.SheetBody" />
 
     </LinearLayout>
 

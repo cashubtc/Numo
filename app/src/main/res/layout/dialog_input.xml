@@ -42,13 +42,12 @@
 
         <TextView
             android:id="@+id/dialog_description"
-            style="@style/Text.DialogSubtitle"
+            style="@style/Text.SheetBody"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingHorizontal="@dimen/space_xl"
             android:layout_marginTop="@dimen/space_xs"
             android:text="@string/dialog_input_description_default"
-            android:lineSpacingMultiplier="1.3"
             android:visibility="gone"
             tools:visibility="visible"
             tools:text="Auto-withdraw triggers when balance exceeds this." />

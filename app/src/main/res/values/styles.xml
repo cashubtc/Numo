@@ -111,12 +111,22 @@
         <item name="android:letterSpacing">-0.007</item>
     </style>
 
-    <!-- Body: Paragraph text, descriptions -->
+    <!-- Body: Paragraph text, descriptions. Regular weight: Text sets the AppCompat fontFamily to
+         medium, and AppCompat reads that one before android:fontFamily, so every style below that
+         means regular sets both. No extra tracking at this size, as the rest of the scale. -->
     <style name="Text.Body">
         <item name="android:fontFamily">sans-serif</item>
+        <item name="fontFamily">sans-serif</item>
         <item name="android:textSize">15sp</item>
         <item name="android:lineHeight">20sp</item>
+        <item name="android:letterSpacing">0</item>
         <item name="android:textColor">@color/color_text_secondary</item>
+    </style>
+
+    <!-- SheetBody: the copy in every bottom sheet and dialog, what it asks or explains. Body with
+         room between lines for a few sentences, in place of each sheet's own line spacing. -->
+    <style name="Text.SheetBody" parent="Text.Body">
+        <item name="android:lineHeight">22sp</item>
     </style>
 
     <!-- BodyBold: Emphasized body text -->
@@ -173,6 +183,7 @@
     <!-- Caption: Timestamps, metadata, hints -->
     <style name="Text.Caption">
         <item name="android:fontFamily">sans-serif</item>
+        <item name="fontFamily">sans-serif</item>
         <item name="android:textSize">13sp</item>
         <item name="android:lineHeight">18sp</item>
         <item name="android:textColor">@color/color_text_tertiary</item>
@@ -181,6 +192,7 @@
     <!-- RowSubtitle: List item secondary text -->
     <style name="Text.RowSubtitle">
         <item name="android:fontFamily">sans-serif</item>
+        <item name="fontFamily">sans-serif</item>
         <item name="android:textSize">13sp</item>
         <item name="android:lineHeight">18sp</item>
         <item name="android:textColor">@color/color_text_tertiary</item>
@@ -189,6 +201,7 @@
     <!-- Helper: Form hints, contextual help -->
     <style name="Text.Helper">
         <item name="android:fontFamily">sans-serif</item>
+        <item name="fontFamily">sans-serif</item>
         <item name="android:textSize">13sp</item>
         <item name="android:lineHeight">18sp</item>
         <item name="android:textColor">@color/color_text_tertiary</item>
@@ -215,6 +228,7 @@
     <!-- Monospace: Seed words, addresses, technical data -->
     <style name="Text.Mono">
         <item name="android:fontFamily">monospace</item>
+        <item name="fontFamily">monospace</item>
         <item name="android:textSize">14sp</item>
         <item name="android:lineHeight">20sp</item>
         <item name="android:textColor">@color/color_text_primary</item>
@@ -627,7 +641,9 @@
     <!-- Dialog subtitle (15sp, secondary) -->
     <style name="Text.DialogSubtitle">
         <item name="android:fontFamily">sans-serif</item>
+        <item name="fontFamily">sans-serif</item>
         <item name="android:textSize">15sp</item>
+        <item name="android:letterSpacing">0</item>
         <item name="android:textColor">@color/color_text_tertiary</item>
     </style>
 
