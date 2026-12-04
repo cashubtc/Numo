@@ -3,6 +3,7 @@ package com.electricdreams.numo.feature.settings
 import android.content.Context
 import android.os.Build
 import android.os.VibrationEffect
+import android.util.TypedValue
 import android.view.LayoutInflater
 import android.widget.Button
 import android.widget.GridLayout
@@ -24,6 +25,7 @@ class WithdrawKeypad(
 
     private val digits = StringBuilder()
     private val vibrator = context.getVibrator()
+    private var maxKey: Button? = null
 
     /** Sats typed so far. */
     val value: Long get() = digits.toString().toLongOrNull() ?: 0L
@@ -36,6 +38,14 @@ class WithdrawKeypad(
             // The POS paints its keys in the till's theme; here they take the settings ink.
             button.setTextColor(context.getColor(R.color.color_text_primary))
             if (key == KEY_DELETE) button.contentDescription = context.getString(R.string.withdraw_keypad_delete)
+            if (key == KEY_MAX) {
+                // A word, not a digit: smaller, unpadded and on one line, so it fits a 320dp
+                // phone and the largest font where the 28sp digits leave it no room.
+                button.setTextSize(TypedValue.COMPLEX_UNIT_SP, MAX_KEY_TEXT_SP)
+                button.setPadding(0, 0, 0, 0)
+                button.isSingleLine = true
+                maxKey = button
+            }
             button.setOnClickListener {
                 click()
                 press(key)
@@ -56,6 +66,12 @@ class WithdrawKeypad(
             }
             keypad.addView(button)
         }
+    }
+
+    /** Max is off while nothing can be sent, so a tap never silently does nothing. */
+    fun setMaxEnabled(enabled: Boolean) {
+        maxKey?.isEnabled = enabled
+        maxKey?.alpha = if (enabled) 1f else DISABLED_ALPHA
     }
 
     /** Replaces the amount, for Max and for an invoice that carries its own. */
@@ -95,6 +111,8 @@ class WithdrawKeypad(
         private const val KEY_DELETE = "<"
         private const val MAX_DIGITS = 9
         private const val VIBRATE_MS = 20L
+        private const val MAX_KEY_TEXT_SP = 18f
+        private const val DISABLED_ALPHA = 0.38f
         private val KEYS = listOf(
             "1", "2", "3",
             "4", "5", "6",

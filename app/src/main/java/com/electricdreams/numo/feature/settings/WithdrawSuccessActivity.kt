@@ -195,7 +195,8 @@ class WithdrawSuccessActivity : AppCompatActivity() {
         private const val ACTIONS_TRAVEL_DP = 16f
         private const val ACTIONS_DURATION_MS = 300L
         private const val AMOUNT_MAX_SP = 56f
-        private const val AMOUNT_MIN_SP = 36f
+        // Lower than checkout's 36sp: a nine-digit withdrawal must still show its unit.
+        private const val AMOUNT_MIN_SP = 24f
         private const val AMOUNT_STEP_SP = 2f
 
         const val EXTRA_AMOUNT = "amount"

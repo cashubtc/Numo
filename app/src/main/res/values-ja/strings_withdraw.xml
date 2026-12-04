@@ -89,4 +89,6 @@
     <string name="withdraw_failed_body_sheet">ミントはこの支払いを完了できませんでした。もう一度試すか、送金先をタップして別の宛先に送ってください。</string>
     <string name="withdraw_to_amount_header">%1$s を送金</string>
     <string name="withdraw_fee_unknown">不明</string>
+    <string name="withdraw_scan">スキャン</string>
+    <string name="withdraw_source_name_host">%1$s(%2$s)</string>
 </resources>

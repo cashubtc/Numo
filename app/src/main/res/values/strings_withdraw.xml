@@ -87,4 +87,6 @@
     <string name="withdraw_failed_body_sheet">The mint couldn\'t complete this payment. Try again, or tap To and send it somewhere else.</string>
     <string name="withdraw_to_amount_header">Sending %1$s</string>
     <string name="withdraw_fee_unknown">Unknown</string>
+    <string name="withdraw_scan">Scan</string>
+    <string name="withdraw_source_name_host">%1$s (%2$s)</string>
 </resources>

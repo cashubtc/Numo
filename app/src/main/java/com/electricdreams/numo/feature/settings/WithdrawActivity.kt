@@ -148,7 +148,7 @@ class WithdrawActivity : AppCompatActivity(), WithdrawConfirmSheet.Host {
         if (funded.size < 2) return
         val mintManager = MintManager.getInstance(this)
         val labels = funded.map {
-            getString(R.string.withdraw_source_option, mintManager.getMintDisplayName(it.mintUrl), WithdrawUi.sats(it.balance))
+            getString(R.string.withdraw_source_option, sourceName(it.mintUrl), WithdrawUi.sats(it.balance))
         }.toTypedArray()
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.withdraw_from_label)
@@ -158,6 +158,16 @@ class WithdrawActivity : AppCompatActivity(), WithdrawConfirmSheet.Host {
                 dialog.dismiss()
             }
             .show()
+    }
+
+    /** A mint's name, with its host when another funded mint goes by the same name. */
+    private fun sourceName(mintUrl: String): String {
+        val mintManager = MintManager.getInstance(this)
+        val name = mintManager.getMintDisplayName(mintUrl)
+        val shared = funded.any { it.mintUrl != mintUrl && mintManager.getMintDisplayName(it.mintUrl) == name }
+        if (!shared) return name
+        val host = mintUrl.removePrefix("https://").removePrefix("http://").removeSuffix("/")
+        return getString(R.string.withdraw_source_name_host, name, host)
     }
 
     /** Leaves room for Lightning routing fees, which the mint reserves up front. */
@@ -269,11 +279,7 @@ class WithdrawActivity : AppCompatActivity(), WithdrawConfirmSheet.Host {
         binding.availableText.text = when {
             from == null -> getString(R.string.withdraw_hub_empty)
             tooMuch -> getString(R.string.withdraw_amount_too_large, WithdrawUi.sats(from.balance))
-            funded.size > 1 -> getString(
-                R.string.withdraw_available_in,
-                WithdrawUi.sats(from.balance),
-                MintManager.getInstance(this).getMintDisplayName(from.mintUrl)
-            )
+            funded.size > 1 -> getString(R.string.withdraw_available_in, WithdrawUi.sats(from.balance), sourceName(from.mintUrl))
             else -> getString(R.string.withdraw_available, WithdrawUi.sats(from.balance))
         }
         binding.availableText.setTextColor(getColor(if (tooMuch) R.color.color_error else R.color.color_text_secondary))
@@ -295,9 +301,13 @@ class WithdrawActivity : AppCompatActivity(), WithdrawConfirmSheet.Host {
         binding.amountText.setTextColor(
             getColor(if (amount == 0L) R.color.color_text_tertiary else R.color.color_text_primary)
         )
+        // Without a price yet, no fiat line: "$0.00" under a real amount would be wrong.
+        // INVISIBLE keeps its height, so the price arriving moves nothing.
         val priceWorker = BitcoinPriceWorker.getInstance(this)
-        val fiat = priceWorker.satoshisToFiat(amount)
-        binding.fiatText.text = priceWorker.formatFiatAmount(fiat)
+        val hasPrice = priceWorker.getCurrentPrice() > 0
+        binding.fiatText.visibility = if (hasPrice) View.VISIBLE else View.INVISIBLE
+        if (hasPrice) binding.fiatText.text = priceWorker.formatFiatAmount(priceWorker.satoshisToFiat(amount))
+        keypad.setMaxEnabled(maxSendable() > 0)
 
         val sendable = from != null && amount in 1..from.balance
         binding.nextButton.isEnabled = sendable
