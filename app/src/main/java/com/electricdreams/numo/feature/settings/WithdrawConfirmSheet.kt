@@ -11,6 +11,8 @@ import android.widget.FrameLayout
 import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
+import androidx.core.view.HapticFeedbackConstantsCompat
+import androidx.core.view.ViewCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -293,8 +295,13 @@ class WithdrawConfirmSheet : BottomSheetDialogFragment() {
     // ── Rendering ─────────────────────────────────────────────────────────────
 
     private fun setState(newState: State) {
+        val wasSending = state == State.SENDING
         state = newState
         if (_binding == null) return
+        // A send the mint turned down answers the tap that started it, as Sent's confirm does.
+        if (wasSending && newState == State.REFUSED) {
+            ViewCompat.performHapticFeedback(binding.sendButton, HapticFeedbackConstantsCompat.REJECT)
+        }
         WithdrawUi.animateLayoutChange(sceneRoot())
         bindFee()
         render()
