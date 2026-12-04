@@ -88,4 +88,6 @@
     <string name="withdraw_failed_body_sheet">Die Mint konnte diese Zahlung nicht abschließen. Versuche es erneut oder tippe auf An und sende sie woanders hin.</string>
     <string name="withdraw_to_amount_header">%1$s senden</string>
     <string name="withdraw_fee_unknown">Unbekannt</string>
+    <string name="withdraw_scan">Scannen</string>
+    <string name="withdraw_source_name_host">%1$s (%2$s)</string>
 </resources>

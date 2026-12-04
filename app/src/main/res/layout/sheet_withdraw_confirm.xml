@@ -62,11 +62,17 @@
             android:paddingTop="@dimen/space_xl"
             android:paddingBottom="@dimen/space_l">
 
+            <!-- One line, shrinking to fit like the keypad's amount: an amount never wraps -->
             <TextView
                 android:id="@+id/amount_text"
                 style="@style/Text.DisplayAmount"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:maxLines="1"
+                app:autoSizeMaxTextSize="48sp"
+                app:autoSizeMinTextSize="24sp"
+                app:autoSizeStepGranularity="2sp"
+                app:autoSizeTextType="uniform"
                 tools:text="1,200 sat" />
 
             <TextView

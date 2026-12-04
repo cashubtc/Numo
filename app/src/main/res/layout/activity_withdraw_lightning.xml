@@ -77,6 +77,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_m"
+                    android:baselineAligned="false"
                     android:orientation="horizontal">
 
                     <com.google.android.material.button.MaterialButton
@@ -100,7 +101,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="@dimen/space_xs"
                         android:layout_weight="1"
-                        android:text="@string/withdraw_to_scan"
+                        android:contentDescription="@string/withdraw_to_scan"
+                        android:text="@string/withdraw_scan"
                         android:textAppearance="@style/Text.Button"
                         app:icon="@drawable/ic_qr_scan"
                         app:iconGravity="textStart"
