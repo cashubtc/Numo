@@ -88,4 +88,9 @@
     <string name="withdraw_outcome_pending">Still on its way. Lightning can take a few minutes, so check your wallet before you send again.</string>
     <string name="withdraw_outcome_unconfirmed">We lost the mint before it confirmed. The payment may still go through, so check your wallet before you send again.</string>
     <string name="withdraw_send_elsewhere">Send somewhere else</string>
+    <string name="withdraw_to_checking">Checking address…</string>
+    <string name="withdraw_to_not_found">There\'s no wallet at this address.</string>
+    <string name="withdraw_to_unreachable">This address didn\'t answer. Check for typos.</string>
+    <string name="withdraw_to_min">This wallet takes at least %1$s.</string>
+    <string name="withdraw_to_max">This wallet takes at most %1$s.</string>
 </resources>

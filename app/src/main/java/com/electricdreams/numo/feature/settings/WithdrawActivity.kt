@@ -32,8 +32,8 @@ data class WithdrawSource(val mintUrl: String, val balance: Long)
 /**
  * Withdraw: the amount first, on the POS's keys, with the balance above it and auto-withdraw's
  * state under it. Next asks where it goes (the saved Lightning address filled in, another
- * address or invoice, or an ecash token), then Confirm. A destination already chosen here, by
- * scanning, goes straight to Confirm, and an invoice that names its amount goes there at once.
+ * address or invoice, or an ecash token), then Confirm. A scanned invoice goes straight to
+ * Confirm, at once if it names its amount.
  */
 class WithdrawActivity : AppCompatActivity() {
 
@@ -220,10 +220,11 @@ class WithdrawActivity : AppCompatActivity() {
 
     /**
      * Next asks where it goes, with the saved address filled in, so an ecash token is always
-     * on offer; only a destination already chosen here (scanned) goes straight to Confirm.
+     * on offer and an address is looked up before Confirm. Only a scanned invoice, which
+     * already says everything about where it goes, goes straight to Confirm.
      */
     private fun onNext() {
-        if (destination != null) openConfirm() else openToScreen()
+        if (destination is WithdrawDestination.Invoice) openConfirm() else openToScreen()
     }
 
     /** With an amount ready to send, To's Next carries on to Confirm; otherwise it comes back. */

@@ -90,4 +90,9 @@
     <string name="withdraw_outcome_pending">送金中です。Lightningは数分かかることがあるので、もう一度送る前にウォレットを確認してください。</string>
     <string name="withdraw_outcome_unconfirmed">確認が届く前にミントとの接続が切れました。支払いが完了する可能性があるので、もう一度送る前にウォレットを確認してください。</string>
     <string name="withdraw_send_elsewhere">別の送金先に送る</string>
+    <string name="withdraw_to_checking">アドレスを確認中…</string>
+    <string name="withdraw_to_not_found">このアドレスにはウォレットがありません。</string>
+    <string name="withdraw_to_unreachable">このアドレスは応答していません。入力ミスがないか確認してください。</string>
+    <string name="withdraw_to_min">このウォレットは%1$s以上を受け取ります。</string>
+    <string name="withdraw_to_max">このウォレットが受け取れるのは%1$sまでです。</string>
 </resources>

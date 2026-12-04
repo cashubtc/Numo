@@ -90,4 +90,9 @@
     <string name="withdraw_outcome_pending">Sigue enviándose. Lightning puede tardar unos minutos, así que revisa tu cartera antes de volver a enviar.</string>
     <string name="withdraw_outcome_unconfirmed">Perdimos la conexión con la mint antes de que confirmara. El pago aún puede completarse, así que revisa tu cartera antes de volver a enviar.</string>
     <string name="withdraw_send_elsewhere">Enviar a otro destino</string>
+    <string name="withdraw_to_checking">Comprobando la dirección…</string>
+    <string name="withdraw_to_not_found">No hay ninguna cartera en esta dirección.</string>
+    <string name="withdraw_to_unreachable">Esta dirección no responde. Revisa que esté bien escrita.</string>
+    <string name="withdraw_to_min">Esta cartera acepta al menos %1$s.</string>
+    <string name="withdraw_to_max">Esta cartera acepta como máximo %1$s.</string>
 </resources>

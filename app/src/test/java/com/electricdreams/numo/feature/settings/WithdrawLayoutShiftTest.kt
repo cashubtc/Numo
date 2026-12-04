@@ -18,6 +18,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.util.LightningAddressManager
+import com.electricdreams.numo.core.util.LnUrlClient
 import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawSettingsManager
@@ -26,6 +27,11 @@ import java.io.FileOutputStream
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.cashudevkit.CurrencyUnit
 import org.cashudevkit.MintUrl
 import org.cashudevkit.WalletKey
@@ -69,10 +75,18 @@ class WithdrawLayoutShiftTest {
         LightningAddressManager.getInstance(context).clearLightningAddress()
         AutoWithdrawSettingsManager.getInstance(context).setGloballyEnabled(false)
         MintManager.getInstance(context).setMintInfo(MINT, "{\"name\":\"Testnut mint\"}")
+        // An address typed on To is looked up; never over the real network in a test, and
+        // here always found, so the line under the field reads as it does for a good address.
+        LnUrlClient.client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("")
+                .body(PAY_REQUEST.toResponseBody("application/json".toMediaType()))
+                .build()
+        }.build()
     }
 
     @After
     fun tearDown() {
+        LnUrlClient.client = OkHttpClient()
         balancesGate.countDown()
         quoteGate.countDown()
         ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", previousWallet)
@@ -425,6 +439,8 @@ class WithdrawLayoutShiftTest {
     companion object {
         private const val MINT = "https://testnut.cashu.space"
         private const val BALANCE = 4_001L
+        private const val PAY_REQUEST =
+            """{"callback":"https://wallet.com/cb","minSendable":1000,"maxSendable":1000000000,"metadata":"[]","tag":"payRequest"}"""
         private val KEYPAD_HOLD = setOf("key_1", "key_delete", "next_button", "auto_withdraw_status")
         // The whole screen: an outcome opens below the rows, so nothing on it may move.
         private val CONFIRM_HOLD = setOf("top_bar", "amount_text", "to_row", "fee_value", "total_value", "send_button")

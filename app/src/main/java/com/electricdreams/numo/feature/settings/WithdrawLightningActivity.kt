@@ -11,10 +11,21 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.HapticFeedbackConstantsCompat
+import androidx.core.view.ViewCompat
 import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 import com.electricdreams.numo.R
+import com.electricdreams.numo.core.network.ConnectivityMonitor
 import com.electricdreams.numo.core.util.LightningAddressManager
+import com.electricdreams.numo.core.util.LnUrlClient
+import com.electricdreams.numo.core.util.LnUrlClient.AddressLookup
 import com.electricdreams.numo.databinding.ActivityWithdrawLightningBinding
 import com.electricdreams.numo.feature.scanner.QRScannerActivity
 import com.electricdreams.numo.ui.util.applySettingsWindowInsets
@@ -24,6 +35,10 @@ import com.electricdreams.numo.ui.util.applySettingsWindowInsets
  * under it, or an ecash token instead. From the keypad, with an amount ready to send, either
  * carries on to the confirm screen in this screen's place, so Back from there returns to the
  * keypad. From To on the confirm screen it hands the choice back.
+ *
+ * An address is looked up here, as it is typed or as soon as it is filled in, so one with no
+ * wallet behind it, or one that won't take this amount, says so on its field rather than on
+ * the confirm screen.
  */
 class WithdrawLightningActivity : AppCompatActivity() {
 
@@ -31,6 +46,14 @@ class WithdrawLightningActivity : AppCompatActivity() {
     private lateinit var lightningAddressManager: LightningAddressManager
     private var destination: WithdrawDestination = WithdrawDestination.Empty
     private var typedAmount = 0L
+
+    /** The address being looked up or last looked up, and what was found. */
+    private var lookupAddress: String? = null
+    private var lookup: AddressLookup? = null
+    private var lookupJob: Job? = null
+
+    /** Next was tapped while the lookup was out: carry on once it passes. */
+    private var continueAfterLookup = false
 
     private val scanLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -132,10 +155,21 @@ class WithdrawLightningActivity : AppCompatActivity() {
 
     private fun onDestinationChanged(showInvalid: Boolean) {
         destination = parse(binding.toInput.text?.toString().orEmpty())
+        val address = (destination as? WithdrawDestination.LightningAddress)?.address
+        if (address != lookupAddress) {
+            // Something else now: an answer for the old text no longer counts.
+            lookupJob?.cancel()
+            lookupAddress = null
+            lookup = null
+            stopWaiting()
+        }
         when (val d = destination) {
             WithdrawDestination.Empty -> showToStatus(helper = getString(R.string.withdraw_to_helper))
-            is WithdrawDestination.LightningAddress ->
-                showToStatus(helper = getString(R.string.withdraw_to_detected_address))
+            is WithdrawDestination.LightningAddress -> {
+                // Typing waits for a pause; a pasted, scanned or finished address goes at once.
+                lookUp(d.address, if (showInvalid) 0L else LOOKUP_PAUSE_MS)
+                showLookup()
+            }
             is WithdrawDestination.Invoice -> showToStatus(
                 helper = d.amountSats?.let {
                     getString(R.string.withdraw_to_detected_invoice_amount, WithdrawUi.sats(it))
@@ -183,7 +217,79 @@ class WithdrawLightningActivity : AppCompatActivity() {
         }
     }
 
+    // ── Address lookup ────────────────────────────────────────────────────────
+
+    private fun lookUp(address: String, afterMs: Long) {
+        if (address == lookupAddress && (lookup != null || lookupJob?.isActive == true)) return
+        lookupJob?.cancel()
+        lookupAddress = address
+        lookup = null
+        // Offline, nothing can be asked; Confirm says so if it comes to that.
+        if (!ConnectivityMonitor.getInstance(this).isOnlineNow()) return
+        lookupJob = lifecycleScope.launch {
+            delay(afterMs)
+            val found = withContext(Dispatchers.IO) { LnUrlClient.lookUp(address) }
+            if (address != lookupAddress) return@launch
+            lookup = found
+            showLookup()
+            if (continueAfterLookup) {
+                stopWaiting()
+                if (lookupProblem() == null) {
+                    returnDestination()
+                } else {
+                    ViewCompat.performHapticFeedback(binding.nextButton, HapticFeedbackConstantsCompat.REJECT)
+                }
+            }
+        }
+    }
+
+    /** What the field says about the address: being checked, fine, or what is wrong. */
+    private fun showLookup() {
+        val problem = lookupProblem()
+        when {
+            problem != null -> showToStatus(error = problem)
+            lookup == null && lookupJob?.isActive == true ->
+                showToStatus(helper = getString(R.string.withdraw_to_checking))
+            else -> showToStatus(helper = getString(R.string.withdraw_to_detected_address))
+        }
+    }
+
+    /** Why the looked-up address can't take this payment, or null if it can (or isn't known). */
+    private fun lookupProblem(): String? = when (val found = lookup) {
+        AddressLookup.NotFound -> getString(R.string.withdraw_to_not_found)
+        AddressLookup.Unreachable -> getString(R.string.withdraw_to_unreachable)
+        is AddressLookup.Found -> when {
+            typedAmount <= 0 -> null
+            typedAmount < found.minSats -> getString(R.string.withdraw_to_min, WithdrawUi.sats(found.minSats))
+            typedAmount > found.maxSats -> getString(R.string.withdraw_to_max, WithdrawUi.sats(found.maxSats))
+            else -> null
+        }
+        null -> null
+    }
+
+    /** Next waits on a lookup still out, or asks again after one that failed. */
+    private fun waitForLookup(address: String): Boolean {
+        if (!ConnectivityMonitor.getInstance(this).isOnlineNow()) return false
+        if (address == lookupAddress && lookup != null && lookupProblem() == null) return false
+        continueAfterLookup = true
+        WithdrawUi.setButtonBusy(binding.nextButton, true, getString(R.string.withdraw_next))
+        if (lookup != null || lookupJob?.isActive != true) {
+            lookupAddress = null
+            lookUp(address, 0L)
+            showLookup()
+        }
+        return true
+    }
+
+    private fun stopWaiting() {
+        if (!continueAfterLookup) return
+        continueAfterLookup = false
+        WithdrawUi.setButtonBusy(binding.nextButton, false, getString(R.string.withdraw_next))
+    }
+
     private fun returnDestination() {
+        if (continueAfterLookup) return
+        (destination as? WithdrawDestination.LightningAddress)?.let { if (waitForLookup(it.address)) return }
         val value = when (val d = destination) {
             is WithdrawDestination.Invoice -> d.invoice
             is WithdrawDestination.LightningAddress -> d.address
@@ -220,6 +326,9 @@ class WithdrawLightningActivity : AppCompatActivity() {
 
     companion object {
         private const val TO_FIELD_MAX_LINES = 3
+
+        // A pause in typing long enough to mean the address is finished.
+        private const val LOOKUP_PAUSE_MS = 500L
         const val EXTRA_AMOUNT = "amount"
         const val EXTRA_CURRENT = "current_destination"
         const val EXTRA_DESTINATION = "destination"

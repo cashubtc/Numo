@@ -89,4 +89,9 @@
     <string name="withdraw_outcome_pending">Wird noch gesendet. Lightning kann ein paar Minuten dauern, prüfe also deine Wallet, bevor du erneut sendest.</string>
     <string name="withdraw_outcome_unconfirmed">Die Verbindung zur Mint ist abgebrochen, bevor sie bestätigt hat. Die Zahlung kann noch durchgehen, prüfe also deine Wallet, bevor du erneut sendest.</string>
     <string name="withdraw_send_elsewhere">Woanders hin senden</string>
+    <string name="withdraw_to_checking">Adresse wird geprüft…</string>
+    <string name="withdraw_to_not_found">Unter dieser Adresse gibt es keine Wallet.</string>
+    <string name="withdraw_to_unreachable">Diese Adresse antwortet nicht. Prüfe sie auf Tippfehler.</string>
+    <string name="withdraw_to_min">Diese Wallet nimmt mindestens %1$s an.</string>
+    <string name="withdraw_to_max">Diese Wallet nimmt höchstens %1$s an.</string>
 </resources>

@@ -5,6 +5,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Looper
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -16,10 +18,20 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.model.Amount
+import com.electricdreams.numo.core.network.ConnectivityMonitor
 import com.electricdreams.numo.core.util.LightningAddressManager
+import com.electricdreams.numo.core.util.LnUrlClient
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import com.electricdreams.numo.feature.scanner.QRScannerActivity
 import com.google.android.material.textfield.TextInputLayout
+import java.io.IOException
+import java.time.Duration
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -29,6 +41,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(AndroidJUnit4::class)
@@ -42,6 +55,15 @@ class WithdrawLightningActivityTest {
         BitcoinPriceWorker.isTesting = true
         ReflectionHelpers.setStaticField(LightningAddressManager::class.java, "instance", null)
         LightningAddressManager.getInstance(context).clearLightningAddress()
+        online(true)
+        // Every address has a wallet taking 1 to 1,000,000 sat unless a test says otherwise.
+        lnurl()
+    }
+
+    @After
+    fun tearDown() {
+        LnUrlClient.client = OkHttpClient()
+        ReflectionHelpers.setStaticField(ConnectivityMonitor::class.java, "instance", null)
     }
 
     @Test
@@ -57,10 +79,18 @@ class WithdrawLightningActivityTest {
 
     @Test
     fun `the current destination is filled in`() {
-        launch(current = "shop@wallet.com") { activity ->
-            assertEquals("shop@wallet.com", input(activity).text.toString())
-            assertEquals(activity.getString(R.string.withdraw_to_detected_address), toLayout(activity).helperText)
-            assertTrue(next(activity).isEnabled)
+        ActivityScenario.launch<WithdrawLightningActivity>(intent(current = "shop@wallet.com")).use { scenario ->
+            idle()
+            scenario.onActivity { activity ->
+                assertEquals("shop@wallet.com", input(activity).text.toString())
+                // A filled-in address is looked up at once.
+                assertEquals(activity.getString(R.string.withdraw_to_checking), toLayout(activity).helperText)
+                assertTrue(next(activity).isEnabled)
+            }
+            settle()
+            scenario.onActivity { activity ->
+                assertEquals(activity.getString(R.string.withdraw_to_detected_address), toLayout(activity).helperText)
+            }
         }
     }
 
@@ -127,7 +157,10 @@ class WithdrawLightningActivityTest {
             scenario.onActivity { activity ->
                 input(activity).setText("shop@wallet.com")
                 next(activity).performClick()
-
+            }
+            // Tapped before the address was looked up: it carries on once it has been.
+            settle()
+            scenario.onActivity { activity ->
                 val started = shadowOf(activity).nextStartedActivity
                 assertEquals(WithdrawConfirmActivity::class.java.name, started.component?.className)
                 assertEquals("shop@wallet.com", started.getStringExtra(WithdrawConfirmActivity.EXTRA_DESTINATION))
@@ -182,6 +215,82 @@ class WithdrawLightningActivityTest {
     }
 
     @Test
+    fun `an address with no wallet says so on its field, and Confirm isn't opened`() {
+        lnurl(code = 404, body = "")
+        ActivityScenario.launch<WithdrawLightningActivity>(toConfirm(current = "nobody@wallet.com")).use { scenario ->
+            settle()
+            scenario.onActivity { activity ->
+                assertEquals(activity.getString(R.string.withdraw_to_not_found), toLayout(activity).error)
+                next(activity).performClick()
+            }
+            settle()
+            scenario.onActivity { activity ->
+                assertNull(shadowOf(activity).nextStartedActivity)
+                assertEquals(activity.getString(R.string.withdraw_to_not_found), toLayout(activity).error)
+                assertTrue(next(activity).isEnabled)
+            }
+        }
+    }
+
+    @Test
+    fun `an address that doesn't answer says to check it for typos`() {
+        lnurl(fail = true)
+        ActivityScenario.launch<WithdrawLightningActivity>(toConfirm(current = "shop@walet.com")).use { scenario ->
+            settle()
+            scenario.onActivity { activity ->
+                assertEquals(activity.getString(R.string.withdraw_to_unreachable), toLayout(activity).error)
+            }
+        }
+    }
+
+    @Test
+    fun `an amount the wallet won't take is caught here, not on Confirm`() {
+        lnurl(body = payRequest(minMsat = 1_000, maxMsat = 1_000_000))
+        ActivityScenario.launch<WithdrawLightningActivity>(toConfirm(current = "shop@wallet.com", amount = 1_500)).use { scenario ->
+            settle()
+            scenario.onActivity { activity ->
+                assertEquals(
+                    activity.getString(R.string.withdraw_to_max, "1,000 sat"),
+                    toLayout(activity).error
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `while an address is being looked up the field says so, and Next waits for it`() {
+        lnurl(delayMs = 300)
+        ActivityScenario.launch<WithdrawLightningActivity>(toConfirm(current = "shop@wallet.com")).use { scenario ->
+            idle()
+            scenario.onActivity { activity ->
+                assertEquals(activity.getString(R.string.withdraw_to_checking), toLayout(activity).helperText)
+                next(activity).performClick()
+                assertNull(shadowOf(activity).nextStartedActivity)
+            }
+            settle()
+            scenario.onActivity { activity ->
+                assertEquals(activity.getString(R.string.withdraw_to_detected_address), toLayout(activity).helperText)
+                val started = shadowOf(activity).nextStartedActivity
+                assertEquals(WithdrawConfirmActivity::class.java.name, started.component?.className)
+            }
+        }
+    }
+
+    @Test
+    fun `offline, nothing is looked up and Next goes on to Confirm`() {
+        online(false)
+        lnurl(code = 404, body = "")
+        ActivityScenario.launch<WithdrawLightningActivity>(toConfirm(current = "shop@wallet.com")).use { scenario ->
+            settle()
+            scenario.onActivity { activity ->
+                assertNull(toLayout(activity).error)
+                next(activity).performClick()
+                assertEquals(WithdrawConfirmActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
+            }
+        }
+    }
+
+    @Test
     fun `malformed destination is only flagged once editing is done`() {
         launch { activity ->
             input(activity).setText("shop@wallet")
@@ -215,6 +324,47 @@ class WithdrawLightningActivityTest {
 
             val started = shadowOf(activity).nextStartedActivity
             assertEquals(QRScannerActivity::class.java.name, started.component?.className)
+        }
+    }
+
+    private fun toConfirm(current: String, amount: Long = 1_500) = intent(amount = amount, current = current)
+        .putExtra(
+            WithdrawLightningActivity.EXTRA_CONFIRM_ARGS,
+            WithdrawConfirmActivity.args("https://mint.example.com", amount, 4_001, showFrom = false)
+        )
+
+    /** Every address lookup answers [code] with [body] after [delayMs], or [fail]s to connect. */
+    private fun lnurl(code: Int = 200, body: String = payRequest(), delayMs: Long = 0, fail: Boolean = false) {
+        LnUrlClient.client = OkHttpClient.Builder().addInterceptor { chain ->
+            if (delayMs > 0) Thread.sleep(delayMs)
+            if (fail) throw IOException("No address associated with hostname")
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(code)
+                .message("")
+                .body(body.toResponseBody("application/json".toMediaType()))
+                .build()
+        }.build()
+    }
+
+    private fun payRequest(minMsat: Long = 1_000, maxMsat: Long = 1_000_000_000) =
+        """{"callback":"https://wallet.com/cb","minSendable":$minMsat,"maxSendable":$maxMsat,"metadata":"[]","tag":"payRequest"}"""
+
+    /** Robolectric's network, with or without internet, as the app's monitor reads it. */
+    private fun online(connected: Boolean) {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val capabilities = ShadowNetworkCapabilities.newInstance()
+        if (connected) shadowOf(capabilities).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        shadowOf(connectivity).setNetworkCapabilities(connectivity.activeNetwork, capabilities)
+        ReflectionHelpers.setStaticField(ConnectivityMonitor::class.java, "instance", null)
+    }
+
+    /** The lookup runs off the main thread after a pause in typing; let it land. */
+    private fun settle() {
+        repeat(60) {
+            Thread.sleep(15)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
         }
     }
 
