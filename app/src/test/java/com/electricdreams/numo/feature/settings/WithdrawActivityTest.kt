@@ -3,6 +3,7 @@ package com.electricdreams.numo.feature.settings
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
+import android.provider.Settings
 import android.view.View
 import android.widget.Button
 import android.widget.GridLayout
@@ -92,6 +93,49 @@ class WithdrawActivityTest {
             press(activity, activity.getString(R.string.withdraw_amount_max))
 
             assertEquals(sats(3_920), text(activity, R.id.amount_text))
+        }
+    }
+
+    @Test
+    fun `Max eases the amount in, and a key typed over it lands at once`() {
+        withBalance(4_001)
+
+        launch { activity ->
+            awaitBalance(activity)
+            val amount = activity.findViewById<TextView>(R.id.amount_text)
+            val fiat = activity.findViewById<TextView>(R.id.fiat_text)
+
+            press(activity, activity.getString(R.string.withdraw_amount_max))
+
+            // Arriving: faded, and above the place it settles into.
+            assertTrue(amount.alpha < 1f)
+            assertTrue(amount.translationY < 0f)
+            assertTrue(fiat.translationY < 0f)
+
+            press(activity, "<")
+
+            assertEquals(sats(392), text(activity, R.id.amount_text))
+            listOf(amount, fiat).forEach {
+                assertEquals(1f, it.alpha)
+                assertEquals(0f, it.translationY)
+            }
+        }
+    }
+
+    @Test
+    fun `with Remove animations on, Max fills the amount in place`() {
+        Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        withBalance(4_001)
+
+        launch { activity ->
+            awaitBalance(activity)
+            val amount = activity.findViewById<TextView>(R.id.amount_text)
+
+            press(activity, activity.getString(R.string.withdraw_amount_max))
+
+            assertEquals(sats(3_920), text(activity, R.id.amount_text))
+            assertEquals(1f, amount.alpha)
+            assertEquals(0f, amount.translationY)
         }
     }
 

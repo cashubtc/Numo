@@ -21,6 +21,8 @@ class WithdrawKeypad(
     keypad: GridLayout,
     private val onChanged: (Long) -> Unit,
     private val maxProvider: () -> Long,
+    /** Max changed the amount: the whole number was replaced at once, not typed. */
+    private val onMax: () -> Unit = {},
 ) {
 
     private val digits = StringBuilder()
@@ -83,7 +85,12 @@ class WithdrawKeypad(
 
     private fun press(key: String) {
         when (key) {
-            KEY_MAX -> set(maxProvider())
+            KEY_MAX -> {
+                val before = value
+                set(maxProvider())
+                // Only a real change counts, so tapping Max again replays nothing.
+                if (value != before) onMax()
+            }
             KEY_DELETE -> {
                 if (digits.isNotEmpty()) digits.setLength(digits.length - 1)
                 onChanged(value)
