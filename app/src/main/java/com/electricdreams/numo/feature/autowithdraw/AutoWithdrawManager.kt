@@ -56,6 +56,7 @@ data class WithdrawHistoryEntry(
     override fun getBaseAmountSats(): Long = -amountSats
     override fun isPending(): Boolean = status == STATUS_PENDING
     override fun isCompleted(): Boolean = status == STATUS_COMPLETED
+    override fun isFailed(): Boolean = status == STATUS_FAILED
 
     companion object {
         const val STATUS_PENDING = "pending"

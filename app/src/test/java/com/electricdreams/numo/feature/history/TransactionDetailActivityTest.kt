@@ -12,6 +12,7 @@ import com.electricdreams.numo.R
 import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
 import com.electricdreams.numo.core.model.CheckoutBasket
 import com.electricdreams.numo.core.model.CheckoutBasketItem
+import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
 import com.electricdreams.numo.payment.PaymentIntentFactory
 import com.electricdreams.numo.ui.components.ConfirmationBottomSheet
 import com.google.gson.Gson
@@ -134,6 +135,35 @@ class TransactionDetailActivityTest {
                 // It was never received, so it has no payment type to name
                 assertEquals(View.GONE, activity.findViewById<View>(R.id.row_transaction_type).visibility)
                 assertEquals(View.GONE, activity.findViewById<View>(R.id.row_mint).visibility)
+            }
+        }
+    }
+
+    @Test
+    fun `an ecash withdrawal's token is labelled a token, not a transaction ID`() {
+        val withdrawal = WithdrawHistoryEntry(
+            mintUrl = "https://testnut.cashu.space",
+            destination = "Ecash token",
+            amountSats = 15,
+            feeSats = 0,
+            status = WithdrawHistoryEntry.STATUS_COMPLETED,
+            automatic = false,
+            token = "cashuBo2FteBtodHRwczovL3Rlc3RudXQuY2FzaHUuc3BhY2VhdWNzYXQ",
+        )
+
+        ActivityScenario.launch<TransactionDetailActivity>(
+            PaymentIntentFactory.createTransactionDetailIntent(context, withdrawal),
+        ).use { scenario ->
+            scenario.onActivity { activity ->
+                assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.row_invoice).visibility)
+                assertEquals(
+                    activity.getString(R.string.transaction_detail_token_label),
+                    activity.findViewById<TextView>(R.id.detail_invoice_label).text.toString()
+                )
+                assertEquals(
+                    activity.getString(R.string.transaction_details_copy_token),
+                    activity.findViewById<View>(R.id.btn_copy_invoice).contentDescription
+                )
             }
         }
     }

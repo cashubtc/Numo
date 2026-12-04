@@ -94,6 +94,17 @@
         <item name="android:textColor">@color/color_text_secondary</item>
     </style>
 
+    <!-- The withdraw keypad's single small size: balance, To, fiat and auto-withdraw, so only
+         the amount stands apart -->
+    <style name="Text.WithdrawCaption">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="fontFamily">sans-serif</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:lineHeight">22sp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:textColor">@color/color_text_secondary</item>
+    </style>
+
     <style name="Text.Button">
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">16sp</item>
@@ -364,6 +375,40 @@
         <item name="rippleColor">@color/color_ripple</item>
     </style>
 
+    <!-- Status chip text: the size of the lines around it, not a label size -->
+    <style name="TextAppearance.Numo.StatusChip" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="fontFamily">sans-serif</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
+    <!-- A setting's state where it matters, opening the setting: an outlined pill whose dot the
+         code tints by state (the withdraw keypad's auto-withdraw) -->
+    <style name="Widget.Numo.Chip.Status" parent="Widget.Material3.Chip.Assist">
+        <item name="android:checkable">false</item>
+        <item name="chipBackgroundColor">@android:color/transparent</item>
+        <item name="chipSurfaceColor">@android:color/transparent</item>
+        <item name="chipStrokeColor">@color/color_chip_border</item>
+        <item name="chipStrokeWidth">1dp</item>
+        <item name="android:textColor">@color/color_text_secondary</item>
+        <item name="android:textAppearance">@style/TextAppearance.Numo.StatusChip</item>
+        <!-- Material's chip sets no ellipsize, so at large fonts the words were cut mid-letter -->
+        <item name="android:ellipsize">end</item>
+        <item name="chipMinHeight">36dp</item>
+        <item name="chipIconVisible">true</item>
+        <item name="chipIconSize">8dp</item>
+        <item name="chipStartPadding">14dp</item>
+        <item name="iconStartPadding">0dp</item>
+        <item name="iconEndPadding">0dp</item>
+        <item name="textStartPadding">8dp</item>
+        <item name="textEndPadding">0dp</item>
+        <item name="chipEndPadding">16dp</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.Numo.Pill</item>
+        <item name="rippleColor">@color/color_ripple</item>
+        <item name="elevation">0dp</item>
+    </style>
+
     <!-- Activity "Filter" pill: icon + label, fills when filters are active (isSelected) -->
     <style name="Widget.Numo.Button.FilterPill" parent="Widget.Material3.Button.TonalButton">
         <item name="android:insetTop">0dp</item>
@@ -397,6 +442,14 @@
         <item name="android:stateListAnimator">@null</item>
         <item name="backgroundTint">@android:color/transparent</item>
         <item name="rippleColor">@color/color_white_10</item>
+    </style>
+
+    <!-- Quiet text action on light settings surfaces: ink text with a visible ripple. -->
+    <style name="Widget.Numo.Button.Quiet" parent="Widget.Numo.Button.Tertiary">
+        <item name="android:textAppearance">@style/Text.Button</item>
+        <item name="android:textColor">@color/text_button_primary</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="rippleColor">@color/color_ripple</item>
     </style>
 
     <!-- ══════════════════════════════════════════════════════════ -->
@@ -667,4 +720,30 @@
         <item name="android:lineHeight">20sp</item>
         <item name="android:textColor">@color/color_text_secondary</item>
     </style>
+
+    <!-- Review rows in the transaction details' style: icon, label, value under it. -->
+    <style name="Widget.Numo.WithdrawDetailRow" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingTop">@dimen/space_l</item>
+        <item name="android:paddingBottom">@dimen/space_l</item>
+    </style>
+
+    <style name="Widget.Numo.WithdrawDetailIcon" parent="">
+        <item name="android:layout_width">@dimen/icon_size_small</item>
+        <item name="android:layout_height">@dimen/icon_size_small</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="tint">@color/color_text_secondary</item>
+    </style>
+
+    <style name="Widget.Numo.WithdrawDetailText" parent="">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginStart">@dimen/space_l</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+
 </resources>
