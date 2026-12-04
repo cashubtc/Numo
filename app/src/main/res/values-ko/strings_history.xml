@@ -51,6 +51,7 @@
     <string name="history_row_title_withdrawal">출금</string>
     <string name="history_share_type_cashu">Cashu</string>
     <string name="transaction_detail_transaction_id_label">거래 ID</string>
+    <string name="transaction_detail_token_label">토큰</string>
     <string name="history_dialog_delete_message">내역에서 이 결제를 삭제하시겠습니까?</string>
     <string name="transaction_detail_mint_unknown">알 수 없음</string>
     <string name="transaction_detail_invoice_label">청구서</string>

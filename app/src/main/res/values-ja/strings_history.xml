@@ -51,6 +51,7 @@
     <string name="history_row_title_withdrawal">出金</string>
     <string name="history_share_type_cashu">Cashu</string>
     <string name="transaction_detail_transaction_id_label">トランザクションID</string>
+    <string name="transaction_detail_token_label">トークン</string>
     <string name="history_dialog_delete_message">この支払いを履歴から削除してもよろしいですか？</string>
     <string name="transaction_detail_mint_unknown">不明</string>
     <string name="transaction_detail_invoice_label">インボイス</string>
