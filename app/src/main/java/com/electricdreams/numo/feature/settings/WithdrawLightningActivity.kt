@@ -28,6 +28,7 @@ import com.electricdreams.numo.core.util.LnUrlClient
 import com.electricdreams.numo.core.util.LnUrlClient.AddressLookup
 import com.electricdreams.numo.databinding.ActivityWithdrawLightningBinding
 import com.electricdreams.numo.feature.scanner.QRScannerActivity
+import com.electricdreams.numo.ui.util.DialogHelper
 import com.electricdreams.numo.ui.util.applySettingsWindowInsets
 
 /**
@@ -63,6 +64,25 @@ class WithdrawLightningActivity : AppCompatActivity() {
                     ?.let { setDestinationText(it) }
             }
         }
+
+    /**
+     * Confirm, opened from here with the amount to send. This screen stays under it, so Back
+     * from Confirm comes back here, as Back returns to the screen before. A withdrawal that
+     * ended (sent, a token made, or one that may have left) is passed on to the keypad, which
+     * starts over; finishing before this screen shows again, it never flashes on the way.
+     */
+    private val confirmLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            openingConfirm = false
+            val data = result.data ?: return@registerForActivityResult
+            if (result.resultCode == RESULT_OK && data.getBooleanExtra(WithdrawConfirmActivity.EXTRA_ENDED, false)) {
+                setResult(RESULT_OK, data)
+                finish()
+            }
+        }
+
+    /** Confirm is on its way: a second tap doesn't open another. */
+    private var openingConfirm = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -297,28 +317,57 @@ class WithdrawLightningActivity : AppCompatActivity() {
         }
         val confirm = intent.getBundleExtra(EXTRA_CONFIRM_ARGS)
         if (confirm != null) {
-            // The confirm screen answers the keypad directly, as if the keypad had opened it.
-            startActivity(
-                WithdrawConfirmActivity.intent(this, confirm, value)
-                    .addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT)
-            )
-        } else {
-            setResult(RESULT_OK, Intent().putExtra(EXTRA_DESTINATION, value))
+            openConfirm(WithdrawConfirmActivity.intent(this, confirm, value, fromTo = true))
+            return
         }
+        setResult(RESULT_OK, Intent().putExtra(EXTRA_DESTINATION, value))
         finish()
     }
 
+    /**
+     * A token needs no fee or route, so there is no Confirm screen to review: one sheet asks,
+     * saying what a token means before any money leaves, as Cash App asks before money goes.
+     */
     private fun chooseEcash() {
-        val confirm = intent.getBundleExtra(EXTRA_CONFIRM_ARGS)
-        if (confirm != null) {
-            startActivity(
-                WithdrawConfirmActivity.intent(this, confirm, destination = "", ecash = true)
-                    .addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT)
+        DialogHelper.showConfirmation(
+            this,
+            DialogHelper.ConfirmationConfig(
+                title = getString(R.string.withdraw_ecash_sheet_title),
+                message = getString(R.string.withdraw_ecash_sheet_message, WithdrawUi.sats(typedAmount)),
+                confirmText = getString(R.string.withdraw_ecash_create),
+                onConfirm = { createToken() },
             )
-        } else {
+        )
+    }
+
+    /**
+     * The token screen makes the token, saves it and shows it, and the keypad starts over. From
+     * Confirm, Confirm makes it, as it knows the mint.
+     */
+    private fun createToken() {
+        val confirm = intent.getBundleExtra(EXTRA_CONFIRM_ARGS)
+        if (confirm == null) {
             setResult(RESULT_OK, Intent().putExtra(EXTRA_ECASH, true))
+            finish()
+            return
         }
+        startActivity(
+            Intent(this, WithdrawEcashActivity::class.java)
+                .putExtra(WithdrawEcashActivity.EXTRA_MINT_URL, confirm.getString(WithdrawConfirmActivity.EXTRA_MINT_URL))
+                .putExtra(WithdrawEcashActivity.EXTRA_AMOUNT, confirm.getLong(WithdrawConfirmActivity.EXTRA_AMOUNT))
+        )
+        // A token has no destination for the keypad to show.
+        setResult(
+            RESULT_OK,
+            Intent().putExtra(EXTRA_DESTINATION, "").putExtra(WithdrawConfirmActivity.EXTRA_ENDED, true)
+        )
         finish()
+    }
+
+    private fun openConfirm(intent: Intent) {
+        if (openingConfirm) return
+        openingConfirm = true
+        confirmLauncher.launch(intent)
     }
 
     private fun parse(raw: String): WithdrawDestination =
@@ -339,7 +388,7 @@ class WithdrawLightningActivity : AppCompatActivity() {
         /** In: offer an ecash token even without [EXTRA_CONFIRM_ARGS] (from Confirm). */
         const val EXTRA_OFFER_ECASH = "offer_ecash"
 
-        /** Out: an ecash token was chosen instead of a Lightning destination. */
+        /** Out, to Confirm: an ecash token was chosen and confirmed instead. */
         const val EXTRA_ECASH = "ecash"
     }
 }

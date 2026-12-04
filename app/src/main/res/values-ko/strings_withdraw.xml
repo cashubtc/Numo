@@ -33,7 +33,8 @@
     <string name="withdraw_ecash_title">ecash로 내보내기</string>
     <string name="withdraw_ecash_create">토큰 만들기</string>
     <string name="withdraw_ecash_creating">토큰 만드는 중…</string>
-    <string name="withdraw_ecash_confirm_message">지금 잔액에서 빠져나갑니다. 토큰을 가진 사람은 누구나 받을 수 있으니 받을 사람에게만 공유하세요.</string>
+    <string name="withdraw_ecash_sheet_title">ecash 토큰을 만들까요?</string>
+    <string name="withdraw_ecash_sheet_message">토큰을 만들면 바로 %1$s이(가) 잔액에서 빠져나갑니다.\n\n토큰을 가진 사람은 누구나 받을 수 있으니 받을 사람에게만 공유하세요.\n\n토큰은 나중에 활동에서 언제든 다시 볼 수 있습니다.</string>
     <string name="withdraw_ecash_result_caption">ecash 토큰</string>
     <string name="withdraw_ecash_scan_caption">Cashu 지갑으로 스캔하면 받을 수 있어요</string>
     <string name="withdraw_to_ecash_subtitle">Lightning 대신 스캔하거나 공유할 수 있는 토큰</string>

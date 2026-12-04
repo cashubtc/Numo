@@ -115,7 +115,8 @@
                 </LinearLayout>
 
                 <!-- Or not over Lightning at all: a token to scan or share, offered when
-                     there is an amount to make one for -->
+                     there is an amount to make one for. It asks on a sheet, not another page,
+                     so no chevron. -->
                 <LinearLayout
                     android:id="@+id/ecash_row"
                     style="@style/Widget.Numo.WithdrawDetailRow"
@@ -147,14 +148,6 @@
                             android:text="@string/withdraw_to_ecash_subtitle" />
 
                     </LinearLayout>
-
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:layout_marginStart="@dimen/space_s"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_chevron_forward"
-                        app:tint="@color/color_text_tertiary" />
 
                 </LinearLayout>
 

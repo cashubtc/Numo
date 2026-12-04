@@ -23,6 +23,7 @@ import com.electricdreams.numo.core.util.LightningAddressManager
 import com.electricdreams.numo.core.util.LnUrlClient
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import com.electricdreams.numo.feature.scanner.QRScannerActivity
+import com.electricdreams.numo.ui.components.ConfirmationBottomSheet
 import com.google.android.material.textfield.TextInputLayout
 import java.io.IOException
 import java.time.Duration
@@ -149,7 +150,7 @@ class WithdrawLightningActivityTest {
     }
 
     @Test
-    fun `with an amount to send, Next carries on to confirm in this screen's place`() {
+    fun `with an amount to send, Next opens Confirm over this screen, so Back comes back here`() {
         val args = WithdrawConfirmActivity.args("https://mint.example.com", 1_500, 4_001, showFrom = false)
         val intent = intent(amount = 1_500).putExtra(WithdrawLightningActivity.EXTRA_CONFIRM_ARGS, args)
         ActivityScenario.launch<WithdrawLightningActivity>(intent).use { scenario ->
@@ -165,42 +166,102 @@ class WithdrawLightningActivityTest {
                 assertEquals(WithdrawConfirmActivity::class.java.name, started.component?.className)
                 assertEquals("shop@wallet.com", started.getStringExtra(WithdrawConfirmActivity.EXTRA_DESTINATION))
                 assertEquals(1_500L, started.getLongExtra(WithdrawConfirmActivity.EXTRA_AMOUNT, 0))
-                // Confirm answers the keypad, and Back from it goes to the keypad, not here.
-                assertTrue(started.flags and Intent.FLAG_ACTIVITY_FORWARD_RESULT != 0)
-                assertTrue(activity.isFinishing)
+                assertTrue(started.getBooleanExtra(WithdrawConfirmActivity.EXTRA_FROM_TO, false))
+                assertFalse(activity.isFinishing)
+
+                // Back from Confirm, nothing sent: this screen stays, as it was.
+                shadowOf(activity).receiveResult(
+                    started,
+                    Activity.RESULT_OK,
+                    Intent().putExtra(WithdrawConfirmActivity.EXTRA_DESTINATION, "shop@wallet.com")
+                        .putExtra(WithdrawConfirmActivity.EXTRA_ENDED, false)
+                )
+                assertFalse(activity.isFinishing)
+                assertEquals("shop@wallet.com", input(activity).text.toString())
             }
         }
     }
 
     @Test
-    fun `on the way to confirm, an ecash token is the other way to send it`() {
-        val args = WithdrawConfirmActivity.args("https://mint.example.com", 1_500, 4_001, showFrom = false)
-        val intent = intent(amount = 1_500, current = "shop@wallet.com")
-            .putExtra(WithdrawLightningActivity.EXTRA_CONFIRM_ARGS, args)
-        ActivityScenario.launch<WithdrawLightningActivity>(intent).use { scenario ->
+    fun `a withdrawal that ended on Confirm is passed on to the keypad`() {
+        // Offline, Next goes straight on without looking the address up.
+        online(false)
+        val scenario = ActivityScenario.launchActivityForResult<WithdrawLightningActivity>(toConfirm(current = "shop@wallet.com"))
+        idle()
+        scenario.onActivity { activity ->
+            next(activity).performClick()
+            val started = shadowOf(activity).nextStartedActivity
+            shadowOf(activity).receiveResult(
+                started,
+                Activity.RESULT_OK,
+                Intent().putExtra(WithdrawConfirmActivity.EXTRA_DESTINATION, "shop@wallet.com")
+                    .putExtra(WithdrawConfirmActivity.EXTRA_ENDED, true)
+            )
+        }
+
+        assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
+        assertTrue(scenario.result.resultData.getBooleanExtra(WithdrawConfirmActivity.EXTRA_ENDED, false))
+        scenario.close()
+    }
+
+    @Test
+    fun `an ecash token asks first, then is made on the token screen and the keypad starts over`() {
+        val scenario = ActivityScenario.launchActivityForResult<WithdrawLightningActivity>(toConfirm(current = "shop@wallet.com"))
+        idle()
+        scenario.onActivity { activity ->
+            val row = activity.findViewById<View>(R.id.ecash_row)
+            assertEquals(View.VISIBLE, row.visibility)
+            row.performClick()
+            idle()
+
+            // Nothing is made until the sheet is confirmed, and it says what a token means.
+            assertNull(shadowOf(activity).nextStartedActivity)
+            val sheet = ecashSheet(activity)
+            assertEquals(
+                activity.getString(R.string.withdraw_ecash_sheet_message, Amount(1_500, Amount.Currency.BTC).toString()),
+                sheet.findViewById<TextView>(R.id.dialog_message).text.toString()
+            )
+            sheet.findViewById<Button>(R.id.confirm_button).performClick()
+
+            val started = shadowOf(activity).nextStartedActivity
+            assertEquals(WithdrawEcashActivity::class.java.name, started.component?.className)
+            assertEquals("https://mint.example.com", started.getStringExtra(WithdrawEcashActivity.EXTRA_MINT_URL))
+            assertEquals(1_500L, started.getLongExtra(WithdrawEcashActivity.EXTRA_AMOUNT, 0))
+        }
+
+        assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
+        assertTrue(scenario.result.resultData.getBooleanExtra(WithdrawConfirmActivity.EXTRA_ENDED, false))
+        assertEquals("", scenario.result.resultData.getStringExtra(WithdrawConfirmActivity.EXTRA_DESTINATION))
+        scenario.close()
+    }
+
+    @Test
+    fun `closing the ecash sheet makes nothing`() {
+        ActivityScenario.launch<WithdrawLightningActivity>(toConfirm(current = "shop@wallet.com")).use { scenario ->
             idle()
             scenario.onActivity { activity ->
-                val row = activity.findViewById<View>(R.id.ecash_row)
-                assertEquals(View.VISIBLE, row.visibility)
-                row.performClick()
+                activity.findViewById<View>(R.id.ecash_row).performClick()
+                idle()
+                ecashSheet(activity).findViewById<View>(R.id.close_button).performClick()
+                idle()
 
-                val started = shadowOf(activity).nextStartedActivity
-                assertEquals(WithdrawConfirmActivity::class.java.name, started.component?.className)
-                assertTrue(started.getBooleanExtra(WithdrawConfirmActivity.EXTRA_ECASH, false))
-                assertEquals(1_500L, started.getLongExtra(WithdrawConfirmActivity.EXTRA_AMOUNT, 0))
-                assertTrue(started.flags and Intent.FLAG_ACTIVITY_FORWARD_RESULT != 0)
-                assertTrue(activity.isFinishing)
+                assertNull(shadowOf(activity).nextStartedActivity)
+                assertFalse(activity.isFinishing)
             }
         }
     }
 
     @Test
-    fun `from confirm, choosing an ecash token hands that back`() {
+    fun `from confirm, an ecash token is confirmed here and handed back`() {
         val intent = intent(amount = 1_500, current = "shop@wallet.com")
             .putExtra(WithdrawLightningActivity.EXTRA_OFFER_ECASH, true)
         val scenario = ActivityScenario.launchActivityForResult<WithdrawLightningActivity>(intent)
         idle()
-        scenario.onActivity { it.findViewById<View>(R.id.ecash_row).performClick() }
+        scenario.onActivity { activity ->
+            activity.findViewById<View>(R.id.ecash_row).performClick()
+            idle()
+            ecashSheet(activity).findViewById<Button>(R.id.confirm_button).performClick()
+        }
 
         assertEquals(Activity.RESULT_OK, scenario.result.resultCode)
         assertTrue(scenario.result.resultData.getBooleanExtra(WithdrawLightningActivity.EXTRA_ECASH, false))
@@ -385,6 +446,12 @@ class WithdrawLightningActivityTest {
     private fun toLayout(activity: WithdrawLightningActivity): TextInputLayout = activity.findViewById(R.id.to_layout)
 
     private fun next(activity: WithdrawLightningActivity): Button = activity.findViewById(R.id.next_button)
+
+    /** The ecash token's confirmation sheet, once shown. */
+    private fun ecashSheet(activity: WithdrawLightningActivity): View {
+        val sheet = activity.supportFragmentManager.fragments.filterIsInstance<ConfirmationBottomSheet>().single()
+        return requireNotNull(sheet.dialog?.findViewById(android.R.id.content))
+    }
 
     private fun clipboard() = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 

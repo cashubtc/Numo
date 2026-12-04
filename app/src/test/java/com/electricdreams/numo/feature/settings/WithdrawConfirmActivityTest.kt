@@ -29,6 +29,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -185,51 +186,44 @@ class WithdrawConfirmActivityTest {
     }
 
     @Test
-    fun `an ecash token says what it means, and Create token makes it on the token screen`() {
-        val scenario = ActivityScenario.launchActivityForResult<WithdrawConfirmActivity>(intent(destination = "", ecash = true))
+    fun `an ecash token confirmed on To is made at once, for the amount typed`() {
+        val scenario = ActivityScenario.launchActivityForResult<WithdrawConfirmActivity>(intent())
         settle()
         scenario.onActivity { activity ->
-            assertEquals(activity.getString(R.string.withdraw_ecash_result_caption), text(activity, R.id.to_value))
-            // No network, so no fee to ask the mint for.
-            assertEquals(View.GONE, activity.findViewById<View>(R.id.fee_row).visibility)
-            assertEquals(View.GONE, activity.findViewById<View>(R.id.total_row).visibility)
-            assertEquals(activity.getString(R.string.withdraw_ecash_confirm_message), text(activity, R.id.footnote))
-            assertEquals(activity.getString(R.string.withdraw_ecash_create), text(activity, R.id.send_button))
+            activity.findViewById<View>(R.id.to_row).performClick()
+            val to = shadowOf(activity).nextStartedActivity
+            assertTrue(to.getBooleanExtra(WithdrawLightningActivity.EXTRA_OFFER_ECASH, false))
 
-            activity.findViewById<Button>(R.id.send_button).performClick()
+            // To asked on its own sheet; nothing more to confirm here.
+            shadowOf(activity).receiveResult(to, Activity.RESULT_OK, Intent().putExtra(WithdrawLightningActivity.EXTRA_ECASH, true))
 
             val started = shadowOf(activity).nextStartedActivity
             assertEquals(WithdrawEcashActivity::class.java.name, started.component?.className)
             assertEquals(MINT, started.getStringExtra(WithdrawEcashActivity.EXTRA_MINT_URL))
             assertEquals(1_500L, started.getLongExtra(WithdrawEcashActivity.EXTRA_AMOUNT, 0))
+            assertTrue(activity.isFinishing)
         }
 
         assertTrue(scenario.result.resultData.getBooleanExtra(WithdrawConfirmActivity.EXTRA_ENDED, false))
+        assertEquals("", scenario.result.resultData.getStringExtra(WithdrawConfirmActivity.EXTRA_DESTINATION))
         scenario.close()
-        verifyBlocking(wallet, never()) { getWallet(any(), any()) }
     }
 
     @Test
-    fun `To switches a Lightning send to an ecash token`() {
-        launch { activity ->
+    fun `opened from To, tapping To goes back to it rather than opening another`() {
+        val scenario = ActivityScenario.launchActivityForResult<WithdrawConfirmActivity>(intent(fromTo = true))
+        settle()
+        scenario.onActivity { activity ->
             activity.findViewById<View>(R.id.to_row).performClick()
-            val started = shadowOf(activity).nextStartedActivity
-            assertTrue(started.getBooleanExtra(WithdrawLightningActivity.EXTRA_OFFER_ECASH, false))
 
-            shadowOf(activity).receiveResult(
-                started,
-                Activity.RESULT_OK,
-                Intent().putExtra(WithdrawLightningActivity.EXTRA_ECASH, true)
-            )
-            settle()
-
-            assertEquals(activity.getString(R.string.withdraw_ecash_result_caption), text(activity, R.id.to_value))
-            assertEquals(activity.getString(R.string.withdraw_ecash_create), text(activity, R.id.send_button))
-            // The failed quote's card gave way to what a token means.
-            assertEquals(activity.getString(R.string.withdraw_ecash_confirm_message), text(activity, R.id.footnote))
-            assertNotEquals(errorColor(activity), activity.findViewById<TextView>(R.id.to_value).currentTextColor)
-            assertEquals(View.GONE, activity.findViewById<View>(R.id.fee_row).visibility)
+            assertNull(shadowOf(activity).nextStartedActivity)
+            assertTrue(activity.isFinishing)
         }
+
+        // Nothing was sent, so To stays and the keypad doesn't start over.
+        assertFalse(scenario.result.resultData.getBooleanExtra(WithdrawConfirmActivity.EXTRA_ENDED, true))
+        assertEquals("shop@wallet.com", scenario.result.resultData.getStringExtra(WithdrawConfirmActivity.EXTRA_DESTINATION))
+        scenario.close()
     }
 
     @Test
@@ -304,8 +298,8 @@ class WithdrawConfirmActivityTest {
 
     private fun errorColor(activity: Activity) = activity.getColor(R.color.color_error)
 
-    private fun intent(destination: String = "shop@wallet.com", ecash: Boolean = false) = WithdrawConfirmActivity.intent(
-        context, WithdrawConfirmActivity.args(MINT, 1_500, 4_001, showFrom = false), destination, ecash
+    private fun intent(destination: String = "shop@wallet.com", fromTo: Boolean = false) = WithdrawConfirmActivity.intent(
+        context, WithdrawConfirmActivity.args(MINT, 1_500, 4_001, showFrom = false), destination, fromTo = fromTo
     )
 
     private fun launch(destination: String = "shop@wallet.com", block: (WithdrawConfirmActivity) -> Unit) {

@@ -21,6 +21,7 @@ import com.electricdreams.numo.core.util.LightningAddressManager
 import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawSettingsManager
+import com.electricdreams.numo.ui.components.ConfirmationBottomSheet
 import java.io.File
 import java.io.FileOutputStream
 import org.cashudevkit.CurrencyUnit
@@ -130,11 +131,6 @@ class WithdrawWorstCaseRenderTest {
         confirm("confirm_small_refused", 999_999_999, 999_999_999, LONG_INVOICE, showFrom = true, fee = 9_999_999, state = "REFUSED")
 
     @Test
-    @Config(qualifiers = "w320dp-h568dp-xhdpi", fontScale = 1.3f)
-    fun `confirm an ecash token on a small phone at a large font`() =
-        confirm("confirm_small_ecash", 123_456_789, 123_456_799, "", showFrom = true, fee = 0, ecash = true)
-
-    @Test
     @Config(qualifiers = "w411dp-h914dp-night-xxhdpi")
     fun `confirm in dark, still sending`() =
         confirm("confirm_dark_pending", 1_500, 4_001, DEMO_ADDRESS, showFrom = false, fee = 20, state = "PENDING")
@@ -157,6 +153,33 @@ class WithdrawWorstCaseRenderTest {
                 save(activity, "to_small_worst")
                 assertOnScreen(activity, activity.findViewById(R.id.next_button))
                 assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.ecash_row).visibility)
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-xhdpi", fontScale = 1.3f)
+    fun `ecash sheet on a small phone at a large font`() {
+        Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        val intent = Intent(context, WithdrawLightningActivity::class.java)
+            .putExtra(WithdrawLightningActivity.EXTRA_AMOUNT, 999_999_999L)
+            .putExtra(WithdrawLightningActivity.EXTRA_CURRENT, LONG_INVOICE)
+            .putExtra(
+                WithdrawLightningActivity.EXTRA_CONFIRM_ARGS,
+                WithdrawConfirmActivity.args(LONG_NAME_MINT, 999_999_999L, 999_999_999L, showFrom = true)
+            )
+        ActivityScenario.launch<WithdrawLightningActivity>(intent).use { scenario ->
+            idle()
+            scenario.onActivity { it.findViewById<View>(R.id.ecash_row).performClick() }
+            settle()
+            scenario.onActivity { activity ->
+                val sheet = activity.supportFragmentManager.fragments.filterIsInstance<ConfirmationBottomSheet>().single()
+                val root = requireNotNull(sheet.requireDialog().window).decorView
+                save(root, "ecash_sheet_small_worst")
+                // The whole warning and its button fit, with nothing scrolled away.
+                val button = root.findViewById<View>(R.id.confirm_button)
+                val box = Rect()
+                assertTrue("confirm_button is on screen", button.getGlobalVisibleRect(box) && box.height() == button.height)
             }
         }
     }
@@ -219,7 +242,6 @@ class WithdrawWorstCaseRenderTest {
         showFrom: Boolean,
         fee: Long,
         state: String = "READY",
-        ecash: Boolean = false,
     ) {
         MintManager.getInstance(context).setMintInfo(LONG_NAME_MINT, "{\"name\":\"${NAMES[LONG_NAME_MINT]}\"}")
         // Animations off, so an outcome's line is drawn where it settles, not mid-fade.
@@ -227,7 +249,7 @@ class WithdrawWorstCaseRenderTest {
         // A mint that never answers: the quote this screen asks for is set by hand below.
         ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", mock<WalletRepository>())
         val intent = WithdrawConfirmActivity.intent(
-            context, WithdrawConfirmActivity.args(LONG_NAME_MINT, amount, balance, showFrom), destination, ecash
+            context, WithdrawConfirmActivity.args(LONG_NAME_MINT, amount, balance, showFrom), destination
         )
         ActivityScenario.launch<WithdrawConfirmActivity>(intent).use { scenario ->
             settle()

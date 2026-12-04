@@ -33,7 +33,8 @@
     <string name="withdraw_ecash_title">Exportar como ecash</string>
     <string name="withdraw_ecash_create">Crear token</string>
     <string name="withdraw_ecash_creating">Creando token…</string>
-    <string name="withdraw_ecash_confirm_message">Sale de tu saldo ahora. Cualquiera con el token puede reclamarlo, así que compártelo solo con la persona a la que va dirigido.</string>
+    <string name="withdraw_ecash_sheet_title">¿Crear un token de ecash?</string>
+    <string name="withdraw_ecash_sheet_message">%1$s sale de tu saldo en cuanto se crea el token.\n\nCualquiera con el token puede reclamarlo, así que compártelo solo con la persona a la que va dirigido.\n\nPuedes volver a encontrarlo en Actividad.</string>
     <string name="withdraw_ecash_result_caption">Token de ecash</string>
     <string name="withdraw_ecash_scan_caption">Escanéalo con una cartera Cashu para reclamarlo</string>
     <string name="withdraw_to_ecash_subtitle">En lugar de Lightning, un token para escanear o compartir</string>

@@ -33,7 +33,8 @@
     <string name="withdraw_ecash_title">ecashとしてエクスポート</string>
     <string name="withdraw_ecash_create">トークンを作成</string>
     <string name="withdraw_ecash_creating">トークンを作成中…</string>
-    <string name="withdraw_ecash_confirm_message">金額はすぐに残高から差し引かれます。トークンを持つ人なら誰でも受け取れるため、渡す相手にだけ共有してください。</string>
+    <string name="withdraw_ecash_sheet_title">ecashトークンを作成しますか？</string>
+    <string name="withdraw_ecash_sheet_message">トークンを作成するとすぐに、%1$sが残高から差し引かれます。\n\nトークンを持つ人なら誰でも受け取れるため、渡す相手にだけ共有してください。\n\nトークンはあとから活動でいつでも確認できます。</string>
     <string name="withdraw_ecash_result_caption">ecashトークン</string>
     <string name="withdraw_ecash_scan_caption">Cashuウォレットでスキャンして受け取れます</string>
     <string name="withdraw_to_ecash_subtitle">Lightningの代わりに、スキャンや共有ができるトークン</string>

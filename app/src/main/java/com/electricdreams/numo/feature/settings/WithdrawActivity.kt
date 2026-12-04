@@ -61,8 +61,8 @@ class WithdrawActivity : AppCompatActivity() {
 
     /**
      * To and Confirm both answer here: To with where to send, when it was opened without an
-     * amount to carry on with; Confirm (directly, or by way of To) with where the money went
-     * and whether the withdrawal ended.
+     * amount to carry on with, or passing on Confirm's answer once a withdrawal ended; Confirm,
+     * opened from here, with where the money went and whether the withdrawal ended.
      */
     private val sendLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
