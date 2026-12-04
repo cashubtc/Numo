@@ -161,7 +161,8 @@ class WithdrawConfirmSheet : BottomSheetDialogFragment() {
                     if (state == State.QUOTE_FAILED) R.string.withdraw_fee_unknown else R.string.withdraw_fee_loading
                 )
                 binding.totalValue.text = WithdrawUi.sats(amount)
-                binding.feeNote.visibility = View.GONE
+                // Its line is held while the quote is out, so the fee landing moves nothing.
+                binding.feeNote.visibility = View.INVISIBLE
             }
             fee > 0 -> {
                 binding.feeValue.text = getString(R.string.withdraw_row_fee_value, WithdrawUi.sats(fee))
@@ -171,7 +172,7 @@ class WithdrawConfirmSheet : BottomSheetDialogFragment() {
             else -> {
                 binding.feeValue.text = WithdrawUi.sats(0)
                 binding.totalValue.text = WithdrawUi.sats(amount)
-                binding.feeNote.visibility = View.GONE
+                binding.feeNote.visibility = View.INVISIBLE
             }
         }
     }
@@ -294,7 +295,7 @@ class WithdrawConfirmSheet : BottomSheetDialogFragment() {
     private fun setState(newState: State) {
         state = newState
         if (_binding == null) return
-        WithdrawUi.animateLayoutChange(binding.content)
+        WithdrawUi.animateLayoutChange(sceneRoot())
         bindFee()
         render()
     }
@@ -356,6 +357,14 @@ class WithdrawConfirmSheet : BottomSheetDialogFragment() {
         binding.statusBody.text = body
         binding.statusCard.visibility = View.VISIBLE
     }
+
+    /**
+     * The sheet's whole window, not just its content: an outcome card grows the sheet upward,
+     * and only a transition that also moves the sheet's edge keeps everything under the card
+     * still. Scoped to the content alone, the rows would snap up with the edge and slide back.
+     */
+    private fun sceneRoot(): ViewGroup =
+        dialog?.findViewById(com.google.android.material.R.id.coordinator) ?: binding.content
 
     private fun destinationLabel(): String = when (val d = destination) {
         is WithdrawDestination.LightningAddress -> d.address

@@ -289,7 +289,7 @@ class WithdrawActivity : AppCompatActivity(), WithdrawConfirmSheet.Host {
         )
 
         val target = destination
-        binding.toText.visibility = if (target != null) View.VISIBLE else View.GONE
+        binding.toText.visibility = if (target != null) View.VISIBLE else View.INVISIBLE
         if (target != null) {
             binding.toText.text = when (target) {
                 is WithdrawDestination.LightningAddress -> getString(R.string.withdraw_to_value, target.address)

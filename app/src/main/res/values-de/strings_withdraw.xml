@@ -7,12 +7,12 @@
     <string name="withdraw_send_title">An Wallet senden</string>
     <string name="withdraw_to_label">Senden an</string>
     <string name="withdraw_paste">Einfügen</string>
-    <string name="withdraw_to_hint">name@wallet.com oder lnbc…</string>
+    <string name="withdraw_to_hint">name@wallet.com</string>
     <string name="withdraw_to_helper">Lightning-Adresse oder Rechnung</string>
     <string name="withdraw_to_detected_address">Lightning-Adresse</string>
     <string name="withdraw_to_detected_invoice">Lightning-Rechnung</string>
     <string name="withdraw_to_detected_invoice_amount">Lightning-Rechnung über %1$s</string>
-    <string name="withdraw_to_invalid">Gib eine Lightning-Adresse oder Rechnung ein.</string>
+    <string name="withdraw_to_invalid">Keine Adresse oder Rechnung</string>
     <string name="withdraw_to_scan">QR-Code scannen</string>
     <string name="withdraw_to_clear">Löschen</string>
     <string name="withdraw_amount_max">Max.</string>

@@ -62,33 +62,14 @@
             android:paddingTop="@dimen/space_xl"
             android:paddingBottom="@dimen/space_l">
 
-            <!-- One line, shrinking to fit like the keypad's amount: an amount never wraps -->
-            <TextView
-                android:id="@+id/amount_text"
-                style="@style/Text.DisplayAmount"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:maxLines="1"
-                app:autoSizeMaxTextSize="48sp"
-                app:autoSizeMinTextSize="24sp"
-                app:autoSizeStepGranularity="2sp"
-                app:autoSizeTextType="uniform"
-                tools:text="1,200 sat" />
-
-            <TextView
-                android:id="@+id/fiat_text"
-                style="@style/Text.AmountSubtitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_xs"
-                tools:text="$0.64" />
-
+            <!-- An outcome leads the sheet, above the amount: the sheet grows upward from its
+                 bottom edge, so the amount, the rows and the button all stay where they are. -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/status_card"
                 style="@style/Widget.Numo.SettingsCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_l"
+                android:layout_marginBottom="@dimen/space_l"
                 android:accessibilityLiveRegion="polite"
                 android:visibility="gone"
                 app:cardBackgroundColor="@color/color_bg_surface"
@@ -136,6 +117,27 @@
                 </LinearLayout>
 
             </com.google.android.material.card.MaterialCardView>
+
+            <!-- One line, shrinking to fit like the keypad's amount: an amount never wraps -->
+            <TextView
+                android:id="@+id/amount_text"
+                style="@style/Text.DisplayAmount"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                app:autoSizeMaxTextSize="48sp"
+                app:autoSizeMinTextSize="24sp"
+                app:autoSizeStepGranularity="2sp"
+                app:autoSizeTextType="uniform"
+                tools:text="1,200 sat" />
+
+            <TextView
+                android:id="@+id/fiat_text"
+                style="@style/Text.AmountSubtitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_xs"
+                tools:text="$0.64" />
 
             <LinearLayout
                 android:layout_width="match_parent"
