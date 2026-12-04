@@ -64,6 +64,25 @@ class WithdrawLightningActivityTest {
     }
 
     @Test
+    fun `opened empty, the field is ready to type`() {
+        launch { activity ->
+            assertTrue(input(activity).hasFocus())
+            val mode = activity.window.attributes.softInputMode and
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE
+            assertEquals(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE, mode)
+        }
+    }
+
+    @Test
+    fun `opened with a destination, the keyboard stays down`() {
+        launch(current = "shop@wallet.com") { activity ->
+            val mode = activity.window.attributes.softInputMode and
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE
+            assertFalse(mode == android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        }
+    }
+
+    @Test
     fun `pasting a lightning link shows the invoice and its amount`() {
         clipboard().setPrimaryClip(ClipData.newPlainText("invoice", "lightning:" + INVOICE.uppercase()))
 

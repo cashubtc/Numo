@@ -35,7 +35,6 @@
                 style="@style/Text.Body"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_s"
                 android:background="?attr/selectableItemBackground"
                 android:drawablePadding="@dimen/space_xs"
                 android:ellipsize="end"
@@ -49,18 +48,23 @@
                 app:layout_constraintTop_toTopOf="parent"
                 tools:text="4,001 sat available" />
 
-            <!-- A destination scanned before the amount is typed. Its line is always held
-                 (invisible when empty), so a destination arriving or clearing moves nothing. -->
+            <!-- A destination scanned before the amount is typed; tap to change it. Its line
+                 is always held (invisible when empty), so a destination arriving or clearing
+                 moves nothing, and it is a full 48dp touch target like the balance above. -->
             <TextView
                 android:id="@+id/to_text"
                 style="@style/Text.BodyBold"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginHorizontal="@dimen/space_2xl"
+                android:layout_marginHorizontal="@dimen/space_xl"
+                android:background="?attr/selectableItemBackground"
                 android:ellipsize="middle"
                 android:gravity="center"
+                android:minHeight="48dp"
+                android:paddingHorizontal="@dimen/space_m"
                 android:singleLine="true"
                 android:visibility="invisible"
+                app:layout_constrainedWidth="true"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toBottomOf="@id/available_text"
@@ -110,7 +114,7 @@
                 style="@style/Text.Caption"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_m"
+                android:layout_marginTop="@dimen/space_s"
                 android:background="?attr/selectableItemBackground"
                 android:drawablePadding="@dimen/space_2xs"
                 android:gravity="center_vertical"
