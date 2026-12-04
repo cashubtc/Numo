@@ -39,6 +39,7 @@
     <string name="withdraw_ecash_creating">Token wird erstellt…</string>
     <string name="withdraw_ecash_confirm_message">Der Betrag verlässt sofort dein Guthaben. Jeder mit dem Token kann ihn einlösen – teile ihn nur mit der Person, für die er bestimmt ist.</string>
     <string name="withdraw_ecash_result_caption">Ecash-Token</string>
+    <string name="withdraw_ecash_scan_caption">Zum Einlösen mit einer Cashu-Wallet scannen</string>
     <string name="withdraw_to_ecash_subtitle">Statt Lightning ein Token zum Scannen oder Teilen</string>
     <string name="withdraw_ecash_share">Token teilen</string>
     <string name="withdraw_ecash_copy">Kopieren</string>

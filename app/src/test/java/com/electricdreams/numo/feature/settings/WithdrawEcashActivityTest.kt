@@ -1,5 +1,6 @@
 package com.electricdreams.numo.feature.settings
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
@@ -56,7 +57,7 @@ class WithdrawEcashActivityTest {
             settle()
             scenario.onActivity { activity ->
                 assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.qr_loading).visibility)
-                assertEquals(View.INVISIBLE, activity.findViewById<View>(R.id.token_text).visibility)
+                assertEquals(View.INVISIBLE, activity.findViewById<View>(R.id.token_row).visibility)
             }
 
             mint.countDown()
@@ -67,9 +68,30 @@ class WithdrawEcashActivityTest {
                 assertNotNull(code.drawable)
                 assertEquals(1f, code.alpha)
                 assertEquals(View.GONE, activity.findViewById<View>(R.id.qr_loading).visibility)
-                val tokenText = activity.findViewById<TextView>(R.id.token_text)
-                assertEquals(View.VISIBLE, tokenText.visibility)
-                assertEquals(TOKEN, tokenText.text.toString())
+                assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.token_row).visibility)
+            }
+        }
+    }
+
+    @Test
+    fun `the token shows its start and end, and the row copies all of it`() {
+        withMintMaking(TOKEN)
+        val intent = Intent(context, WithdrawEcashActivity::class.java)
+            .putExtra(WithdrawEcashActivity.EXTRA_MINT_URL, MINT)
+            .putExtra(WithdrawEcashActivity.EXTRA_AMOUNT, 1_500L)
+        ActivityScenario.launch<WithdrawEcashActivity>(intent).use { scenario ->
+            mint.countDown()
+            settle()
+            scenario.onActivity { activity ->
+                // Never the whole line of gibberish: the start, an ellipsis and the end.
+                assertEquals("cashuBo2F\u2026hdWNzYXQ", activity.findViewById<TextView>(R.id.token_text).text.toString())
+
+                activity.findViewById<View>(R.id.token_row).performClick()
+
+                val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                assertEquals(TOKEN, clipboard.primaryClip?.getItemAt(0)?.text.toString())
+                val icon = activity.findViewById<ImageView>(R.id.copy_icon)
+                assertEquals(R.drawable.ic_check, shadowOf(icon.drawable).createdFromResId)
             }
         }
     }

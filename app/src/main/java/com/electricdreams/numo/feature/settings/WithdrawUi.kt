@@ -30,6 +30,17 @@ internal object WithdrawUi {
     fun sats(value: Long): String = Amount(value, Amount.Currency.BTC).toString()
 
     /**
+     * A long code (a token, an invoice) as Cash App shows an address: its start and its end
+     * around an ellipsis, short enough never to fill the line. The full code is what gets
+     * copied, shared or scanned; this is only for recognising it.
+     */
+    fun shortCode(code: String, head: Int = SHORT_CODE_HEAD, tail: Int = SHORT_CODE_TAIL): String =
+        if (code.length <= head + tail + 1) code else code.take(head) + "\u2026" + code.takeLast(tail)
+
+    private const val SHORT_CODE_HEAD = 9
+    private const val SHORT_CODE_TAIL = 8
+
+    /**
      * Animates the next layout change under [root]: what it pushes moves at once, what
      * arrives eases in with it, and what leaves gets out of the way faster than the space
      * closes behind it. The system's animator scale applies, so Remove animations skips it.
