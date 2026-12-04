@@ -89,6 +89,9 @@ object StripeTerminalManager {
         /** The Stripe account cannot take card payments in Numo's currency. */
         CURRENCY_NOT_SUPPORTED,
 
+        /** The Stripe location is in a country where the account cannot take card payments. */
+        LOCATION_NOT_SUPPORTED,
+
         SIMULATION_REQUIRES_TEST_KEY,
 
         OTHER,
@@ -99,6 +102,8 @@ object StripeTerminalManager {
         code == "amount_too_small" -> FailureReason.AMOUNT_TOO_SMALL
         param == "currency" || code == "payment_method_currency_mismatch" ->
             FailureReason.CURRENCY_NOT_SUPPORTED
+        code == "terminal_reader_invalid_location_for_payment" ->
+            FailureReason.LOCATION_NOT_SUPPORTED
         else -> FailureReason.OTHER
     }
 

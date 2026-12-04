@@ -113,6 +113,17 @@ class StripeTerminalManagerRetryTest {
     }
 
     @Test
+    fun `location in a country the account cannot charge from is reported as a setup problem`() {
+        assertEquals(
+            FailureReason.LOCATION_NOT_SUPPORTED,
+            StripeTerminalManager.failureReasonFor(
+                "terminal_reader_invalid_location_for_payment",
+                null,
+            ),
+        )
+    }
+
+    @Test
     fun `other Stripe errors stay retryable`() {
         assertEquals(FailureReason.OTHER, StripeTerminalManager.failureReasonFor("card_declined", null))
         assertEquals(FailureReason.OTHER, StripeTerminalManager.failureReasonFor(null, null))
