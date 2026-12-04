@@ -118,11 +118,13 @@
                         android:layout_marginBottom="0dp"
                         android:text="@string/withdraw_auto_section_rule" />
 
+                    <!-- No chevron: that means another page, and this row opens a dialog. The
+                         whole row is the target, and its value lines up with the 80% below. -->
                     <com.electricdreams.numo.ui.components.SettingsRowView
                         android:id="@+id/threshold_row"
                         style="@style/Widget.Numo.SettingsRow"
                         android:minHeight="@dimen/settings_row_height"
-                        app:rowShowChevron="true"
+                        app:rowShowChevron="false"
                         app:rowTitle="@string/withdraw_auto_threshold_title" />
 
                     <LinearLayout
@@ -158,9 +160,11 @@
 
                         </LinearLayout>
 
+                        <!-- Set exactly as a settings row sets its value (the threshold's, above),
+                             so the screen's two values match in size, weight and color. -->
                         <TextView
-                            style="@style/Text.RowTitle"
                             android:id="@+id/percentage_badge"
+                            android:textAppearance="@style/Text.SettingsCaption"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:minWidth="48dp"
@@ -170,11 +174,14 @@
 
                     </LinearLayout>
 
+                    <!-- Material insets the slider's range 16dp but draws the track's rounded ends
+                         half the track's height (8dp) past it, so -8dp puts the ends on the text's
+                         edges. Any more and the row clips them flat, cutting the end dot in half. -->
                     <com.google.android.material.slider.Slider
                         android:id="@+id/percentage_slider"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginHorizontal="-16dp"
+                        android:layout_marginHorizontal="-8dp"
                         android:stepSize="1"
                         android:valueFrom="50"
                         android:valueTo="98"
