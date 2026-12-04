@@ -7,12 +7,12 @@
     <string name="withdraw_send_title">지갑으로 보내기</string>
     <string name="withdraw_to_label">받는 곳</string>
     <string name="withdraw_paste">붙여넣기</string>
-    <string name="withdraw_to_hint">name@wallet.com 또는 lnbc…</string>
+    <string name="withdraw_to_hint">name@wallet.com</string>
     <string name="withdraw_to_helper">라이트닝 주소 또는 인보이스</string>
     <string name="withdraw_to_detected_address">라이트닝 주소</string>
     <string name="withdraw_to_detected_invoice">라이트닝 인보이스</string>
     <string name="withdraw_to_detected_invoice_amount">%1$s 라이트닝 인보이스</string>
-    <string name="withdraw_to_invalid">라이트닝 주소나 인보이스를 입력하세요.</string>
+    <string name="withdraw_to_invalid">주소나 인보이스가 아닙니다</string>
     <string name="withdraw_to_scan">QR 코드 스캔</string>
     <string name="withdraw_to_clear">지우기</string>
     <string name="withdraw_amount_max">최대</string>

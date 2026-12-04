@@ -49,7 +49,8 @@
                 app:layout_constraintTop_toTopOf="parent"
                 tools:text="4,001 sat available" />
 
-            <!-- A destination scanned before the amount is typed -->
+            <!-- A destination scanned before the amount is typed. Its line is always held
+                 (invisible when empty), so a destination arriving or clearing moves nothing. -->
             <TextView
                 android:id="@+id/to_text"
                 style="@style/Text.BodyBold"
@@ -59,7 +60,7 @@
                 android:ellipsize="middle"
                 android:gravity="center"
                 android:singleLine="true"
-                android:visibility="gone"
+                android:visibility="invisible"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toBottomOf="@id/available_text"
@@ -67,10 +68,11 @@
                 tools:visibility="visible" />
 
             <!-- The amount, as on the POS: big, one line, shrinking to fit -->
+            <!-- Fixed height: the text shrinks inside it, so the keys below never move -->
             <TextView
                 android:id="@+id/amount_text"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="@dimen/withdraw_amount_height"
                 android:layout_marginHorizontal="@dimen/space_xl"
                 android:accessibilityLiveRegion="polite"
                 android:autoSizeMaxTextSize="64sp"

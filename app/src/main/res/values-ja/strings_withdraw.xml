@@ -7,12 +7,12 @@
     <string name="withdraw_send_title">ウォレットに送金</string>
     <string name="withdraw_to_label">送金先</string>
     <string name="withdraw_paste">貼り付け</string>
-    <string name="withdraw_to_hint">name@wallet.com または lnbc…</string>
+    <string name="withdraw_to_hint">name@wallet.com</string>
     <string name="withdraw_to_helper">ライトニングアドレスまたはインボイス</string>
     <string name="withdraw_to_detected_address">ライトニングアドレス</string>
     <string name="withdraw_to_detected_invoice">ライトニングインボイス</string>
     <string name="withdraw_to_detected_invoice_amount">%1$s のライトニングインボイス</string>
-    <string name="withdraw_to_invalid">ライトニングアドレスかインボイスを入力してください。</string>
+    <string name="withdraw_to_invalid">アドレスでもインボイスでもありません</string>
     <string name="withdraw_to_scan">QRコードをスキャン</string>
     <string name="withdraw_to_clear">クリア</string>
     <string name="withdraw_amount_max">最大</string>
