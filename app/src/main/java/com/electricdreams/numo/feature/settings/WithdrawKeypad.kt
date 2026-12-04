@@ -51,8 +51,8 @@ class WithdrawKeypad(
                 press(key)
             }
             if (key == KEY_DELETE) {
+                // Returning true gives the system's own long-press haptic; no second click.
                 button.setOnLongClickListener {
-                    click()
                     set(0)
                     true
                 }

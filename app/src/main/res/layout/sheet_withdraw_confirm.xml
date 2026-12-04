@@ -156,7 +156,7 @@
                     <ImageView
                         style="@style/Widget.Numo.WithdrawDetailIcon"
                         android:contentDescription="@null"
-                        android:src="@drawable/ic_arrow_up_send" />
+                        android:src="@drawable/ic_wallet" />
 
                     <LinearLayout style="@style/Widget.Numo.WithdrawDetailText">
 

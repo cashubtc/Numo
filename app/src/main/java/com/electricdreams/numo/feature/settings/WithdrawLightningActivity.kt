@@ -28,6 +28,7 @@ class WithdrawLightningActivity : AppCompatActivity() {
     private lateinit var binding: ActivityWithdrawLightningBinding
     private lateinit var lightningAddressManager: LightningAddressManager
     private var destination: WithdrawDestination = WithdrawDestination.Empty
+    private var typedAmount = 0L
 
     private val scanLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -45,8 +46,8 @@ class WithdrawLightningActivity : AppCompatActivity() {
         applySettingsWindowInsets(this, binding.root)
         lightningAddressManager = LightningAddressManager.getInstance(this)
 
-        val amount = intent.getLongExtra(EXTRA_AMOUNT, 0)
-        binding.amountText.text = getString(R.string.withdraw_to_amount_header, WithdrawUi.sats(amount))
+        typedAmount = intent.getLongExtra(EXTRA_AMOUNT, 0)
+        showAmount(typedAmount)
 
         binding.topBar.onNavClick { onBackPressedDispatcher.onBackPressed() }
         setupDestinationField()
@@ -142,6 +143,13 @@ class WithdrawLightningActivity : AppCompatActivity() {
         }
         binding.nextButton.isEnabled =
             destination is WithdrawDestination.Invoice || destination is WithdrawDestination.LightningAddress
+        // An invoice that names its own amount is paid for that amount, so the header says so
+        // before the sheet does.
+        showAmount((destination as? WithdrawDestination.Invoice)?.amountSats ?: typedAmount)
+    }
+
+    private fun showAmount(sats: Long) {
+        binding.amountText.text = getString(R.string.withdraw_to_amount_header, WithdrawUi.sats(sats))
     }
 
     /**

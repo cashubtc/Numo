@@ -10,6 +10,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
+import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -86,7 +87,7 @@ class WithdrawLightningActivityTest {
     fun `pasting a lightning link shows the invoice and its amount`() {
         clipboard().setPrimaryClip(ClipData.newPlainText("invoice", "lightning:" + INVOICE.uppercase()))
 
-        launch { activity ->
+        launch(amount = 1_500) { activity ->
             activity.findViewById<Button>(R.id.paste_button).performClick()
             idle()
 
@@ -97,6 +98,11 @@ class WithdrawLightningActivityTest {
                     Amount(250_000L, Amount.Currency.BTC).toString()
                 ),
                 toLayout(activity).helperText
+            )
+            // The invoice's own amount is what will be paid, not the 1,500 typed.
+            assertEquals(
+                activity.getString(R.string.withdraw_to_amount_header, Amount(250_000L, Amount.Currency.BTC).toString()),
+                activity.findViewById<TextView>(R.id.amount_text).text.toString()
             )
         }
     }
