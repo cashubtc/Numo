@@ -436,7 +436,11 @@ class WithdrawLightningActivity : AppCompatActivity() {
             while (isActive) {
                 val frame = withContext(Dispatchers.Default) {
                     QrCodeGenerator.generate(
-                        encoder.nextPart(), 512, foregroundColor, backgroundColor, roundedDots = false
+                        encoder.nextPart(),
+                        512,
+                        foregroundColor,
+                        backgroundColor,
+                        style = QrCodeGenerator.ModuleStyle.SQUARES,
                     )
                 }
                 tokenQrCode.setImageBitmap(frame)
