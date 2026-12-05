@@ -34,6 +34,7 @@ internal object CardCheckText {
         Failure.KEY_REJECTED -> R.string.stripe_card_check_problem_key
         Failure.KEY_PERMISSION_MISSING -> R.string.stripe_card_check_problem_permission
         Failure.LOCATION_NOT_FOUND -> R.string.stripe_card_check_problem_location
+        Failure.LOCATION_NOT_SUPPORTED -> R.string.stripe_card_check_problem_location_country
         Failure.STRIPE_UNREACHABLE -> R.string.stripe_card_check_problem_unreachable
         Failure.STRIPE_ERROR -> R.string.stripe_card_check_problem_stripe
         Failure.DEBUG_NEEDS_TEST_KEY,
@@ -52,6 +53,8 @@ internal object CardCheckText {
         Failure.NFC_OFF -> context.getString(R.string.stripe_card_check_problem_nfc_body)
         Failure.KEY_REJECTED -> context.getString(R.string.stripe_card_check_problem_key_body)
         Failure.LOCATION_NOT_FOUND -> context.getString(R.string.stripe_card_check_problem_location_body)
+        Failure.LOCATION_NOT_SUPPORTED ->
+            context.getString(R.string.stripe_card_check_problem_location_country_body)
         Failure.STRIPE_UNREACHABLE ->
             context.getString(R.string.stripe_card_check_problem_unreachable_body)
         Failure.READER_FAILED -> outcome.detail?.takeIf { it.isNotBlank() }
@@ -69,6 +72,8 @@ internal object CardCheckText {
         Failure.KEY_PERMISSION_MISSING ->
             context.getString(R.string.stripe_card_check_permission_failed)
         Failure.LOCATION_NOT_FOUND -> context.getString(R.string.stripe_card_check_location_failed)
+        Failure.LOCATION_NOT_SUPPORTED ->
+            context.getString(R.string.stripe_card_check_location_country_failed)
         Failure.STRIPE_UNREACHABLE -> context.getString(R.string.stripe_card_stripe_unreachable)
         Failure.STRIPE_ERROR -> context.getString(
             R.string.stripe_card_stripe_error,

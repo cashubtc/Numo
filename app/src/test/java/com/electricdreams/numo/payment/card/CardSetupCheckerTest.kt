@@ -24,6 +24,7 @@ class CardSetupCheckerTest {
         var config: StripeCardConfig? = StripeCardConfig("rk_test_abc123", "tml_shop")
         var tokenError: IOException? = null
         var locationStatus = LocationStatus.FOUND
+        var locationRefused = false
         var readerResult: ReaderResult = ReaderResult.Started
         var tokenRequests = 0
         var readerStarts = 0
@@ -39,6 +40,8 @@ class CardSetupCheckerTest {
         }
 
         override suspend fun locationStatus(config: StripeCardConfig) = locationStatus
+
+        override suspend fun isLocationRefused() = locationRefused
 
         override suspend fun startReader(config: StripeCardConfig): ReaderResult {
             readerStarts++
@@ -59,6 +62,21 @@ class CardSetupCheckerTest {
         assertTrue(report.passed)
         assertEquals(Check.entries.toList(), report.outcomes.keys.toList())
         assertEquals(1, environment.readerStarts)
+    }
+
+    @Test
+    fun `a location Stripe refused for its country fails the check`() = runTest {
+        environment.locationRefused = true
+
+        val report = checker.run(includeReader = true)
+
+        assertEquals(Outcome.Passed, report.outcomes[Check.KEY_PERMISSION])
+        assertEquals(
+            failed(Failure.LOCATION_NOT_SUPPORTED, Fix.CHOOSE_LOCATION),
+            report.outcomes[Check.LOCATION_FOUND],
+        )
+        assertEquals(Outcome.Skipped, report.outcomes[Check.READER_STARTS])
+        assertFalse(report.passed)
     }
 
     @Test

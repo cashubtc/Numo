@@ -128,12 +128,14 @@
     <string name="stripe_card_check_problem_key">Stripe doesn\'t recognise your key</string>
     <string name="stripe_card_check_problem_permission">Your key can\'t start the reader</string>
     <string name="stripe_card_check_problem_location">Stripe can\'t find your location</string>
+    <string name="stripe_card_check_problem_location_country">Your location is in the wrong country</string>
     <string name="stripe_card_check_problem_unreachable">Couldn\'t reach Stripe</string>
     <string name="stripe_card_check_problem_stripe">Stripe reported a problem</string>
     <string name="stripe_card_check_problem_reader">The reader didn\'t start</string>
     <string name="stripe_card_check_problem_nfc_body">This device reads cards over NFC. Switch it on in system settings.</string>
     <string name="stripe_card_check_problem_key_body">Check that you copied all of it, or create a new key in Stripe.</string>
     <string name="stripe_card_check_problem_location_body">It isn\'t in the Stripe account your key belongs to. Choose it again.</string>
+    <string name="stripe_card_check_problem_location_country_body">It\'s in a country where your account can\'t take card payments. Choose a location in your account\'s country.</string>
     <string name="stripe_card_check_problem_unreachable_body">Check your internet connection and try again.</string>
     <string name="stripe_card_check_problem_reader_body">Wait a moment and try again.</string>
     <string name="stripe_card_check_done">Done</string>
@@ -144,6 +146,7 @@
     <string name="stripe_card_check_key_not_set_up">No restricted key and location are saved yet.</string>
     <string name="stripe_card_check_permission_failed">The key is missing Write access to Terminal Connection Tokens. Create a new key with it.</string>
     <string name="stripe_card_check_location_failed">Stripe can\'t find this location in the account the key belongs to.</string>
+    <string name="stripe_card_check_location_country_failed">Stripe refused a card payment for this location, because it\'s in a country where your account can\'t take card payments.</string>
     <string name="stripe_card_check_reader_running">Starting the reader…</string>
     <string name="stripe_card_check_reader_failed">The reader didn\'t start. %1$s</string>
     <string name="stripe_card_check_reader_failed_unknown">The reader didn\'t start.</string>
