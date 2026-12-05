@@ -2,135 +2,206 @@ package com.electricdreams.numo.feature.settings
 
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
+import android.content.Intent
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.util.TypedValue
+import android.view.HapticFeedbackConstants
 import android.view.View
-import android.view.animation.OvershootInterpolator
-import android.widget.Button
-import android.widget.ImageView
-import android.widget.TextView
+import android.view.ViewGroup
+import android.view.animation.PathInterpolator
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.doOnLayout
+import androidx.core.view.updateLayoutParams
 
 import com.electricdreams.numo.R
-import com.electricdreams.numo.core.model.Amount
 import com.electricdreams.numo.core.util.BalanceRefreshBroadcast
 import com.electricdreams.numo.databinding.ActivityWithdrawSuccessBinding
-import com.electricdreams.numo.ui.util.applySettingsWindowInsets
+import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
+import com.electricdreams.numo.payment.PaymentIntentFactory
+import com.electricdreams.numo.ui.util.isAnimationEnabled
 
 /**
- * Success screen for withdrawal completion
- * Following Cash App design guidelines
+ * Sent: checkout's result screen, so money leaving lands the way a sale does. The green
+ * floods out from the disc as the check draws, the amount and where it went rise in under
+ * it, and the actions follow once the check has landed.
  */
 class WithdrawSuccessActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityWithdrawSuccessBinding
-
-    private lateinit var amountText: TextView
-    private lateinit var destinationText: TextView
-    private lateinit var checkmarkCircle: ImageView
-    private lateinit var checkmarkIcon: ImageView
-    private lateinit var closeButton: Button
+    private var historyEntryId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityWithdrawSuccessBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        applySettingsWindowInsets(this, binding.root)
+        drawBehindLightBars()
 
-        // Initialize views
-        amountText = binding.amountText
-        destinationText = binding.destinationText
-        checkmarkCircle = binding.checkmarkCircle
-        checkmarkIcon = binding.checkmarkIcon
-        closeButton = binding.closeButton
+        val amount = intent.getLongExtra(EXTRA_AMOUNT, 0)
+        val feePaid = intent.getLongExtra(EXTRA_FEE_PAID, 0)
+        val address = intent.getStringExtra(EXTRA_LIGHTNING_ADDRESS)
+        historyEntryId = intent.getStringExtra(EXTRA_HISTORY_ID)
 
-        // Get data from intent
-        val amount = intent.getLongExtra("amount", 0)
-        val destination = intent.getStringExtra("destination")
-            ?: getString(R.string.withdraw_success_destination_fallback)
-
-        // Display data
-        val amountObj = Amount(amount, Amount.Currency.BTC)
-        amountText.text = getString(
-            R.string.withdraw_success_amount,
-            amountObj.toString()
-        )
-        destinationText.text = getString(
-            R.string.withdraw_success_destination,
-            destination
-        )
-
-        // Set up button listener
-        closeButton.setOnClickListener {
-            finish()
+        binding.amountText.text = WithdrawUi.sats(amount)
+        binding.destinationText.text = if (address.isNullOrBlank()) {
+            getString(R.string.withdraw_sent_to_invoice)
+        } else {
+            getString(R.string.withdraw_sent_to, address)
         }
+        binding.feeText.text = getString(R.string.withdraw_sent_fee, WithdrawUi.sats(feePaid))
 
-        // Start the checkmark animation after a short delay
-        checkmarkIcon.postDelayed({
-            animateCheckmark()
-        }, 100)
+        binding.doneButton.setOnClickListener { returnToWithdraw() }
+        binding.viewDetailsButton.setOnClickListener { openDetails() }
+        binding.viewDetailsButton.visibility = if (historyEntry() != null) View.VISIBLE else View.GONE
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = returnToWithdraw()
+        })
+
+        binding.resultView.setOnGeometryChangedListener { placeTextUnderDisc() }
+        binding.resultView.setOnResultDisplayedListener { revealActions() }
+
+        if (savedInstanceState == null) {
+            BalanceRefreshBroadcast.send(this, BalanceRefreshBroadcast.REASON_WITHDRAWAL)
+        }
+        binding.root.doOnLayout {
+            fitAmountToWidth()
+            placeTextUnderDisc()
+            binding.resultView.showSuccessDirect(binding.amountText.text.toString())
+            revealText()
+            binding.root.performHapticFeedback(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    HapticFeedbackConstants.CONFIRM
+                } else {
+                    HapticFeedbackConstants.CONTEXT_CLICK
+                }
+            )
+        }
     }
 
-    override fun finish() {
-        // Broadcast balance change so other activities refresh their balance displays
-        BalanceRefreshBroadcast.send(this, BalanceRefreshBroadcast.REASON_WITHDRAWAL)
-        super.finish()
+    /** The green runs edge to edge, so the bars draw over it with light icons. */
+    private fun drawBehindLightBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = Color.TRANSPARENT
+        // As on checkout's result: no system scrim over the green behind the bars.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            binding.actions.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                bottomMargin = bars.bottom + resources.getDimensionPixelSize(R.dimen.space_xl)
+            }
+            insets
+        }
     }
 
-    private fun animateCheckmark() {
-        // Simple, elegant success animation
-        // 1. Green circle scales in smoothly
-        // 2. White checkmark pops in with overshoot
-
-        // Set initial states
-        checkmarkCircle.alpha = 0f
-        checkmarkCircle.scaleX = 0.3f
-        checkmarkCircle.scaleY = 0.3f
-        checkmarkCircle.visibility = View.VISIBLE
-
-        checkmarkIcon.alpha = 0f
-        checkmarkIcon.scaleX = 0f
-        checkmarkIcon.scaleY = 0f
-        checkmarkIcon.visibility = View.VISIBLE
-
-        // Animate green circle - smooth scale and fade in
-        val circleScaleX = ObjectAnimator.ofFloat(checkmarkCircle, "scaleX", 0.3f, 1f).apply {
-            duration = 400
-            interpolator = android.view.animation.DecelerateInterpolator(2f)
+    /** The text stack hangs a fixed gap under the disc, wherever the view puts the disc. */
+    private fun placeTextUnderDisc() {
+        val discBottom = binding.resultView.discBottom
+        if (discBottom <= 0f) return
+        val top = (discBottom + dp(TEXT_GAP_DP)).toInt()
+        binding.resultText.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+            if (topMargin != top) topMargin = top
         }
+    }
 
-        val circleScaleY = ObjectAnimator.ofFloat(checkmarkCircle, "scaleY", 0.3f, 1f).apply {
-            duration = 400
-            interpolator = android.view.animation.DecelerateInterpolator(2f)
+    /** Steps the amount down from its full size until it fits on one line, as checkout does. */
+    private fun fitAmountToWidth() {
+        val available = binding.resultText.width
+        if (available <= 0) return
+        var sizeSp = AMOUNT_MAX_SP
+        val text = binding.amountText.text.toString()
+        binding.amountText.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+        while (sizeSp > AMOUNT_MIN_SP && binding.amountText.paint.measureText(text) > available) {
+            sizeSp -= AMOUNT_STEP_SP
+            binding.amountText.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
         }
+    }
 
-        val circleFadeIn = ObjectAnimator.ofFloat(checkmarkCircle, "alpha", 0f, 1f).apply {
-            duration = 350
+    private fun revealText() {
+        val text = binding.resultText
+        text.visibility = View.VISIBLE
+        if (!isAnimationEnabled()) return
+        val travel = dp(TEXT_TRAVEL_DP)
+        text.alpha = 0f
+        text.translationY = travel
+        AnimatorSet().apply {
+            startDelay = TEXT_DELAY_MS
+            duration = TEXT_DURATION_MS
+            interpolator = enterInterpolator
+            playTogether(
+                ObjectAnimator.ofFloat(text, View.ALPHA, 0f, 1f),
+                ObjectAnimator.ofFloat(text, View.TRANSLATION_Y, travel, 0f),
+            )
+            start()
         }
+    }
 
-        // Animate white checkmark - pop in with overshoot after circle
-        val iconScaleX = ObjectAnimator.ofFloat(checkmarkIcon, "scaleX", 0f, 1f).apply {
-            duration = 500
-            startDelay = 150
-            interpolator = OvershootInterpolator(3f)
-        }
+    private fun revealActions() {
+        val actions = binding.actions
+        actions.visibility = View.VISIBLE
+        if (!isAnimationEnabled()) return
+        actions.alpha = 0f
+        actions.translationY = dp(ACTIONS_TRAVEL_DP)
+        actions.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(ACTIONS_DURATION_MS)
+            .setInterpolator(enterInterpolator)
+            .start()
+    }
 
-        val iconScaleY = ObjectAnimator.ofFloat(checkmarkIcon, "scaleY", 0f, 1f).apply {
-            duration = 500
-            startDelay = 150
-            interpolator = OvershootInterpolator(3f)
-        }
+    private fun historyEntry() = historyEntryId?.let { id ->
+        AutoWithdrawManager.getInstance(this).getHistory().firstOrNull { it.id == id }
+    }
 
-        val iconFadeIn = ObjectAnimator.ofFloat(checkmarkIcon, "alpha", 0f, 1f).apply {
-            duration = 300
-            startDelay = 150
-        }
+    private fun openDetails() {
+        val entry = historyEntry() ?: return
+        startActivity(PaymentIntentFactory.createTransactionDetailIntent(this, entry))
+    }
 
-        // Play all animations
-        val animatorSet = AnimatorSet()
-        animatorSet.playTogether(
-            circleScaleX, circleScaleY, circleFadeIn,
-            iconScaleX, iconScaleY, iconFadeIn
+    /** Back on the Withdraw hub, with Send and Review cleared from the back stack. */
+    private fun returnToWithdraw() {
+        startActivity(
+            Intent(this, WithdrawActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         )
-        animatorSet.start()
+        finish()
+    }
+
+    private fun dp(value: Float): Float = value * resources.displayMetrics.density
+
+    companion object {
+        // Checkout's result timings and type (PaymentRequestActivity), so the two land alike.
+        private val enterInterpolator = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
+        private const val TEXT_GAP_DP = 28f
+        private const val TEXT_TRAVEL_DP = 12f
+        private const val TEXT_DELAY_MS = 140L
+        private const val TEXT_DURATION_MS = 260L
+        private const val ACTIONS_TRAVEL_DP = 16f
+        private const val ACTIONS_DURATION_MS = 300L
+        private const val AMOUNT_MAX_SP = 56f
+        // Lower than checkout's 36sp: a nine-digit withdrawal must still show its unit.
+        private const val AMOUNT_MIN_SP = 24f
+        private const val AMOUNT_STEP_SP = 2f
+
+        const val EXTRA_AMOUNT = "amount"
+        const val EXTRA_FEE_PAID = "fee_paid"
+        const val EXTRA_LIGHTNING_ADDRESS = "lightning_address"
+        const val EXTRA_HISTORY_ID = "history_entry_id"
     }
 }

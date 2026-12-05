@@ -377,12 +377,14 @@ class TransactionDetailActivity : AppCompatActivity() {
             }
             invoiceRow.visibility = View.VISIBLE
         } else if (entry.token.isNotEmpty()) {
-            invoiceLabel.text = if (isCashu) {
-                getString(R.string.transaction_detail_cashu_request_label)
-            } else {
-                getString(R.string.transaction_detail_transaction_id_label)
+            invoiceLabel.text = when {
+                isCashu -> getString(R.string.transaction_detail_cashu_request_label)
+                // An ecash withdrawal's token is the money itself, kept here to copy again.
+                isWithdrawal -> getString(R.string.transaction_detail_token_label)
+                else -> getString(R.string.transaction_detail_transaction_id_label)
             }
             invoiceValue.text = formatTruncatedId(entry.token)
+            copyInvoiceBtn.contentDescription = getString(R.string.transaction_details_copy_token)
             copyInvoiceBtn.setOnClickListener { copyToken() }
             invoiceRow.visibility = View.VISIBLE
         } else {

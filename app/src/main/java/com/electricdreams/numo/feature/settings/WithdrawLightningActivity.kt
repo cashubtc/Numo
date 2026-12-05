@@ -1,730 +1,418 @@
 package com.electricdreams.numo.feature.settings
 
-import android.content.BroadcastReceiver
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
-import android.graphics.Bitmap
-import android.graphics.Color
 import android.os.Bundle
-import android.util.Log
 import android.view.View
-import android.widget.Button
-import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.TextView
-import android.widget.Toast
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.HapticFeedbackConstantsCompat
+import androidx.core.view.ViewCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.card.MaterialCardView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.cashudevkit.MintUrl
-import org.cashudevkit.P2pkLockedProofSendMode
-import org.cashudevkit.SendKind
-import org.cashudevkit.SendOptions
-import org.cashudevkit.SplitTarget
 
 import com.electricdreams.numo.R
-import com.electricdreams.numo.core.cashu.CashuWalletManager
-import com.electricdreams.numo.core.dev.WalletLogger
-import com.electricdreams.numo.core.model.Amount
-import com.electricdreams.numo.core.util.BalanceRefreshBroadcast
+import com.electricdreams.numo.core.network.ConnectivityMonitor
 import com.electricdreams.numo.core.util.LightningAddressManager
-import com.electricdreams.numo.core.util.MintManager
-import com.electricdreams.numo.core.worker.BitcoinPriceWorker
+import com.electricdreams.numo.core.util.LnUrlClient
+import com.electricdreams.numo.core.util.LnUrlClient.AddressLookup
 import com.electricdreams.numo.databinding.ActivityWithdrawLightningBinding
 import com.electricdreams.numo.feature.scanner.QRScannerActivity
-import com.electricdreams.numo.ui.components.WithdrawAddressCard
-import com.electricdreams.numo.ui.components.WithdrawInvoiceCard
-import com.electricdreams.numo.ui.util.QrCodeGenerator
+import com.electricdreams.numo.ui.util.DialogHelper
 import com.electricdreams.numo.ui.util.applySettingsWindowInsets
 
-import com.electricdreams.numo.core.update.holdPaymentScreen
-import com.electricdreams.numo.core.update.launchPaymentOperation
-
 /**
- * Premium Apple-like activity for withdrawing balance from a mint via Lightning.
+ * Where a withdrawal goes: one field for a Lightning address or an invoice, with Paste and Scan
+ * under it, or an ecash token instead. From the keypad, with an amount ready to send, either
+ * carries on to the confirm screen in this screen's place, so Back from there returns to the
+ * keypad. From To on the confirm screen it hands the choice back.
  *
- * Features:
- * - Beautiful card-based design
- * - Separate cards for Invoice and Lightning Address
- * - Smooth entrance animations
- * - Elegant loading states
- * - Professional UX suitable for checkout operators
- * - Shared lightning address with auto-withdraw feature
+ * An address is looked up here, as it is typed or as soon as it is filled in, so one with no
+ * wallet behind it, or one that won't take this amount, says so on its field rather than on
+ * the confirm screen.
  */
 class WithdrawLightningActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityWithdrawLightningBinding
+    private lateinit var lightningAddressManager: LightningAddressManager
+    private var destination: WithdrawDestination = WithdrawDestination.Empty
+    private var typedAmount = 0L
 
-    companion object {
-        private const val TAG = "WithdrawLightning"
-        private const val FEE_BUFFER_PERCENT = 0.02 // 2% buffer for fees
-        private const val ANIMATED_QR_INTERVAL_SLOW_MS = 250L
-        private const val ANIMATED_QR_INTERVAL_NORMAL_MS = 100L
-        private const val ANIMATED_QR_INTERVAL_FAST_MS = 50L
+    /** The mint paying, so an invoice it can't pay is caught here rather than on Confirm. */
+    private val mintUrl: String? by lazy {
+        intent.getBundleExtra(EXTRA_CONFIRM_ARGS)?.getString(WithdrawConfirmActivity.EXTRA_MINT_URL)
+            ?: intent.getStringExtra(EXTRA_MINT_URL)
     }
 
-    private lateinit var mintUrl: String
-    private var balance: Long = 0
-    private lateinit var mintManager: MintManager
-    private lateinit var lightningAddressManager: LightningAddressManager
+    /** The address being looked up or last looked up, and what was found. */
+    private var lookupAddress: String? = null
+    private var lookup: AddressLookup? = null
+    private var lookupJob: Job? = null
 
-    // Views
-    private lateinit var topBar: com.electricdreams.numo.ui.components.NumoTopBar
-    private lateinit var balanceCard: MaterialCardView
-    private lateinit var mintNameText: TextView
-    private lateinit var balanceText: TextView
-    private lateinit var fiatBalanceText: TextView
-    private lateinit var invoiceCard: WithdrawInvoiceCard
-    private lateinit var addressCard: WithdrawAddressCard
-    private lateinit var loadingOverlay: FrameLayout
+    /** Next was tapped while the lookup was out: carry on once it passes. */
+    private var continueAfterLookup = false
 
-    // Tabs
-    private lateinit var tabsContainer: View
-    private lateinit var tabLightning: TextView
-    private lateinit var tabCashu: TextView
-    private lateinit var lightningOptionsContainer: View
-    private lateinit var cashuTokenOptionsContainer: View
-
-    // Cashu Token UI
-    private lateinit var cashuAmountInput: EditText
-    private lateinit var createTokenButton: Button
-    private lateinit var tokenResultCard: View
-    private lateinit var tokenQrCode: ImageView
-    private lateinit var qrSpeedSelector: com.google.android.material.button.MaterialButtonToggleGroup
-    private lateinit var fullscreenQrOverlay: View
-    private lateinit var fullscreenQrCode: ImageView
-    private lateinit var tokenText: TextView
-    private lateinit var copyTokenButton: Button
-
-    // Cycles through ur:bytes frames when a token is too large for a single QR
-    private var animatedQrJob: Job? = null
-
-    // Frame delay for the animated QR, adjustable via the speed selector
-    @Volatile
-    private var animatedQrIntervalMs = ANIMATED_QR_INTERVAL_NORMAL_MS
-
-    // QR Scanner Launcher
-    private val scanLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == RESULT_OK) {
-            val qrValue = result.data?.getStringExtra(QRScannerActivity.EXTRA_QR_VALUE)
-            if (!qrValue.isNullOrBlank()) {
-                val cleanedInvoice = if (qrValue.startsWith("lightning:", ignoreCase = true)) {
-                    qrValue.substring(10)
-                } else {
-                    qrValue
-                }
-                invoiceCard.setInvoice(cleanedInvoice)
+    private val scanLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) {
+                result.data?.getStringExtra(QRScannerActivity.EXTRA_QR_VALUE)
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { setDestinationText(it) }
             }
         }
-    }
 
-    // Balance refresh receiver
-    private val balanceRefreshReceiver: BroadcastReceiver = BalanceRefreshBroadcast.createReceiver { reason ->
-        Log.d(TAG, "Balance refresh broadcast received: $reason")
-        refreshBalance()
-    }
+    /**
+     * Confirm, opened from here with the amount to send. This screen stays under it, so Back
+     * from Confirm comes back here, as Back returns to the screen before. A withdrawal that
+     * ended (sent, a token made, or one that may have left) is passed on to the keypad, which
+     * starts over; finishing before this screen shows again, it never flashes on the way.
+     */
+    private val confirmLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            openingConfirm = false
+            val data = result.data ?: return@registerForActivityResult
+            if (result.resultCode == RESULT_OK && data.getBooleanExtra(WithdrawConfirmActivity.EXTRA_ENDED, false)) {
+                setResult(RESULT_OK, data)
+                finish()
+            }
+        }
+
+    /** Confirm is on its way: a second tap doesn't open another. */
+    private var openingConfirm = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!holdPaymentScreen()) return
         binding = ActivityWithdrawLightningBinding.inflate(layoutInflater)
         setContentView(binding.root)
         applySettingsWindowInsets(this, binding.root)
-
-        mintUrl = intent.getStringExtra("mint_url") ?: ""
-        balance = intent.getLongExtra("balance", 0)
-        mintManager = MintManager.getInstance(this)
         lightningAddressManager = LightningAddressManager.getInstance(this)
 
-        if (mintUrl.isEmpty()) {
-            Toast.makeText(
-                this,
-                getString(R.string.withdraw_lightning_error_invalid_mint_url),
-                Toast.LENGTH_SHORT
-            ).show()
+        typedAmount = intent.getLongExtra(EXTRA_AMOUNT, 0)
+        showAmount(typedAmount)
+
+        binding.topBar.onNavClick { onBackPressedDispatcher.onBackPressed() }
+        setupDestinationField()
+        binding.pasteButton.setOnClickListener { pasteFromClipboard() }
+        binding.scanButton.setOnClickListener {
+            scanLauncher.launch(
+                Intent(this, QRScannerActivity::class.java)
+                    .putExtra(QRScannerActivity.EXTRA_TITLE, getString(R.string.withdraw_scan_qr))
+            )
+        }
+        binding.nextButton.setOnClickListener { returnDestination() }
+        // A token needs an amount to be made for: offered on the way to Confirm, or from it.
+        val offerEcash = intent.hasExtra(EXTRA_CONFIRM_ARGS) || intent.getBooleanExtra(EXTRA_OFFER_ECASH, false)
+        binding.ecashRow.visibility = if (offerEcash) View.VISIBLE else View.GONE
+        binding.ecashRow.setOnClickListener { chooseEcash() }
+
+        if (savedInstanceState == null) {
+            val current = intent.getStringExtra(EXTRA_CURRENT)?.takeIf { it.isNotBlank() }
+            if (current != null) setDestinationText(current) else openKeyboard()
+        }
+        onDestinationChanged(showInvalid = false)
+    }
+
+    /**
+     * Opened empty, this screen is one field, so it arrives ready to type, as a native To step
+     * does; Paste and Scan sit right under the field, above the keyboard. The window shows the
+     * keyboard once it has focus, which a direct show() from onCreate can't rely on.
+     */
+    private fun openKeyboard() {
+        binding.toInput.requestFocus()
+        window.setSoftInputMode(
+            WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        )
+    }
+
+    private fun setupDestinationField() {
+        // Single-line input semantics (so the keyboard's Done works) that still wrap a long
+        // invoice over a few lines instead of scrolling it sideways.
+        binding.toInput.setHorizontallyScrolling(false)
+        binding.toInput.maxLines = TO_FIELD_MAX_LINES
+        binding.toInput.doAfterTextChanged { onDestinationChanged(showInvalid = false) }
+        binding.toInput.setOnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) {
+                onDestinationChanged(showInvalid = true)
+                showInvoiceStart()
+            }
+        }
+        binding.toInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
+            onDestinationChanged(showInvalid = true)
+            // Leaving the field settles a long invoice back on its start. The keyboard is
+            // closed first: once the field has no focus, Done no longer closes it.
+            WindowCompat.getInsetsController(window, binding.toInput).hide(WindowInsetsCompat.Type.ime())
+            binding.toInput.clearFocus()
+            true
+        }
+    }
+
+    private fun setDestinationText(raw: String) {
+        // Show the cleaned value (no "lightning:" prefix or line breaks) so what the
+        // merchant sees is exactly what will be paid.
+        val text = when (val parsed = parse(raw)) {
+            is WithdrawDestination.Invoice -> parsed.invoice
+            is WithdrawDestination.LightningAddress -> parsed.address
+            else -> raw.trim()
+        }
+        binding.toInput.setText(text)
+        binding.toInput.setSelection(text.length)
+        onDestinationChanged(showInvalid = true)
+        showInvoiceStart()
+    }
+
+    /** A wrapped invoice reads from its recognisable "lnbc…" start, never a clipped middle. */
+    private fun showInvoiceStart() {
+        if (destination is WithdrawDestination.Invoice) {
+            binding.toInput.setSelection(0)
+            binding.toInput.scrollTo(0, 0)
+        }
+    }
+
+    private fun onDestinationChanged(showInvalid: Boolean) {
+        destination = parse(binding.toInput.text?.toString().orEmpty())
+        val address = (destination as? WithdrawDestination.LightningAddress)?.address
+        if (address != lookupAddress) {
+            // Something else now: an answer for the old text no longer counts.
+            lookupJob?.cancel()
+            lookupAddress = null
+            lookup = null
+            stopWaiting()
+        }
+        when (val d = destination) {
+            WithdrawDestination.Empty -> showToStatus(helper = getString(R.string.withdraw_to_helper))
+            is WithdrawDestination.LightningAddress -> {
+                // Typing waits for a pause; a pasted, scanned or finished address goes at once.
+                lookUp(d.address, if (showInvalid) 0L else LOOKUP_PAUSE_MS)
+                showLookup()
+            }
+            is WithdrawDestination.Invoice -> if (mintCantPay(d)) {
+                showToStatus(error = getString(R.string.withdraw_amountless_unsupported))
+            } else {
+                showToStatus(
+                    helper = d.amountSats?.let {
+                        getString(R.string.withdraw_to_detected_invoice_amount, WithdrawUi.sats(it))
+                    } ?: getString(R.string.withdraw_to_detected_invoice)
+                )
+            }
+            is WithdrawDestination.Invalid -> if (showInvalid) {
+                showToStatus(error = getString(R.string.withdraw_to_invalid))
+            } else {
+                showToStatus(helper = getString(R.string.withdraw_to_helper))
+            }
+        }
+        binding.nextButton.isEnabled = when (val d = destination) {
+            is WithdrawDestination.Invoice -> !mintCantPay(d)
+            is WithdrawDestination.LightningAddress -> true
+            else -> false
+        }
+        // An invoice that names its own amount is paid for that amount, so the header says so
+        // before the confirm screen does.
+        showAmount((destination as? WithdrawDestination.Invoice)?.amountSats ?: typedAmount)
+    }
+
+    /**
+     * An invoice with no amount is paid the amount typed, which a mint does only if it says it
+     * pays such invoices (NUT-05). Not knowing yet, Confirm asks the mint itself.
+     */
+    private fun mintCantPay(invoice: WithdrawDestination.Invoice): Boolean =
+        invoice.amountSats == null && WithdrawMelt.paysAmountlessInvoices(this, mintUrl) == false
+
+    private fun showAmount(sats: Long) {
+        binding.amountText.text = getString(R.string.withdraw_to_amount_header, WithdrawUi.sats(sats))
+    }
+
+    /**
+     * The line under the field shows either what was detected or what is wrong. Moving
+     * between the two can change its height, so the content below glides instead of jumping.
+     */
+    private fun showToStatus(helper: String? = null, error: String? = null) {
+        val layout = binding.toLayout
+        if ((layout.error != null) != (error != null)) WithdrawUi.animateLayoutChange(binding.root)
+        layout.error = error
+        if (error == null) layout.helperText = helper
+    }
+
+    private fun pasteFromClipboard() {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val text = clipboard.primaryClip
+            ?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)
+            ?.coerceToText(this)
+            ?.toString()
+        if (text.isNullOrBlank()) {
+            WithdrawUi.snackbar(binding.nextButton, getString(R.string.withdraw_paste_empty))
+        } else {
+            setDestinationText(text)
+        }
+    }
+
+    // ── Address lookup ────────────────────────────────────────────────────────
+
+    private fun lookUp(address: String, afterMs: Long) {
+        if (address == lookupAddress && (lookup != null || lookupJob?.isActive == true)) return
+        lookupJob?.cancel()
+        lookupAddress = address
+        lookup = null
+        // Offline, nothing can be asked; Confirm says so if it comes to that.
+        if (!ConnectivityMonitor.getInstance(this).isOnlineNow()) return
+        lookupJob = lifecycleScope.launch {
+            delay(afterMs)
+            val found = withContext(Dispatchers.IO) { LnUrlClient.lookUp(address) }
+            if (address != lookupAddress) return@launch
+            lookup = found
+            showLookup()
+            if (continueAfterLookup) {
+                stopWaiting()
+                if (lookupProblem() == null) {
+                    returnDestination()
+                } else {
+                    ViewCompat.performHapticFeedback(binding.nextButton, HapticFeedbackConstantsCompat.REJECT)
+                }
+            }
+        }
+    }
+
+    /** What the field says about the address: being checked, fine, or what is wrong. */
+    private fun showLookup() {
+        val problem = lookupProblem()
+        when {
+            problem != null -> showToStatus(error = problem)
+            lookup == null && lookupJob?.isActive == true ->
+                showToStatus(helper = getString(R.string.withdraw_to_checking))
+            else -> showToStatus(helper = getString(R.string.withdraw_to_detected_address))
+        }
+    }
+
+    /** Why the looked-up address can't take this payment, or null if it can (or isn't known). */
+    private fun lookupProblem(): String? = when (val found = lookup) {
+        AddressLookup.NotFound -> getString(R.string.withdraw_to_not_found)
+        AddressLookup.Unreachable -> getString(R.string.withdraw_to_unreachable)
+        is AddressLookup.Found -> when {
+            typedAmount <= 0 -> null
+            typedAmount < found.minSats -> getString(R.string.withdraw_to_min, WithdrawUi.sats(found.minSats))
+            typedAmount > found.maxSats -> getString(R.string.withdraw_to_max, WithdrawUi.sats(found.maxSats))
+            else -> null
+        }
+        null -> null
+    }
+
+    /** Next waits on a lookup still out, or asks again after one that failed. */
+    private fun waitForLookup(address: String): Boolean {
+        if (!ConnectivityMonitor.getInstance(this).isOnlineNow()) return false
+        if (address == lookupAddress && lookup != null && lookupProblem() == null) return false
+        continueAfterLookup = true
+        WithdrawUi.setButtonBusy(binding.nextButton, true, getString(R.string.withdraw_next))
+        if (lookup != null || lookupJob?.isActive != true) {
+            lookupAddress = null
+            lookUp(address, 0L)
+            showLookup()
+        }
+        return true
+    }
+
+    private fun stopWaiting() {
+        if (!continueAfterLookup) return
+        continueAfterLookup = false
+        WithdrawUi.setButtonBusy(binding.nextButton, false, getString(R.string.withdraw_next))
+    }
+
+    private fun returnDestination() {
+        if (continueAfterLookup) return
+        if ((destination as? WithdrawDestination.Invoice)?.let(::mintCantPay) == true) return
+        (destination as? WithdrawDestination.LightningAddress)?.let { if (waitForLookup(it.address)) return }
+        val value = when (val d = destination) {
+            is WithdrawDestination.Invoice -> d.invoice
+            is WithdrawDestination.LightningAddress -> d.address
+            else -> return
+        }
+        val confirm = intent.getBundleExtra(EXTRA_CONFIRM_ARGS)
+        if (confirm != null) {
+            openConfirm(WithdrawConfirmActivity.intent(this, confirm, value, fromTo = true))
+            return
+        }
+        setResult(RESULT_OK, Intent().putExtra(EXTRA_DESTINATION, value))
+        finish()
+    }
+
+    /**
+     * A token needs no fee or route, so there is no Confirm screen to review: one sheet asks,
+     * saying what a token means before any money leaves, as Cash App asks before money goes.
+     */
+    private fun chooseEcash() {
+        DialogHelper.showConfirmation(
+            this,
+            DialogHelper.ConfirmationConfig(
+                title = getString(R.string.withdraw_ecash_sheet_title),
+                message = getString(R.string.withdraw_ecash_sheet_message, WithdrawUi.sats(typedAmount)),
+                confirmText = getString(R.string.withdraw_ecash_create),
+                onConfirm = { createToken() },
+            )
+        )
+    }
+
+    /**
+     * The token screen makes the token, saves it and shows it, and the keypad starts over. From
+     * Confirm, Confirm makes it, as it knows the mint.
+     */
+    private fun createToken() {
+        val confirm = intent.getBundleExtra(EXTRA_CONFIRM_ARGS)
+        if (confirm == null) {
+            setResult(RESULT_OK, Intent().putExtra(EXTRA_ECASH, true))
             finish()
             return
         }
-
-        initViews()
-        setupListeners()
-        displayMintInfo()
-        prefillFields()
+        startActivity(
+            Intent(this, WithdrawEcashActivity::class.java)
+                .putExtra(WithdrawEcashActivity.EXTRA_MINT_URL, confirm.getString(WithdrawConfirmActivity.EXTRA_MINT_URL))
+                .putExtra(WithdrawEcashActivity.EXTRA_AMOUNT, confirm.getLong(WithdrawConfirmActivity.EXTRA_AMOUNT))
+        )
+        // A token has no destination for the keypad to show.
+        setResult(
+            RESULT_OK,
+            Intent().putExtra(EXTRA_DESTINATION, "").putExtra(WithdrawConfirmActivity.EXTRA_ENDED, true)
+        )
+        finish()
     }
 
-    private fun initViews() {
-        topBar = binding.topBar
-        balanceCard = binding.balanceCard
-        mintNameText = binding.mintNameText
-        balanceText = binding.balanceText
-        fiatBalanceText = binding.fiatBalanceText
-        invoiceCard = binding.invoiceCard
-        addressCard = binding.addressCard
-        loadingOverlay = binding.loadingOverlay
-
-        // Initialize new views
-        tabsContainer = binding.tabsContainer
-        tabLightning = binding.tabLightning
-        tabCashu = binding.tabCashu
-        lightningOptionsContainer = binding.lightningOptionsContainer
-        cashuTokenOptionsContainer = binding.cashuTokenOptionsContainer
-
-        cashuAmountInput = binding.cashuAmountInput
-        createTokenButton = binding.createTokenButton
-        tokenResultCard = binding.tokenResultCard
-        tokenQrCode = binding.tokenQrCode
-        qrSpeedSelector = binding.qrSpeedSelector
-        fullscreenQrOverlay = binding.fullscreenQrOverlay
-        fullscreenQrCode = binding.fullscreenQrCode
-        tokenText = binding.tokenText
-        copyTokenButton = binding.copyTokenButton
+    private fun openConfirm(intent: Intent) {
+        if (openingConfirm) return
+        openingConfirm = true
+        confirmLauncher.launch(intent)
     }
 
-    private fun setupListeners() {
-        topBar.onNavClick { finish() }
+    private fun parse(raw: String): WithdrawDestination =
+        WithdrawDestination.parse(raw) { lightningAddressManager.isValidLightningAddress(it) }
 
-        // Invoice card continue listener
-        invoiceCard.setOnContinueListener(object : WithdrawInvoiceCard.OnContinueListener {
-            override fun onContinue(invoice: String) {
-                processInvoice(invoice)
-            }
-        })
+    companion object {
+        private const val TO_FIELD_MAX_LINES = 3
 
-        // Invoice card scan listener
-        invoiceCard.setOnScanListener(object : WithdrawInvoiceCard.OnScanListener {
-            override fun onScanClicked() {
-                val intent = Intent(this@WithdrawLightningActivity, QRScannerActivity::class.java)
-                intent.putExtra(QRScannerActivity.EXTRA_TITLE, getString(R.string.withdraw_scan_qr))
-                scanLauncher.launch(intent)
-            }
-        })
+        // A pause in typing long enough to mean the address is finished.
+        private const val LOOKUP_PAUSE_MS = 500L
+        const val EXTRA_AMOUNT = "amount"
+        const val EXTRA_CURRENT = "current_destination"
+        const val EXTRA_DESTINATION = "destination"
 
-        // Address card continue listener
-        addressCard.setOnContinueListener(object : WithdrawAddressCard.OnContinueListener {
-            override fun onContinue(address: String, amountSats: Long) {
-                processLightningAddress(address, amountSats)
-            }
-        })
+        /** The confirm screen's arguments: when set, Next goes on to it instead of back. */
+        const val EXTRA_CONFIRM_ARGS = "confirm_args"
 
-        // Tab Listeners
-        tabLightning.setOnClickListener {
-            switchTab(isLightning = true)
-        }
-        tabCashu.setOnClickListener {
-            switchTab(isLightning = false)
-        }
+        /** In: the mint paying, when there are no [EXTRA_CONFIRM_ARGS] (from Confirm). */
+        const val EXTRA_MINT_URL = "mint_url"
 
-        // Cashu Token Logic
-        createTokenButton.setOnClickListener {
-            val amountStr = cashuAmountInput.text.toString()
-            val amount = amountStr.toLongOrNull() ?: 0L
-            if (amount > 0) {
-                createCashuToken(amount)
-            } else {
-                Toast.makeText(this, getString(R.string.withdraw_lightning_error_enter_valid_amount), Toast.LENGTH_SHORT).show()
-            }
-        }
+        /** In: offer an ecash token even without [EXTRA_CONFIRM_ARGS] (from Confirm). */
+        const val EXTRA_OFFER_ECASH = "offer_ecash"
 
-        // Watch cashu amount input to enable button
-        cashuAmountInput.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: android.text.Editable?) {
-                val amount = s?.toString()?.toLongOrNull() ?: 0L
-                createTokenButton.isEnabled = amount > 0
-            }
-        })
-
-        copyTokenButton.setOnClickListener {
-            val token = tokenText.text.toString()
-            if (token.isNotEmpty()) {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val clip = ClipData.newPlainText("Cashu Token", token)
-                clipboard.setPrimaryClip(clip)
-                Toast.makeText(this, getString(R.string.withdraw_cashu_copied), Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        // Animated QR speed selector
-        qrSpeedSelector.check(R.id.btn_qr_speed_normal)
-        qrSpeedSelector.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
-            animatedQrIntervalMs = when (checkedId) {
-                R.id.btn_qr_speed_slow -> ANIMATED_QR_INTERVAL_SLOW_MS
-                R.id.btn_qr_speed_fast -> ANIMATED_QR_INTERVAL_FAST_MS
-                else -> ANIMATED_QR_INTERVAL_NORMAL_MS
-            }
-        }
-
-        // Tap the QR to view it full-screen; tap the overlay to dismiss
-        tokenQrCode.setOnClickListener { toggleFullscreenQr() }
-        fullscreenQrOverlay.setOnClickListener { toggleFullscreenQr() }
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (fullscreenQrOverlay.visibility == View.VISIBLE) {
-                    fullscreenQrOverlay.visibility = View.GONE
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                }
-            }
-        })
-    }
-
-    private fun switchTab(isLightning: Boolean) {
-        if (isLightning) {
-            tabLightning.setBackgroundResource(R.drawable.bg_button_primary_green)
-            tabLightning.setTextColor(getColor(R.color.color_bg_white))
-
-            tabCashu.setBackgroundResource(android.R.color.transparent)
-            tabCashu.setTextColor(getColor(R.color.color_text_secondary))
-
-            lightningOptionsContainer.visibility = View.VISIBLE
-            cashuTokenOptionsContainer.visibility = View.GONE
-        } else {
-            tabCashu.setBackgroundResource(R.drawable.bg_button_primary_green)
-            tabCashu.setTextColor(getColor(R.color.color_bg_white))
-
-            tabLightning.setBackgroundResource(android.R.color.transparent)
-            tabLightning.setTextColor(getColor(R.color.color_text_secondary))
-
-            lightningOptionsContainer.visibility = View.GONE
-            cashuTokenOptionsContainer.visibility = View.VISIBLE
-        }
-    }
-
-    private fun createCashuToken(amountSats: Long) {
-        if (amountSats > balance) {
-            Toast.makeText(this, R.string.withdraw_toast_insufficient_balance, Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        animatedQrJob?.cancel()
-        animatedQrJob = null
-        setLoading(true)
-
-        lifecycleScope.launchPaymentOperation {
-            try {
-                val walletRepo = CashuWalletManager.getWallet()
-                if (walletRepo == null) {
-                    throw Exception("Wallet not initialized")
-                }
-
-                // Get single mint wallet
-                val unit = com.electricdreams.numo.core.util.MintManager.getInstance(this@WithdrawLightningActivity).getPreferredUnit()
-                val mintWallet = walletRepo.getWallet(MintUrl(mintUrl), com.electricdreams.numo.core.cashu.CashuWalletManager.getCurrencyUnit(unit))
-                    ?: throw Exception("Failed to get wallet for mint: $mintUrl")
-
-                // Prepare Send
-                val amount = org.cashudevkit.Amount(amountSats.toULong())
-                val options = SendOptions(
-                    memo = null,
-                    conditions = null,
-                    amountSplitTarget = SplitTarget.None,
-                    sendKind = SendKind.OnlineTolerance(org.cashudevkit.Amount(0UL)),
-                    includeFee = true,
-                    maxProofs = null,
-                    metadata = emptyMap(),
-                    useP2bk = false,
-                    p2pkSigningKeys = emptyList(),
-                    p2pkLockedProofSendMode = P2pkLockedProofSendMode.SWAP,
-                )
-
-                val preparedSend = withContext(Dispatchers.IO) {
-                    mintWallet.prepareSend(amount, options)
-                }
-
-                // Confirm and get token
-                val token = withContext(Dispatchers.IO) {
-                    preparedSend.confirm(null)
-                }
-                WalletLogger.log("OUT", amountSats, mintUrl, "Token created (melt)")
-
-                val tokenString = token.encode()
-
-                // Save to withdrawal history
-                val autoWithdrawManager = com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager.getInstance(this@WithdrawLightningActivity)
-                autoWithdrawManager.addManualWithdrawalEntry(
-                    mintUrl = mintUrl,
-                    amountSats = amountSats,
-                    feeSats = 0L,
-                    destination = getString(R.string.withdraw_cashu_result_title),
-                    destinationType = "manual_token",
-                    status = com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry.STATUS_COMPLETED,
-                    quoteId = null,
-                    errorMessage = null,
-                    token = tokenString
-                )
-
-                // Resolve theme colors
-                val currentNightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-                val isDarkTheme = currentNightMode == Configuration.UI_MODE_NIGHT_YES
-                val qrForeground = if (isDarkTheme) Color.WHITE else Color.BLACK
-                val qrBackground = Color.TRANSPARENT
-
-                // Generate QR - fall back to an animated ur:bytes QR when the token
-                // is too large to fit in a single QR code
-                var qrBitmap: Bitmap? = null
-                try {
-                    qrBitmap = QrCodeGenerator.generate(tokenString, 512, qrForeground, qrBackground)
-                } catch (e: Exception) {
-                    Log.d(TAG, "Token too large for a single QR code, using animated QR instead", e)
-                }
-
-                withContext(Dispatchers.Main) {
-                    animatedQrJob?.cancel()
-                    qrSpeedSelector.visibility = View.GONE
-                    tokenQrCode.visibility = View.VISIBLE
-                    if (qrBitmap != null) {
-                        tokenQrCode.setImageBitmap(qrBitmap)
-                    } else {
-                        startAnimatedTokenQr(token, qrForeground, qrBackground)
-                    }
-
-                    tokenText.text = tokenString
-                    tokenResultCard.visibility = View.VISIBLE
-
-                    // Hide input to focus on result
-                    cashuAmountInput.isEnabled = false
-                    createTokenButton.isEnabled = false
-                    createTokenButton.alpha = 0.5f
-                    createTokenButton.text = "Token Created"
-
-                    setLoading(false)
-                    refreshBalance()
-                }
-
-            } catch (e: Exception) {
-                Log.e(TAG, "Error creating token", e)
-                withContext(Dispatchers.Main) {
-                    setLoading(false)
-                    Toast.makeText(
-                        this@WithdrawLightningActivity,
-                        getString(R.string.withdraw_lightning_error_generic, e.message ?: ""),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        }
-    }
-
-    /**
-     * Displays the token as an animated QR code (NUT-16 `ur:bytes` frames, the format
-     * used by e.g. cashu.me) when it is too large for a single QR code. The CDK
-     * encoder is an unbounded fountain-coded stream, so frames are emitted until
-     * the job is cancelled.
-     */
-    private fun startAnimatedTokenQr(
-        token: org.cashudevkit.Token,
-        foregroundColor: Int,
-        backgroundColor: Int
-    ) {
-        val encoder = token.urEncoder(null)
-        animatedQrJob = lifecycleScope.launchPaymentOperation {
-            qrSpeedSelector.visibility = View.VISIBLE
-            while (isActive) {
-                val frame = withContext(Dispatchers.Default) {
-                    QrCodeGenerator.generate(
-                        encoder.nextPart(), 512, foregroundColor, backgroundColor, roundedDots = false
-                    )
-                }
-                tokenQrCode.setImageBitmap(frame)
-                fullscreenQrCode.setImageBitmap(frame)
-                delay(animatedQrIntervalMs)
-            }
-        }
-    }
-
-    private fun toggleFullscreenQr() {
-        if (fullscreenQrOverlay.visibility == View.VISIBLE) {
-            fullscreenQrOverlay.visibility = View.GONE
-        } else {
-            // Seed with the currently displayed frame; if the QR is animated the
-            // loop above keeps the full-screen view updated
-            fullscreenQrCode.setImageDrawable(tokenQrCode.drawable)
-            fullscreenQrOverlay.visibility = View.VISIBLE
-        }
-    }
-
-    private fun displayMintInfo() {
-        val displayName = mintManager.getMintDisplayName(mintUrl)
-        mintNameText.text = displayName
-
-        val balanceAmount = Amount(balance, Amount.Currency.BTC)
-        balanceText.text = balanceAmount.toString()
-        updateFiatDisplay(balance)
-    }
-
-    private fun updateFiatDisplay(sats: Long) {
-        val priceWorker = BitcoinPriceWorker.getInstance(this)
-        val fiatAmount = priceWorker.satoshisToFiat(sats)
-        if (fiatAmount > 0) {
-            fiatBalanceText.text = priceWorker.formatFiatAmount(fiatAmount)
-            fiatBalanceText.visibility = android.view.View.VISIBLE
-        } else {
-            fiatBalanceText.visibility = android.view.View.GONE
-        }
-    }
-
-    private fun prefillFields() {
-        // Pre-fill lightning address from shared LightningAddressManager
-        // This is the same address used by auto-withdraw
-        val savedAddress = lightningAddressManager.getLightningAddress()
-        if (savedAddress.isNotEmpty()) {
-            addressCard.setAddress(savedAddress)
-        }
-
-        // Pre-fill amount with balance - 2% fee buffer
-        val suggestedAmount = (balance * (1 - FEE_BUFFER_PERCENT)).toLong()
-        if (suggestedAmount > 0) {
-            addressCard.setSuggestedAmount(suggestedAmount)
-        }
-    }
-
-    private fun processInvoice(invoice: String) {
-        if (invoice.isBlank()) {
-            Toast.makeText(
-                this,
-                getString(R.string.withdraw_lightning_error_enter_invoice),
-                Toast.LENGTH_SHORT
-            ).show()
-            return
-        }
-
-        setLoading(true)
-
-        lifecycleScope.launchPaymentOperation {
-            try {
-                val wallet = CashuWalletManager.getWallet()
-                if (wallet == null) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(
-                            this@WithdrawLightningActivity,
-                            "Wallet not initialized",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        setLoading(false)
-                    }
-                    return@launchPaymentOperation
-                }
-
-                // Get melt quote
-                val meltQuoteObj = MintUrl(mintUrl)
-                val unit = com.electricdreams.numo.core.util.MintManager.getInstance(this@WithdrawLightningActivity).getPreferredUnit()
-                val mintWallet = wallet.getWallet(meltQuoteObj, com.electricdreams.numo.core.cashu.CashuWalletManager.getCurrencyUnit(unit))
-                    ?: throw Exception("Failed to get wallet for mint: $mintUrl")
-                val meltQuote = withContext(Dispatchers.IO) {
-                    mintWallet.meltQuote(org.cashudevkit.PaymentMethod.Bolt11, invoice, null,null)
-                }
-                WalletLogger.log("OUT", meltQuote.amount.value.toLong(), mintUrl, "Invoice melt quote requested")
-
-                withContext(Dispatchers.Main) {
-
-                    setLoading(false)
-
-                    // Check if we have enough balance (including fee reserve)
-                    val totalRequired = meltQuote.amount.value.toLong() + meltQuote.feeReserve.value.toLong()
-                    if (totalRequired > balance) {
-                        val maxAmount = (balance * (1 - FEE_BUFFER_PERCENT)).toLong()
-                        Toast.makeText(
-                            this@WithdrawLightningActivity,
-                            "Insufficient balance. Amount + fees ($totalRequired sats) exceeds your balance ($balance sats). Try an amount under $maxAmount sats.",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        return@withContext
-                    }
-
-                    // Launch melt quote activity
-                    launchMeltQuoteActivity(meltQuote, invoice, null)
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error getting melt quote for invoice", e)
-                withContext(Dispatchers.Main) {
-                    setLoading(false)
-                    Toast.makeText(
-                        this@WithdrawLightningActivity,
-                        getString(R.string.withdraw_lightning_error_generic, e.message ?: ""),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        }
-    }
-
-    private fun processLightningAddress(address: String, amountSats: Long) {
-        if (address.isBlank()) {
-            Toast.makeText(
-                this,
-                getString(R.string.withdraw_lightning_error_enter_address),
-                Toast.LENGTH_SHORT
-            ).show()
-            return
-        }
-
-        if (amountSats <= 0) {
-            Toast.makeText(
-                this,
-                getString(R.string.withdraw_lightning_error_enter_valid_amount),
-                Toast.LENGTH_SHORT
-            ).show()
-            return
-        }
-
-        setLoading(true)
-
-        lifecycleScope.launchPaymentOperation {
-            try {
-                val wallet = CashuWalletManager.getWallet()
-                if (wallet == null) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(
-                            this@WithdrawLightningActivity,
-                            "Wallet not initialized",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        setLoading(false)
-                    }
-                    return@launchPaymentOperation
-                }
-
-                // Get melt quote for Lightning address
-                val amountMsat = amountSats * 1000
-                val unit = com.electricdreams.numo.core.util.MintManager.getInstance(this@WithdrawLightningActivity).getPreferredUnit()
-                val mintWallet = wallet.getWallet(MintUrl(mintUrl), com.electricdreams.numo.core.cashu.CashuWalletManager.getCurrencyUnit(unit))
-                    ?: throw Exception("Failed to get wallet for mint: $mintUrl")
-                val meltQuote = withContext(Dispatchers.IO) {
-                    mintWallet.meltLightningAddressQuote(address, org.cashudevkit.Amount(amountMsat.toULong()))
-                }
-                WalletLogger.log("OUT", meltQuote.amount.value.toLong(), mintUrl, "Lightning address melt quote requested")
-
-                withContext(Dispatchers.Main) {
-
-                    setLoading(false)
-
-                    // Check if we have enough balance (including fee reserve)
-                    val totalRequired = meltQuote.amount.value.toLong() + meltQuote.feeReserve.value.toLong()
-                    if (totalRequired > balance) {
-                        val maxAmount = (balance * (1 - FEE_BUFFER_PERCENT)).toLong()
-                        Toast.makeText(
-                            this@WithdrawLightningActivity,
-                            "Insufficient balance. Amount + fees ($totalRequired sats) exceeds your balance ($balance sats). Try an amount under $maxAmount sats.",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        return@withContext
-                    }
-
-                    // Save the lightning address to shared manager
-                    // This persists it for both manual and auto withdrawals
-                    lightningAddressManager.setLightningAddress(address)
-
-                    // Launch melt quote activity
-                    launchMeltQuoteActivity(meltQuote, null, address)
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error getting melt quote for Lightning address", e)
-                withContext(Dispatchers.Main) {
-                    setLoading(false)
-                    Toast.makeText(
-                        this@WithdrawLightningActivity,
-                        getString(R.string.withdraw_lightning_error_generic, e.message ?: ""),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        }
-    }
-
-    private fun launchMeltQuoteActivity(
-        meltQuote: org.cashudevkit.MeltQuote,
-        invoice: String?,
-        lightningAddress: String?
-    ) {
-        val intent = Intent(this, WithdrawMeltQuoteActivity::class.java)
-        intent.putExtra("mint_url", mintUrl)
-        intent.putExtra("quote_id", meltQuote.id)
-        intent.putExtra("amount", meltQuote.amount.value.toLong())
-        intent.putExtra("fee_reserve", meltQuote.feeReserve.value.toLong())
-        intent.putExtra("invoice", invoice)
-        intent.putExtra("lightning_address", lightningAddress)
-        intent.putExtra("request", meltQuote.request)
-        startActivity(intent)
-    }
-
-    private fun setLoading(loading: Boolean) {
-        loadingOverlay.visibility = if (loading) View.VISIBLE else View.GONE
-
-        // Animate loading overlay
-        if (loading) {
-            loadingOverlay.alpha = 0f
-            loadingOverlay.animate()
-                .alpha(1f)
-                .setDuration(200)
-                .start()
-        }
-
-        // Disable cards during loading
-        invoiceCard.setCardEnabled(!loading)
-        addressCard.setCardEnabled(!loading)
-    }
-
-    override fun onStart() {
-        super.onStart()
-        BalanceRefreshBroadcast.register(this, balanceRefreshReceiver)
-    }
-
-    override fun onStop() {
-        super.onStop()
-        BalanceRefreshBroadcast.unregister(this, balanceRefreshReceiver)
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (isFinishing) return
-        // Refresh balance when returning to this activity
-        refreshBalance()
-    }
-
-    /**
-     * Refreshes the balance from the wallet and updates the UI.
-     * Called when broadcast is received or when activity resumes.
-     */
-    private fun refreshBalance() {
-        lifecycleScope.launchPaymentOperation {
-            try {
-                val newBalance = withContext(Dispatchers.IO) {
-                    CashuWalletManager.getBalanceForMint(mintUrl)
-                }
-
-                withContext(Dispatchers.Main) {
-                    if (newBalance != balance) {
-                        balance = newBalance
-                        val balanceAmount = Amount(balance, Amount.Currency.BTC)
-                        balanceText.text = balanceAmount.toString()
-                        updateFiatDisplay(balance)
-
-                        // Update suggested amount in address card
-                        val suggestedAmount = (balance * (1 - FEE_BUFFER_PERCENT)).toLong()
-                        if (suggestedAmount > 0) {
-                            addressCard.setSuggestedAmount(suggestedAmount)
-                        }
-
-                        Log.d(TAG, "Balance updated to: $balance sats")
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error refreshing balance", e)
-            }
-        }
+        /** Out, to Confirm: an ecash token was chosen and confirmed instead. */
+        const val EXTRA_ECASH = "ecash"
     }
 }

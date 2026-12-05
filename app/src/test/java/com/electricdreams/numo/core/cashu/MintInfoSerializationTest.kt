@@ -116,7 +116,26 @@ class MintInfoSerializationTest {
         CashuWalletManager.extractMintLimitsFromJson(serialized),
     )
 
-    private fun mintInfo(minAmount: ULong? = 1uL, maxAmount: ULong? = 500_000uL): MintInfo {
+    @Test
+    fun `whether the mint pays invoices with no amount round trips, and an old cache doesn't know`() {
+        for (pays in listOf(true, false)) {
+            val serialized = CashuWalletManager.mintInfoToJson(mintInfo(amountless = pays))
+            for (parsed in parsedLimits(serialized)) {
+                assertEquals(pays, requireNotNull(parsed).meltMethods.single().amountless)
+            }
+        }
+        // NUT-05: a mint that doesn't say it pays them doesn't.
+        val silent = CashuWalletManager.mintInfoToJson(mintInfo(amountless = null))
+        for (parsed in parsedLimits(silent)) assertEquals(false, requireNotNull(parsed).meltMethods.single().amountless)
+
+        // Cached before the flag was kept: not known until the mint's info is fetched again.
+        val old = JSONObject(silent).apply {
+            getJSONObject("nuts").getJSONObject("5").getJSONArray("methods").getJSONObject(0).remove("amountless")
+        }.toString()
+        for (parsed in parsedLimits(old)) assertNull(requireNotNull(parsed).meltMethods.single().amountless)
+    }
+
+    private fun mintInfo(minAmount: ULong? = 1uL, maxAmount: ULong? = 500_000uL, amountless: Boolean? = null): MintInfo {
         val mintMethod = MintMethodSettings(
             method = PaymentMethod.Bolt11,
             unit = CurrencyUnit.Sat,
@@ -131,7 +150,7 @@ class MintInfoSerializationTest {
             methodName = null,
             minAmount = minAmount?.let { CdkAmount(it) },
             maxAmount = maxAmount?.let { CdkAmount(it) },
-            amountless = null,
+            amountless = amountless,
         )
         val nuts = mock<Nuts>()
         whenever(nuts.nut04).thenReturn(Nut04Settings(listOf(mintMethod), false))

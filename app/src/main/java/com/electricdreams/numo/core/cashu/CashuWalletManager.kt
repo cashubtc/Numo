@@ -456,6 +456,8 @@ object CashuWalletManager : MintManager.MintChangeListener {
                         method.maxAmount?.let {
                             methodObj.put("max_amount", it.value.toString().toBigInteger())
                         }
+                        // NUT-05: a mint that doesn't say it pays amountless invoices doesn't.
+                        methodObj.put("amountless", method.amountless == true)
                         methodsArray.put(methodObj)
                     }
                     nut05Obj.put("methods", methodsArray)
@@ -555,7 +557,8 @@ object CashuWalletManager : MintManager.MintChangeListener {
                                             unit = methodObj.optString("unit", "").let { if (it.contains("CurrencyUnit$")) it.substringAfter("CurrencyUnit$").substringBefore("@").lowercase() else it },
                                             minAmount = if (methodObj.has("min_amount")) methodObj.getLong("min_amount") else null,
                                             maxAmount = if (methodObj.has("max_amount")) methodObj.getLong("max_amount") else null,
-                                            disabled = disabled
+                                            disabled = disabled,
+                                            amountless = if (methodObj.has("amountless")) methodObj.optBoolean("amountless") else null
                                         )
                                     )
                                 }
@@ -615,7 +618,9 @@ object CashuWalletManager : MintManager.MintChangeListener {
         val unit: String,
         val minAmount: Long?,
         val maxAmount: Long?,
-        val disabled: Boolean = false
+        val disabled: Boolean = false,
+        /** Melting only: whether the mint pays invoices with no amount; null if not cached yet. */
+        val amountless: Boolean? = null
     )
 
     /**
@@ -783,7 +788,8 @@ object CashuWalletManager : MintManager.MintChangeListener {
                                 unit = methodObj.optString("unit", "").let { if (it.contains("CurrencyUnit$")) it.substringAfter("CurrencyUnit$").substringBefore("@").lowercase() else it },
                                 minAmount = if (methodObj.has("min_amount")) methodObj.getLong("min_amount") else null,
                                 maxAmount = if (methodObj.has("max_amount")) methodObj.getLong("max_amount") else null,
-                                disabled = disabled
+                                disabled = disabled,
+                                amountless = if (methodObj.has("amountless")) methodObj.optBoolean("amountless") else null
                             )
                         )
                     }
