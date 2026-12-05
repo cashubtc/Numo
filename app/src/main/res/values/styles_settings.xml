@@ -35,7 +35,7 @@
     </style>
 
     <style name="Text.SettingsSection" parent="Text.RowTitle">
-        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <item name="android:textColor">@color/color_text_secondary</item>
         <item name="android:textSize">14sp</item>
     </style>
 
@@ -54,13 +54,13 @@
     <style name="Text.SettingsBody" parent="Text.Body">
         <item name="fontFamily">sans-serif</item>
         <item name="android:fontFamily">sans-serif</item>
-        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <item name="android:textColor">@color/color_text_secondary</item>
     </style>
 
     <style name="Text.SettingsCaption" parent="Text.RowSubtitle">
         <item name="fontFamily">sans-serif</item>
         <item name="android:fontFamily">sans-serif</item>
-        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <item name="android:textColor">@color/color_text_secondary</item>
     </style>
 
     <style name="Widget.Numo.SettingsCard" parent="Widget.Material3.CardView.Filled">

@@ -39,8 +39,10 @@
              the per-theme background color). -->
         <item name="android:navigationBarColor">@color/dark_windowBackground</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <!-- Text colors -->
-        <item name="android:textColor">@color/dark_textColorPrimary</item>
+        <!-- Default ink for text with no colour of its own. Never android:textColor here: a theme's
+             textColor overrides every textAppearance's colour, so captions and helpers came out black. -->
+        <item name="android:textColorPrimary">@color/dark_textColorPrimary</item>
+        <item name="android:textViewStyle">@style/Widget.Numo.TextView</item>
         <!-- Background colors -->
         <item name="android:windowBackground">@color/dark_windowBackground</item>
         <item name="android:colorBackground">@color/dark_windowBackground</item>

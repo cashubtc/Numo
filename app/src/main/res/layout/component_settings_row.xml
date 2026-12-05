@@ -37,7 +37,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/settings_row_subtitle_gap"
             android:textAppearance="@style/Text.SettingsCaption"
-            android:textColor="@color/m3_on_surface_variant"
+            android:textColor="@color/color_text_secondary"
             android:visibility="gone"
             tools:text="Subtitle"
             tools:visibility="visible" />
