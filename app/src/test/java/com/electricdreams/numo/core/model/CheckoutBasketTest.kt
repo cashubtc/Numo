@@ -191,4 +191,14 @@ class CheckoutBasketTest {
     fun `fromJson returns null for invalid json`() {
         assertNull(CheckoutBasket.fromJson("{invalid-json"))
     }
+
+    @Test
+    fun `fromJson rejects partial charge identity negative values and overflowing totals`() {
+        val partial = createBasket(listOf(createItem("1"))).toJson()
+            .replace("\"totalSatoshis\":1000", "\"totalSatoshis\":1000,\"chargeUnit\":\"points\"")
+        val negativeQty = createBasket(listOf(createItem("1", quantity = -1))).toJson()
+        val negativeAmt = CheckoutBasket(items = listOf(createItem("1").copy(priceUnit = "points", netPriceAtomic = -1L)), currency = "USD", totalSatoshis = 1).toJson()
+        val overflow = CheckoutBasket(items = listOf(createItem("1", quantity = 2).copy(priceUnit = "points", netPriceAtomic = Long.MAX_VALUE)), currency = "USD", totalSatoshis = 1).toJson()
+        listOf(partial, negativeQty, negativeAmt, overflow).forEach { assertNull(CheckoutBasket.fromJson(it)) }
+    }
 }

@@ -2,6 +2,7 @@ package com.electricdreams.numo.feature.items.handlers
 
 import com.electricdreams.numo.core.model.Item
 import com.electricdreams.numo.core.model.PriceType
+import com.electricdreams.numo.core.model.UnitId
 import java.util.UUID
 
 /**
@@ -67,9 +68,9 @@ class ItemBuilder {
             this.sku = sku
             this.gtin = gtin
 
-            // Pricing
-            this.priceType = priceType
-            when (priceType) {
+            val explicitUnit = UnitId.ofOrNull(validationResult.priceUnit)
+            this.priceType = explicitUnit?.let { if (it.isSat) PriceType.SATS else PriceType.FIAT } ?: priceType
+            when (this.priceType) {
                 PriceType.FIAT -> {
                     price = validationResult.fiatPrice // Always store net price (excluding VAT)
                     priceSats = 0L
@@ -77,8 +78,12 @@ class ItemBuilder {
                 PriceType.SATS -> {
                     price = 0.0
                     priceSats = validationResult.satsPrice
+                }
             }
-            }
+            priceUnit = explicitUnit?.value
+            priceAtomic = validationResult.priceAtomic
+            grossPriceAtomic = validationResult.grossPriceAtomic
+            priceIssuerScope = validationResult.priceIssuerScope
 
             // VAT (available for both fiat and Bitcoin items)
             this.vatEnabled = vatEnabled

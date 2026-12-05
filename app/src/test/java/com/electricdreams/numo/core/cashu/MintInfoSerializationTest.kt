@@ -104,6 +104,20 @@ class MintInfoSerializationTest {
         }
     }
 
+    @Test
+    fun `custom payment methods preserve wire names alongside atomic limits`() {
+        val nuts = mock<Nuts>()
+        whenever(nuts.nut04).thenReturn(Nut04Settings(listOf(
+            MintMethodSettings(PaymentMethod.Bolt11, CurrencyUnit.Sat, null, CdkAmount(10uL), CdkAmount(100uL), false),
+            MintMethodSettings(PaymentMethod.Custom("bank-transfer"), CurrencyUnit.Usd, null, null, null, false),
+        ), false))
+        val info = mock<MintInfo>().also { whenever(it.nuts).thenReturn(nuts) }
+        val methods = requireNotNull(CashuWalletManager.extractMintLimitsFromJson(CashuWalletManager.mintInfoToJson(info))).mintMethods
+        assertEquals(listOf("bolt11", "bank-transfer"), methods.map { it.method })
+        assertEquals(10L, methods.first().minAmount)
+        assertEquals(100L, methods.first().maxAmount)
+    }
+
     private fun serializedMethods(serialized: String): List<JSONObject> {
         val nuts = JSONObject(serialized).getJSONObject("nuts")
         return listOf("4", "5").map { nut ->

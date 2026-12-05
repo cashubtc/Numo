@@ -1,14 +1,14 @@
 package com.electricdreams.numo.ndef
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.ndef.CashuPaymentHelper.extractCashuToken
 import com.electricdreams.numo.ndef.CashuPaymentHelper.isCashuPaymentRequest
 import com.electricdreams.numo.ndef.CashuPaymentHelper.isCashuToken
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
 import com.electricdreams.numo.AppGlobals
 import com.electricdreams.numo.core.cashu.CashuWalletManager
-import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.payment.SwapToLightningMintManager
 import kotlinx.coroutines.runBlocking
 import org.cashudevkit.Amount
@@ -20,6 +20,7 @@ import org.cashudevkit.WalletRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,8 +60,8 @@ class CashuPaymentHelperTest {
 
         try {
             val result = CashuPaymentHelper.redeemProofsWithSwap(
-                context, proofs, mintUrl, "sat", 1_000L, listOf(mintUrl),
-                SwapToLightningMintManager.PaymentContext("saved-payment", 1_000L, unit = "sat"),
+                context, proofs, mintUrl, "sat", 1_000L, "sat", listOf(mintUrl),
+                SwapToLightningMintManager.PaymentContext("saved-payment", 1_000L, paymentUnit = "sat"),
             )
 
             assertEquals("SUCCESS_KNOWN", result)
@@ -76,8 +77,8 @@ class CashuPaymentHelperTest {
     fun `cashu redemption rejects proofs in a different checkout unit`(): Unit = runBlocking {
         val context: Context = ApplicationProvider.getApplicationContext()
         CashuPaymentHelper.redeemProofsWithSwap(
-            context, emptyList(), "https://mint.test", "usd", 100L, null,
-            SwapToLightningMintManager.PaymentContext("saved-payment", 100L, unit = "sat"),
+            context, emptyList(), "https://mint.test", "usd", 100L, "sat", null,
+            SwapToLightningMintManager.PaymentContext("saved-payment", 100L, paymentUnit = "sat"),
         )
     }
 
@@ -129,4 +130,66 @@ class CashuPaymentHelperTest {
         assertNull(token)
     }
 
+    @Test
+    fun `payment request carries explicit custom unit amount and mints`() {
+        val generated = CashuPaymentHelper.createPaymentRequest(
+            42L, "Arcade credit", listOf("https://mint.example"), "POINTS",
+        )
+        assertNotNull(generated)
+        val payload = android.util.Base64.decode(
+            generated!!.original.removePrefix("creqA"),
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
+        )
+        val cbor = com.upokecenter.cbor.CBORObject.DecodeFromBytes(payload)
+        assertEquals("points", cbor["u"].AsString())
+        assertEquals(42L, cbor["a"].AsInt64())
+        assertEquals("https://mint.example", cbor["m"][0].AsString())
+        assertNull(CashuPaymentHelper.createPaymentRequest(1L, null, null, "auth"))
+    }
+
+    @Test
+    fun `unknown mint acceptance requires a compatible destination and an unscoped asset`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = MintManager.getInstance(context)
+        manager.setMintChangeListener(null)
+        manager.getAllowedMints().toList().forEach { manager.removeMint(it) }
+        val mint = "https://destination.example"
+        manager.addMint(mint)
+        manager.setMintUnits(mint, listOf("sat", "points"))
+        manager.setMintInfo(mint, """{"nuts":{"4":{"methods":[
+            {"method":"bolt12","unit":"sat"}, {"method":"bolt11","unit":"points"}
+        ]}}}""")
+        assertFalse(CashuPaymentHelper.supportsUnknownMintSwap(context, "sat"))
+        assertFalse(CashuPaymentHelper.supportsUnknownMintSwap(context, "points"))
+        manager.setMintInfo(mint, """{"nuts":{"4":{"methods":[
+            {"method":"bolt11","unit":"sat"}
+        ]}}}""")
+        assertTrue(CashuPaymentHelper.supportsUnknownMintSwap(context, "sat"))
+        assertFalse(CashuPaymentHelper.supportsUnknownMintSwap(context, "auth"))
+    }
+
+    @Test
+    fun `unknown mint swap enforces melt capability mint capability and custom issuer scoping`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = MintManager.getInstance(context)
+        val source = "https://source.example"
+        val destination = "https://destination.example"
+        manager.setMintChangeListener(null)
+        manager.getAllowedMints().toList().forEach { manager.removeMint(it) }
+        manager.addMint(destination)
+        manager.setMintUnits(destination, listOf("sat"))
+        suspend fun attempt(unit: String = "sat"): String? =
+            (SwapToLightningMintManager.swapFromUnknownMint(
+                context, emptyList(), 1_000L, source, SwapToLightningMintManager.PaymentContext(null, 1_000L, unit),
+            ) as? SwapToLightningMintManager.SwapResult.Failure)?.errorMessage
+
+        manager.setMintInfo(source, """{"nuts":{"4":{"methods":[{"method":"bolt11","unit":"sat"}]},"5":{"methods":[{"method":"bolt12","unit":"sat"}]}}}""")
+        assertEquals("Source mint does not support BOLT11 melting for sat", attempt())
+
+        manager.setMintInfo(source, """{"nuts":{"5":{"methods":[{"method":"bolt11","unit":"sat"}]}}}""")
+        manager.setMintInfo(destination, """{"nuts":{"5":{"methods":[{"method":"bolt11","unit":"sat"}]}}}""")
+        assertEquals("No configured mint supports BOLT11 minting for sat", attempt())
+
+        assertEquals("This asset must be paid by its configured issuer", attempt("points"))
+    }
 }

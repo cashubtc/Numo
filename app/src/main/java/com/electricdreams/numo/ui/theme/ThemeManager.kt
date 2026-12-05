@@ -6,6 +6,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.widget.TextViewCompat
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.prefs.PreferenceStore
 
@@ -93,20 +94,24 @@ class ThemeManager(
         windowInsetsController.isAppearanceLightNavigationBars = isWhiteTheme
         
         // Special button handling for different themes
-        when (theme) {
-            "white" -> {
-                submitButton.setBackgroundResource(R.drawable.bg_button_black)
-                submitButton.setTextColor(android.graphics.Color.WHITE)
-            }
-            "obsidian" -> {
-                submitButton.setBackgroundResource(R.drawable.bg_button_white)
-                submitButton.setTextColor(activity.resources.getColorStateList(R.color.button_text_obsidian, null))
-            }
-            else -> {
-                submitButton.setBackgroundResource(R.drawable.bg_button_charge)
-                submitButton.setTextColor(android.graphics.Color.WHITE)
+        val selector = activity.findViewById<TextView>(R.id.charge_unit_selector)
+        for (button in listOfNotNull(submitButton, selector)) {
+            when (theme) {
+                "white" -> {
+                    button.setBackgroundResource(R.drawable.bg_button_black)
+                    button.setTextColor(android.graphics.Color.WHITE)
+                }
+                "obsidian" -> {
+                    button.setBackgroundResource(R.drawable.bg_button_white)
+                    button.setTextColor(ContextCompat.getColorStateList(activity, R.color.button_text_obsidian))
+                }
+                else -> {
+                    button.setBackgroundResource(R.drawable.bg_button_charge)
+                    button.setTextColor(android.graphics.Color.WHITE)
+                }
             }
         }
+        selector?.let { TextViewCompat.setCompoundDrawableTintList(it, it.textColors) }
     }
 
     companion object {

@@ -107,6 +107,15 @@ class BasketManagerTest {
     }
 
     @Test
+    fun `custom price lines preserve issuer scope and legacy sat total fails closed`() {
+        val custom = Item(id = "custom", name = "Custom", priceType = PriceType.FIAT, priceUnit = "points", priceAtomic = 7L, priceIssuerScope = "https://mint.example")
+        basketManager.addItem(custom, quantity = 3)
+        val amount = basketManager.getPriceLines("USD").single()
+        assertEquals(Triple(21L, "points", "https://mint.example"), Triple(amount.value, amount.unit.value, amount.asset.issuerScope))
+        assertEquals(0L, basketManager.getTotalSatoshis(50_000.0))
+    }
+
+    @Test
     fun `updateItemQuantity changes quantity and totals`() {
         val item = createFiatItem("1", 2.5)
         basketManager.addItem(item, quantity = 1)

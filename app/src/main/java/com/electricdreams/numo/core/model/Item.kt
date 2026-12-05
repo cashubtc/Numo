@@ -1,10 +1,10 @@
 package com.electricdreams.numo.core.model
 
 import android.os.Parcelable
-import com.electricdreams.numo.core.util.CurrencyManager
 import kotlinx.parcelize.Parcelize
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.UUID
-import kotlin.math.roundToLong
 
 /**
  * Enum representing the price type for an item.
@@ -45,6 +45,10 @@ data class Item(
     var alertEnabled: Boolean = false,          // Whether stock alerts are enabled
     var alertThreshold: Int = 0,                // Threshold for stock alerts
     var imagePath: String? = null,              // Path to item image (can be null)
+    var priceUnit: String? = null,
+    var priceAtomic: Long? = null,
+    var grossPriceAtomic: Long? = null,
+    var priceIssuerScope: String? = null,
 ) : Parcelable {
 
     /**
@@ -113,63 +117,90 @@ data class Item(
         return priceSats + getVatSats()
     }
 
-    /**
-     * Get formatted price string for customer display (includes VAT if applicable).
-     * Uses the Amount class for consistent currency-aware formatting:
-     * - USD, GBP: period decimal (e.g., $4.20, £4.20)
-     * - EUR: comma decimal (e.g., €4,20)
-     * - JPY: no decimals (e.g., ¥420)
-     * - BTC: comma thousand separator (e.g., ₿1,000)
-     */
-    fun getFormattedPrice(currencyCode: String): String {
-        val lowerCurrency = currencyCode.lowercase()
-        val isCustomUnit = lowerCurrency != "sat"
-        
-        return if (isCustomUnit) {
-            val displayPrice = if (priceType == PriceType.FIAT) getGrossPrice() else priceSats.toDouble()
-            val currency = Amount.Currency.fromCode(lowerCurrency)
-            Amount.fromMajorUnits(displayPrice, currency).toString()
-        } else {
-            when (priceType) {
-                PriceType.SATS -> Amount(priceSats, Amount.Currency.BTC).toString()
-                PriceType.FIAT -> {
-                    // Use gross price (including VAT) for customer-facing display
-                    val displayPrice = getGrossPrice()
-                    val minorUnits = (displayPrice * 100).roundToLong()
-                    val currency = Amount.Currency.fromCode(currencyCode)
-                    Amount(minorUnits, currency).toString()
-                }
-            }
-        }
+    fun resolvePriceAsset(legacyFiatUnit: String): AssetId {
+        val unit = UnitId.ofUsableOrNull(priceUnit)
+            ?: if (priceType == PriceType.SATS) UnitId.SAT else UnitId.of(legacyFiatUnit)
+        return AssetId.forUnit(unit, priceIssuerScope)
     }
+
+    fun getNetAtomicAmount(legacyFiatUnit: String): AtomicAmount {
+        val asset = resolvePriceAsset(legacyFiatUnit)
+        priceAtomic?.let { return AtomicAmount(it, asset) }
+        val value = when (priceType) {
+            PriceType.SATS -> priceSats
+            PriceType.FIAT -> BigDecimal.valueOf(price)
+                .movePointRight(UnitDescriptor.defaultFor(asset.unit).fractionDigits)
+                .setScale(0, RoundingMode.HALF_UP).longValueExact()
+        }
+        return AtomicAmount(value, asset)
+    }
+
+    fun getGrossAtomicAmount(legacyFiatUnit: String): AtomicAmount {
+        val net = getNetAtomicAmount(legacyFiatUnit)
+        if (!vatEnabled || vatRate <= 0) return net
+        grossPriceAtomic?.takeIf { it >= net.value }?.let { return AtomicAmount(it, net.asset) }
+
+        val rateBase = BigDecimal.valueOf(100L + vatRate.toLong())
+        val grossValue = if (priceAtomic != null) {
+            BigDecimal.valueOf(net.value).multiply(rateBase)
+                .divide(BigDecimal.valueOf(100L), 0, RoundingMode.HALF_UP).longValueExact()
+        } else when (priceType) {
+            PriceType.FIAT -> BigDecimal.valueOf(price).multiply(rateBase).movePointLeft(2)
+                .movePointRight(UnitDescriptor.defaultFor(net.unit).fractionDigits)
+                .setScale(0, RoundingMode.HALF_UP).longValueExact()
+            PriceType.SATS -> BigDecimal.valueOf(priceSats).multiply(rateBase)
+                .divide(BigDecimal.valueOf(100L), 0, RoundingMode.DOWN).longValueExact()
+        }
+        return AtomicAmount(grossValue, net.asset)
+    }
+
+    /** Materialize legacy pricing fields into explicit atomic units; returns true if changed. */
+    fun ensureExplicitPrice(legacyFiatUnit: String): Boolean {
+        val explicitUnit = UnitId.ofUsableOrNull(priceUnit)
+        val explicitAmount = priceAtomic?.takeIf { it >= 0 }
+        if (explicitUnit != null && explicitAmount != null) {
+            val canonicalIssuer = AssetId.forUnit(explicitUnit, priceIssuerScope).issuerScope
+            val invalidGross = grossPriceAtomic?.let { it < explicitAmount } == true
+            val changed = priceUnit != explicitUnit.value || priceIssuerScope != canonicalIssuer || invalidGross
+            if (invalidGross) grossPriceAtomic = null
+            priceUnit = explicitUnit.value
+            priceIssuerScope = canonicalIssuer
+            return changed
+        }
+        priceUnit = null; priceAtomic = null; grossPriceAtomic = null; priceIssuerScope = null
+        val migrated = getNetAtomicAmount(legacyFiatUnit)
+        val migratedGross = getGrossAtomicAmount(legacyFiatUnit)
+        priceUnit = migrated.unit.value
+        priceAtomic = migrated.value
+        grossPriceAtomic = migratedGross.value
+        return true
+    }
+
+    fun getFormattedPrice(currencyCode: String): String =
+        UnitAmountFormatter.format(getGrossAtomicAmount(currencyCode))
 
     /**
      * Get formatted net price (excluding VAT).
      */
-    fun getFormattedNetPrice(currencyCode: String): String {
-        if (priceType != PriceType.FIAT) return ""
-        val currency = Amount.Currency.fromCode(currencyCode)
-        return Amount.fromMajorUnits(price, currency).toString()
-    }
+    fun getFormattedNetPrice(currencyCode: String): String =
+        UnitAmountFormatter.format(getNetAtomicAmount(currencyCode))
 
     /**
      * Get formatted VAT amount.
      */
     fun getFormattedVatAmount(currencyCode: String): String {
-        if (priceType != PriceType.FIAT || !vatEnabled) return ""
-        val vatAmount = getVatAmount()
-        val currency = Amount.Currency.fromCode(currencyCode)
-        return Amount.fromMajorUnits(vatAmount, currency).toString()
+        if (!vatEnabled) return ""
+        val net = getNetAtomicAmount(currencyCode)
+        return UnitAmountFormatter.formatAtomic(
+            Math.subtractExact(getGrossAtomicAmount(currencyCode).value, net.value), net.unit,
+        )
     }
 
     /**
      * Get formatted gross price (including VAT).
      */
     fun getFormattedGrossPrice(currencyCode: String): String {
-        if (priceType != PriceType.FIAT) return ""
-        val grossPrice = getGrossPrice()
-        val currency = Amount.Currency.fromCode(currencyCode)
-        return Amount.fromMajorUnits(grossPrice, currency).toString()
+        return getFormattedPrice(currencyCode)
     }
 
     // Java interop helper for isAlertEnabled() to match original Java API

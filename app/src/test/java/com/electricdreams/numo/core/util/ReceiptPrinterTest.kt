@@ -5,6 +5,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.electricdreams.numo.core.model.BasketItem
 import com.electricdreams.numo.core.model.CheckoutBasket
 import com.electricdreams.numo.core.model.CheckoutBasketItem
+import com.electricdreams.numo.core.model.UnitAmountFormatter
+import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.core.model.Item
 import com.electricdreams.numo.core.model.PriceType
 import org.junit.Assert.assertTrue
@@ -191,5 +193,39 @@ class ReceiptPrinterTest {
         // To be safe and locale-independent, we'll just check for the presence of the 5 and the € symbol.
         assertTrue(html.contains("€5"))
         assertTrue(html.contains("NUMO POS"))
+    }
+
+    @Test
+    fun `legacy yen and custom unit receipts keep explicit denominations without sat labels`() {
+        val yenItem = CheckoutBasketItem(
+            itemId = "yen", uuid = "yen", name = "Coffee", quantity = 1, priceType = "FIAT",
+            netPriceCents = 100_000, priceSats = 0, priceCurrency = "JPY", vatEnabled = false, vatRate = 0,
+        )
+        val yenData = ReceiptPrinter.ReceiptData(
+            basket = CheckoutBasket(items = listOf(yenItem), currency = "JPY", totalSatoshis = 1_000),
+            paymentType = "cashu", paymentDate = Date(), transactionId = "legacy",
+            mintUrl = null, bitcoinPrice = null, totalSatoshis = 1_000, paymentUnit = "jpy",
+        )
+        val expectedYen = UnitAmountFormatter.formatAtomic(1_000, UnitId.of("jpy"))
+        val yenText = printer.generateTextReceipt(yenData)
+        val yenHtml = printer.generateHtmlReceipt(yenData)
+        assertTrue(yenText.contains("1 x $expectedYen") && yenText.contains("Paid:") && !yenText.contains("100,000") && !yenText.contains("sat"))
+        assertTrue(yenHtml.contains(expectedYen) && !yenHtml.contains("100,000") && !yenHtml.contains("sat"))
+
+        val issuer = "https://rewards.example"
+        val customItem = CheckoutBasketItem(
+            itemId = "item-points", uuid = "uuid-points", name = "Reward", quantity = 2, priceType = "FIAT",
+            netPriceCents = 0, priceSats = 0, priceCurrency = "USD", vatEnabled = false, vatRate = 0,
+            priceUnit = "points", netPriceAtomic = 25, grossPriceAtomic = 25, priceIssuerScope = issuer,
+        )
+        val customData = ReceiptPrinter.ReceiptData(
+            basket = CheckoutBasket(items = listOf(customItem), currency = "USD", totalSatoshis = 50, chargeUnit = "points", chargeAmountAtomic = 50, chargeIssuerScope = issuer),
+            paymentType = "cashu", paymentDate = Date(), transactionId = "points-payment",
+            mintUrl = issuer, bitcoinPrice = null, totalSatoshis = 50, paymentUnit = "points", paymentIssuerScope = issuer,
+        )
+        val customText = printer.generateTextReceipt(customData)
+        val customHtml = printer.generateHtmlReceipt(customData)
+        assertTrue(customText.contains("25 POINTS") && customText.contains("50 POINTS") && !customText.contains("50 sat"))
+        assertTrue(customHtml.contains("50 POINTS") && !customHtml.contains("50 sat"))
     }
 }

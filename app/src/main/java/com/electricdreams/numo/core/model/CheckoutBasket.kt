@@ -35,6 +35,10 @@ data class CheckoutBasket(
     /** Total amount in satoshis (final payment amount) */
     @SerializedName("totalSatoshis")
     val totalSatoshis: Long,
+
+    @SerializedName("chargeUnit") val chargeUnit: String? = null,
+    @SerializedName("chargeAmountAtomic") val chargeAmountAtomic: Long? = null,
+    @SerializedName("chargeIssuerScope") val chargeIssuerScope: String? = null,
 ) {
 
     /**
@@ -64,27 +68,27 @@ data class CheckoutBasket(
     /**
      * Calculate total item count (sum of all quantities).
      */
-    fun getTotalItemCount(): Int = items.sumOf { it.quantity }
+    fun getTotalItemCount(): Int = items.fold(0) { total, item -> Math.addExact(total, item.quantity) }
 
     /**
      * Calculate total net amount for fiat items (in minor units/cents).
      */
-    fun getFiatNetTotalCents(): Long = getFiatItems().sumOf { it.getNetTotalCents() }
+    fun getFiatNetTotalCents(): Long = getFiatItems().fold(0L) { total, item -> Math.addExact(total, item.getNetTotalCents()) }
 
     /**
      * Calculate total VAT amount for fiat items (in minor units/cents).
      */
-    fun getFiatVatTotalCents(): Long = getFiatItems().sumOf { it.getTotalVatCents() }
+    fun getFiatVatTotalCents(): Long = getFiatItems().fold(0L) { total, item -> Math.addExact(total, item.getTotalVatCents()) }
 
     /**
      * Calculate total gross amount for fiat items (in minor units/cents).
      */
-    fun getFiatGrossTotalCents(): Long = getFiatItems().sumOf { it.getGrossTotalCents() }
+    fun getFiatGrossTotalCents(): Long = getFiatItems().fold(0L) { total, item -> Math.addExact(total, item.getGrossTotalCents()) }
 
     /**
      * Calculate total sats for directly sats-priced items.
      */
-    fun getSatsDirectTotal(): Long = getSatsItems().sumOf { it.getNetTotalSats() }
+    fun getSatsDirectTotal(): Long = getSatsItems().fold(0L) { total, item -> Math.addExact(total, item.getNetTotalSats()) }
 
     /**
      * Get grouped VAT breakdown by rate.
@@ -94,13 +98,19 @@ data class CheckoutBasket(
         return getFiatItems()
             .filter { it.vatEnabled && it.vatRate > 0 }
             .groupBy { it.vatRate }
-            .mapValues { (_, items) -> items.sumOf { it.getTotalVatCents() } }
+            .mapValues { (_, items) -> items.fold(0L) { total, item -> Math.addExact(total, item.getTotalVatCents()) } }
     }
 
     /**
      * Get the checkout date as a Date object.
      */
     fun getCheckoutDate(): Date = Date(checkoutTimestamp)
+
+    fun getChargeAmount(): AtomicAmount {
+        val unit = chargeUnit?.let { requireNotNull(UnitId.ofUsableOrNull(it)) { "Invalid checkout charge unit: $it" } }
+            ?: UnitId.SAT
+        return AtomicAmount(chargeAmountAtomic ?: totalSatoshis, AssetId.forUnit(unit, chargeIssuerScope))
+    }
 
     /**
      * Serialize this basket to JSON string for storage.
@@ -115,11 +125,29 @@ data class CheckoutBasket(
         fun fromJson(json: String?): CheckoutBasket? {
             if (json.isNullOrEmpty()) return null
             return try {
-                Gson().fromJson(json, CheckoutBasket::class.java)
+                Gson().fromJson(json, CheckoutBasket::class.java)?.takeIf(::isValidSnapshot)
             } catch (e: Exception) {
                 null
             }
         }
+
+        private fun isValidSnapshot(basket: CheckoutBasket): Boolean = runCatching {
+            require(basket.totalSatoshis >= 0L && UnitId.ofUsableOrNull(basket.currency) != null)
+            require(basket.bitcoinPrice == null || (basket.bitcoinPrice.isFinite() && basket.bitcoinPrice >= 0.0))
+            val hasChargeUnit = basket.chargeUnit != null
+            require(hasChargeUnit == (basket.chargeAmountAtomic != null) && (hasChargeUnit || basket.chargeIssuerScope == null))
+            basket.getChargeAmount()
+            basket.items.forEach { item ->
+                require(item.quantity > 0 && (item.priceType == "FIAT" || item.priceType == "SATS"))
+                require(item.netPriceCents >= 0L && item.priceSats >= 0L && item.vatRate >= 0)
+                val net = item.getNetAtomicAmount()
+                val gross = item.getGrossAtomicAmount()
+                require(gross.asset == net.asset && gross.value >= net.value)
+                item.getNetLineAtomicAmount(); item.getGrossLineAtomicAmount()
+                if (item.isFiatPrice()) item.getGrossTotalCents() else item.getNetTotalSats()
+            }
+            true
+        }.getOrDefault(false)
 
         /**
          * Create a CheckoutBasket from the current BasketManager state.
@@ -129,6 +157,7 @@ data class CheckoutBasket(
             currency: String,
             bitcoinPrice: Double?,
             totalSatoshis: Long,
+            chargeAmount: AtomicAmount? = null,
         ): CheckoutBasket {
             val items = basketManager.getBasketItems().map { basketItem ->
                 CheckoutBasketItem.fromBasketItem(
@@ -142,6 +171,9 @@ data class CheckoutBasket(
                 currency = currency,
                 bitcoinPrice = bitcoinPrice,
                 totalSatoshis = totalSatoshis,
+                chargeUnit = chargeAmount?.unit?.value,
+                chargeAmountAtomic = chargeAmount?.value,
+                chargeIssuerScope = chargeAmount?.asset?.issuerScope,
             )
         }
     }

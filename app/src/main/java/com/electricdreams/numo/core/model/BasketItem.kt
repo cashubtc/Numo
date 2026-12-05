@@ -45,6 +45,9 @@ data class BasketItem(
      * @return Total sats.
      */
     fun getTotalSats(): Long = item.priceSats * quantity
+
+    fun getGrossAtomicAmount(legacyFiatUnit: String): AtomicAmount =
+        item.getGrossAtomicAmount(legacyFiatUnit) * quantity
     
     /**
      * Check if this item is priced in sats.

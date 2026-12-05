@@ -62,7 +62,17 @@ data class SavedBasket(
     fun getTotalSatsPrice(): Long {
         return items.filter { it.isSatsPrice() }.sumOf { it.getTotalSats() }
     }
-    
+
+    /** Gross totals grouped by economic asset without attempting conversion. */
+    fun getPriceTotals(legacyFiatUnit: String): List<AtomicAmount> =
+        items.map { it.getGrossAtomicAmount(legacyFiatUnit) }.groupBy { it.asset }.values
+            .map { it.reduce(AtomicAmount::plus) }
+
+    fun formatTotals(legacyFiatUnit: String, emptyFallback: String = "—"): String = runCatching {
+        getPriceTotals(legacyFiatUnit).joinToString(" + ", transform = UnitAmountFormatter::formatAsset)
+            .ifEmpty { emptyFallback }
+    }.getOrDefault("—")
+
     /**
      * Check if basket has mixed price types (fiat and sats).
      */

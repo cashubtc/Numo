@@ -127,4 +127,24 @@ class SavedBasketTest {
         val basket = createBasket(emptyList())
         assertEquals("", basket.getItemsSummary())
     }
+
+    @Test
+    fun `price totals group by asset preserve issuer scope and detect overflow`() {
+        val mintA = "https://mint-a.example"
+        val mintB = "https://mint-b.example"
+        val basket = createBasket(listOf(
+            BasketItem(Item(name = "A", priceUnit = "points", priceAtomic = 10, priceIssuerScope = mintA), 2),
+            BasketItem(Item(name = "B", priceUnit = "points", priceAtomic = 5, priceIssuerScope = mintA), 1),
+            BasketItem(Item(name = "C", priceUnit = "points", priceAtomic = 7, priceIssuerScope = mintB), 1),
+        ))
+        val totals = basket.getPriceTotals("usd")
+        assertEquals(2, totals.size)
+        assertEquals(25L, totals.single { it.asset.issuerScope == mintA }.value)
+        assertEquals(7L, totals.single { it.asset.issuerScope == mintB }.value)
+
+        val tooLarge = Item(name = "Big", priceUnit = "points", priceAtomic = Long.MAX_VALUE, priceIssuerScope = mintA)
+        org.junit.Assert.assertThrows(ArithmeticException::class.java) {
+            createBasket(listOf(BasketItem(tooLarge, 2))).getPriceTotals("usd")
+        }
+    }
 }

@@ -1,6 +1,9 @@
 package com.electricdreams.numo.core.data.model
 
 import org.cashudevkit.Token
+import com.electricdreams.numo.core.model.AssetId
+import com.electricdreams.numo.core.model.UnitAmountFormatter
+import com.electricdreams.numo.core.model.UnitId
 import com.google.gson.annotations.SerializedName
 import java.util.Date
 import java.util.UUID
@@ -93,7 +96,7 @@ data class PaymentHistoryEntry(
     @SerializedName("basketId")
     val basketId: String? = null,
 
-    /** Tip amount in satoshis (separate from main amount for accounting) */
+    /** Tip amount in satoshis (0 if no tip) */
     @SerializedName("tipAmountSats")
     val tipAmountSats: Long = 0,
 
@@ -134,6 +137,10 @@ data class PaymentHistoryEntry(
     /** User-assigned label for this transaction */
     @SerializedName("label")
     override val label: String? = null,
+
+    /** Issuing mint for custom units that are not assumed fungible across mints. */
+    @SerializedName("issuerScope")
+    val issuerScope: String? = null,
 ) : HistoryEntry {
 
     /** Migrate requests saved by the first Arkoor-only build. */
@@ -162,11 +169,9 @@ data class PaymentHistoryEntry(
 
     /** Get tip formatted for display (e.g., "₿500" or "5%") */
     fun getTipDisplayString(): String {
-        return if (tipAmountSats > 0) {
-            com.electricdreams.numo.core.model.Amount(tipAmountSats, com.electricdreams.numo.core.model.Amount.Currency.BTC).toString()
-        } else {
-            ""
-        }
+        if (tipAmountSats <= 0) return ""
+        val unit = UnitId.ofUsableOrNull(getUnit()) ?: return "$tipAmountSats ${getUnit()}"
+        return UnitAmountFormatter.formatAtomic(tipAmountSats, unit)
     }
 
     /**
@@ -188,7 +193,7 @@ data class PaymentHistoryEntry(
     fun hasSavedBasket(): Boolean = !basketId.isNullOrEmpty()
 
     /** Public, non-null view of the token unit. */
-    fun getUnit(): String = rawUnit ?: "sat"
+    fun getUnit(): String = rawUnit?.let { UnitId.ofUsableOrNull(it)?.value ?: it } ?: UnitId.SAT.value
 
     /** Public, non-null view of the entry unit. */
     override fun getEntryUnit(): String = rawEntryUnit ?: "sat"
@@ -318,13 +323,15 @@ data class PaymentHistoryEntry(
             tipAmountSats: Long = 0,
             tipPercentage: Int = 0,
             ecashUnit: String = "sat",
+            issuerScope: String? = null,
         ): PaymentHistoryEntry {
+            val paymentUnit = UnitId.ofUsable(ecashUnit)
             return PaymentHistoryEntry(
                 id = UUID.randomUUID().toString(),
                 token = "",
                 amount = amount,
                 date = Date(),
-                rawUnit = ecashUnit,
+                rawUnit = paymentUnit.value,
                 rawEntryUnit = entryUnit,
                 enteredAmount = enteredAmount,
                 bitcoinPrice = bitcoinPrice,
@@ -338,6 +345,7 @@ data class PaymentHistoryEntry(
                 tipAmountSats = tipAmountSats,
                 tipPercentage = tipPercentage,
                 swapToLightningMintJson = null,
+                issuerScope = AssetId.forUnit(paymentUnit, issuerScope).issuerScope,
             )
         }
     }
