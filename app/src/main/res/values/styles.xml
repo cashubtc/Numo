@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Base Text Style -->
+    <!-- Base Text Style. BodyLarge also sets AppCompat's lineHeight to 24sp, which AppCompat applies
+         after android:lineHeight, so every style below that sets a line height sets both. -->
     <style name="Text" parent="TextAppearance.Material3.BodyLarge">
         <item name="fontFamily">sans-serif-medium</item>
         <item name="android:textColor">@color/color_text_primary</item>
@@ -27,6 +28,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">64sp</item>
         <item name="android:lineHeight">72sp</item>
+        <item name="lineHeight">72sp</item>
         <item name="android:textColor">@color/color_text_primary</item>
         <item name="android:gravity">center</item>
         <item name="android:letterSpacing">-0.02</item>
@@ -37,6 +39,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">48sp</item>
         <item name="android:lineHeight">56sp</item>
+        <item name="lineHeight">56sp</item>
         <item name="android:textColor">@color/color_text_primary</item>
         <item name="android:gravity">center</item>
         <item name="android:letterSpacing">-0.02</item>
@@ -47,6 +50,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">32sp</item>
         <item name="android:lineHeight">38sp</item>
+        <item name="lineHeight">38sp</item>
         <item name="android:textColor">@color/color_text_primary</item>
     </style>
 
@@ -55,6 +59,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">28sp</item>
         <item name="android:lineHeight">34sp</item>
+        <item name="lineHeight">34sp</item>
         <item name="android:textColor">@color/color_text_primary</item>
     </style>
 
@@ -63,6 +68,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">24sp</item>
         <item name="android:lineHeight">30sp</item>
+        <item name="lineHeight">30sp</item>
         <item name="android:textColor">@color/color_text_primary</item>
     </style>
 
@@ -71,6 +77,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">18sp</item>
         <item name="android:lineHeight">24sp</item>
+        <item name="lineHeight">24sp</item>
         <item name="android:textColor">@color/color_text_primary</item>
     </style>
 
@@ -79,6 +86,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">17sp</item>
         <item name="android:lineHeight">22sp</item>
+        <item name="lineHeight">22sp</item>
         <item name="android:textColor">@color/color_text_primary</item>
         <item name="android:gravity">center</item>
         <item name="android:letterSpacing">-0.012</item>
@@ -98,6 +106,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">16sp</item>
         <item name="android:lineHeight">22sp</item>
+        <item name="lineHeight">22sp</item>
         <item name="android:letterSpacing">-0.012</item>
         <item name="android:gravity">center</item>
     </style>
@@ -107,6 +116,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">15sp</item>
         <item name="android:lineHeight">20sp</item>
+        <item name="lineHeight">20sp</item>
         <item name="android:textColor">@color/color_text_primary</item>
         <item name="android:letterSpacing">-0.007</item>
     </style>
@@ -130,6 +140,7 @@
         <item name="fontFamily">sans-serif</item>
         <item name="android:textSize">15sp</item>
         <item name="android:lineHeight">20sp</item>
+        <item name="lineHeight">20sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:textColor">@color/color_text_secondary</item>
     </style>
@@ -138,6 +149,7 @@
          room between lines for a few sentences, in place of each sheet's own line spacing. -->
     <style name="Text.SheetBody" parent="Text.Body">
         <item name="android:lineHeight">22sp</item>
+        <item name="lineHeight">22sp</item>
     </style>
 
     <!-- BodyBold: Emphasized body text -->
@@ -145,6 +157,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">15sp</item>
         <item name="android:lineHeight">20sp</item>
+        <item name="lineHeight">20sp</item>
         <item name="android:textColor">@color/color_text_primary</item>
     </style>
 
@@ -153,6 +166,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">15sp</item>
         <item name="android:lineHeight">20sp</item>
+        <item name="lineHeight">20sp</item>
         <item name="android:textColor">@color/color_primary_purple</item>
     </style>
 
@@ -161,6 +175,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">14sp</item>
         <item name="android:lineHeight">18sp</item>
+        <item name="lineHeight">18sp</item>
         <item name="android:textColor">@color/color_text_primary</item>
     </style>
 
@@ -169,6 +184,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">14sp</item>
         <item name="android:lineHeight">18sp</item>
+        <item name="lineHeight">18sp</item>
         <item name="android:textColor">@color/color_text_secondary</item>
     </style>
 
@@ -177,6 +193,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">13sp</item>
         <item name="android:lineHeight">18sp</item>
+        <item name="lineHeight">18sp</item>
         <item name="android:textColor">@color/color_section_header</item>
         <item name="android:letterSpacing">0.06</item>
         <item name="android:textAllCaps">true</item>
@@ -187,6 +204,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">17sp</item>
         <item name="android:lineHeight">22sp</item>
+        <item name="lineHeight">22sp</item>
         <item name="android:textColor">@color/color_text_secondary</item>
         <item name="android:gravity">center</item>
     </style>
@@ -197,6 +215,7 @@
         <item name="fontFamily">sans-serif</item>
         <item name="android:textSize">13sp</item>
         <item name="android:lineHeight">18sp</item>
+        <item name="lineHeight">18sp</item>
         <item name="android:textColor">@color/color_text_secondary</item>
     </style>
 
@@ -206,6 +225,7 @@
         <item name="fontFamily">sans-serif</item>
         <item name="android:textSize">13sp</item>
         <item name="android:lineHeight">18sp</item>
+        <item name="lineHeight">18sp</item>
         <item name="android:textColor">@color/color_text_secondary</item>
     </style>
 
@@ -215,6 +235,7 @@
         <item name="fontFamily">sans-serif</item>
         <item name="android:textSize">13sp</item>
         <item name="android:lineHeight">18sp</item>
+        <item name="lineHeight">18sp</item>
         <item name="android:textColor">@color/color_text_secondary</item>
     </style>
 
@@ -223,6 +244,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">11sp</item>
         <item name="android:lineHeight">14sp</item>
+        <item name="lineHeight">14sp</item>
         <item name="android:letterSpacing">0.03</item>
     </style>
 
@@ -231,6 +253,7 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">11sp</item>
         <item name="android:lineHeight">14sp</item>
+        <item name="lineHeight">14sp</item>
         <item name="android:textColor">@color/color_text_secondary</item>
         <item name="android:letterSpacing">0.06</item>
         <item name="android:textAllCaps">true</item>
@@ -242,6 +265,7 @@
         <item name="fontFamily">monospace</item>
         <item name="android:textSize">14sp</item>
         <item name="android:lineHeight">20sp</item>
+        <item name="lineHeight">20sp</item>
         <item name="android:textColor">@color/color_text_primary</item>
     </style>
 
@@ -680,18 +704,21 @@
     <style name="Text.OfflineIntro" parent="Text.Body">
         <item name="android:textSize">17sp</item>
         <item name="android:lineHeight">24sp</item>
+        <item name="lineHeight">24sp</item>
         <item name="android:letterSpacing">0</item>
     </style>
 
     <style name="Text.OfflineRowTitle" parent="Text.RowTitle">
         <item name="android:textSize">16sp</item>
         <item name="android:lineHeight">22sp</item>
+        <item name="lineHeight">22sp</item>
     </style>
 
     <!-- Secondary, not tertiary: the status word carries the row's meaning -->
     <style name="Text.OfflineRowStatus" parent="Text.RowSubtitle">
         <item name="android:textSize">14sp</item>
         <item name="android:lineHeight">20sp</item>
+        <item name="lineHeight">20sp</item>
         <item name="android:textColor">@color/color_text_secondary</item>
     </style>
 </resources>
