@@ -60,6 +60,7 @@ class StripeCardSettingsActivityTest {
         override suspend fun loadConfig() = StripeCardConfig("rk_test_abc123", "tml_shop")
         override suspend fun locationStatus(config: StripeCardConfig) =
             CardSetupChecker.LocationStatus.FOUND
+        override suspend fun isLocationRefused() = false
         override suspend fun createConnectionToken(config: StripeCardConfig) {
             if (unexpectedError) throw IllegalArgumentException("invalid request")
             if (!stripeReachable) throw IOException("no route to host")

@@ -33,6 +33,7 @@ class CardSetupChecker(private val environment: Environment) {
         KEY_REJECTED,
         KEY_PERMISSION_MISSING,
         LOCATION_NOT_FOUND,
+        LOCATION_NOT_SUPPORTED,
         STRIPE_UNREACHABLE,
         STRIPE_ERROR,
         READER_NEEDS_DEVELOPER_MODE,
@@ -118,6 +119,8 @@ class CardSetupChecker(private val environment: Environment) {
          */
         suspend fun locationStatus(config: StripeCardConfig): LocationStatus
 
+        suspend fun isLocationRefused(): Boolean
+
         suspend fun startReader(config: StripeCardConfig): ReaderResult
     }
 
@@ -190,10 +193,12 @@ class CardSetupChecker(private val environment: Environment) {
 
         val failure: Pair<Check, Outcome.Failed>? = try {
             environment.createConnectionToken(config)
-            if (environment.locationStatus(config) == LocationStatus.MISSING) {
-                Check.LOCATION_FOUND to Outcome.Failed(Failure.LOCATION_NOT_FOUND, Fix.CHOOSE_LOCATION)
-            } else {
-                null
+            when {
+                environment.locationStatus(config) == LocationStatus.MISSING ->
+                    Check.LOCATION_FOUND to Outcome.Failed(Failure.LOCATION_NOT_FOUND, Fix.CHOOSE_LOCATION)
+                environment.isLocationRefused() ->
+                    Check.LOCATION_FOUND to Outcome.Failed(Failure.LOCATION_NOT_SUPPORTED, Fix.CHOOSE_LOCATION)
+                else -> null
             }
         } catch (e: CancellationException) {
             throw e

@@ -2023,10 +2023,14 @@ class PaymentRequestActivity : AppCompatActivity() {
                         getString(R.string.card_payment_status_currency_not_supported, currency),
                         showAction = false,
                     )
-                    StripeTerminalManager.FailureReason.LOCATION_NOT_SUPPORTED -> showCardIdle(
-                        getString(R.string.card_payment_status_location_not_supported),
-                        showAction = false,
-                    )
+                    StripeTerminalManager.FailureReason.LOCATION_NOT_SUPPORTED -> {
+                        StripeCardSettings.getInstance(this@PaymentRequestActivity)
+                            .recordLocationRefused(config.locationId)
+                        showCardIdle(
+                            getString(R.string.card_payment_status_location_not_supported),
+                            showAction = false,
+                        )
+                    }
                     StripeTerminalManager.FailureReason.SIMULATION_REQUIRES_TEST_KEY -> showCardIdle(
                         getString(R.string.card_payment_simulation_requires_test_key),
                         showAction = false,
