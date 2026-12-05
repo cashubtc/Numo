@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import org.cashudevkit.MeltOptions
 import org.cashudevkit.MeltQuote
 import org.cashudevkit.MintUrl
 import org.cashudevkit.PaymentMethod
@@ -38,9 +39,13 @@ sealed class MeltResult {
 internal object WithdrawMelt {
 
     private const val TAG = "WithdrawMelt"
+    private const val BOLT11 = "bolt11"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    /** Asks [mintUrl] what paying [destination] costs. [amountSats] is used for addresses. */
+    /**
+     * Asks [mintUrl] what paying [destination] costs. [amountSats] is what to pay an address or an
+     * invoice that names no amount of its own; an invoice with an amount is paid for that.
+     */
     suspend fun quote(context: Context, mintUrl: String, destination: WithdrawDestination, amountSats: Long): MeltQuote =
         withContext(Dispatchers.IO) {
             val wallet = CashuWalletManager.getWallet() ?: throw IllegalStateException("Wallet not initialized")
@@ -48,13 +53,33 @@ internal object WithdrawMelt {
             val mintWallet = wallet.getWallet(MintUrl(mintUrl), CashuWalletManager.getCurrencyUnit(unit))
                 ?: throw IllegalStateException("No wallet for mint $mintUrl")
             when (destination) {
-                is WithdrawDestination.Invoice ->
-                    mintWallet.meltQuote(PaymentMethod.Bolt11, destination.invoice, null, null)
+                is WithdrawDestination.Invoice -> {
+                    // Without its amount the mint has nothing to pay and refuses the quote.
+                    val options = if (destination.amountSats == null) {
+                        MeltOptions.Amountless(org.cashudevkit.Amount((amountSats * 1000).toULong()))
+                    } else {
+                        null
+                    }
+                    mintWallet.meltQuote(PaymentMethod.Bolt11, destination.invoice, options, null)
+                }
                 is WithdrawDestination.LightningAddress ->
                     mintWallet.meltLightningAddressQuote(destination.address, org.cashudevkit.Amount((amountSats * 1000).toULong()))
                 else -> throw IllegalStateException("Unsupported destination")
             }
         }
+
+    /**
+     * Whether [mintUrl] pays Lightning invoices that name no amount (NUT-05's amountless), from
+     * its cached info; null when that isn't known yet.
+     */
+    fun paysAmountlessInvoices(context: Context, mintUrl: String?): Boolean? {
+        val json = mintUrl?.let { MintManager.getInstance(context).getMintInfo(it) } ?: return null
+        val bolt11 = CashuWalletManager.extractMintLimitsFromJson(json)?.meltMethods
+            ?.filter { it.method.contains(BOLT11, ignoreCase = true) && it.amountless != null }
+            ?.takeIf { it.isNotEmpty() }
+            ?: return null
+        return bolt11.any { it.amountless == true }
+    }
 
     fun start(
         context: Context,

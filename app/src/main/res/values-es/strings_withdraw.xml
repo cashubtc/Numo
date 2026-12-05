@@ -84,6 +84,7 @@
     <string name="withdraw_outcome_offline">No tienes conexión. Conéctate a internet y vuelve a intentarlo.</string>
     <string name="withdraw_outcome_address">Esa dirección no respondió. Revísala o vuelve a intentarlo en un momento.</string>
     <string name="withdraw_outcome_invoice">La mint no puede pagar esta factura. Puede que haya caducado o que ya esté pagada.</string>
+    <string name="withdraw_amountless_unsupported">Tu mint no puede pagar una factura sin importe. Pide una que incluya el importe.</string>
     <string name="withdraw_outcome_declined">La mint no hará este pago. Prueba con otro importe u otro destino.</string>
     <string name="withdraw_outcome_mint">Tu mint no responde. Vuelve a intentarlo en un momento.</string>
     <string name="withdraw_outcome_refused">El pago no se completó. No salió nada de tu saldo.</string>

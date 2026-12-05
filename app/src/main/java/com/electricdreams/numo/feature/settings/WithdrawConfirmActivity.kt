@@ -271,6 +271,7 @@ class WithdrawConfirmActivity : AppCompatActivity() {
                 .putExtra(WithdrawLightningActivity.EXTRA_AMOUNT, typedAmount)
                 .putExtra(WithdrawLightningActivity.EXTRA_CURRENT, current)
                 .putExtra(WithdrawLightningActivity.EXTRA_OFFER_ECASH, true)
+                .putExtra(WithdrawLightningActivity.EXTRA_MINT_URL, mintUrl)
         )
     }
 
@@ -340,20 +341,27 @@ class WithdrawConfirmActivity : AppCompatActivity() {
     }
 
     /**
-     * What went wrong, from the failure's own words. A Lightning address is looked up on its
-     * own server before the mint is asked, and CDK names that step; a NUT code means the mint
+     * What went wrong, from the failure's own words. A mint that says it can't pay an invoice
+     * with no amount was always going to refuse one. A Lightning address is looked up on its own
+     * server before the mint is asked, and CDK names that step. A NUT code, or an error response
+     * CDK has no name for (a mint's Lightning backend failing answers that way), means the mint
      * answered and said no; anything else is the mint not answering. Offline trumps them all.
      */
     private fun problemFor(error: Exception): QuoteProblem {
         val code = (error as? FfiException.Cdk)?.code?.toInt()
+        val message = error.message.orEmpty()
         return when {
             !ConnectivityMonitor.getInstance(this).isOnlineNow() -> QuoteProblem.OFFLINE
+            isAmountless() && WithdrawMelt.paysAmountlessInvoices(this, mintUrl) == false -> QuoteProblem.DECLINED
             code != null && code in NUT_ERROR_CODES -> QuoteProblem.DECLINED
             destination is WithdrawDestination.LightningAddress &&
-                error.message.orEmpty().contains(LIGHTNING_ADDRESS_STEP, ignoreCase = true) -> QuoteProblem.ADDRESS
+                message.contains(LIGHTNING_ADDRESS_STEP, ignoreCase = true) -> QuoteProblem.ADDRESS
+            message.contains(UNKNOWN_ERROR_RESPONSE, ignoreCase = true) -> QuoteProblem.DECLINED
             else -> QuoteProblem.MINT
         }
     }
+
+    private fun isAmountless() = (destination as? WithdrawDestination.Invoice)?.let { it.amountSats == null } == true
 
     // ── Melt ──────────────────────────────────────────────────────────────────
 
@@ -534,10 +542,12 @@ class WithdrawConfirmActivity : AppCompatActivity() {
     private fun quoteProblemText(): Int = when (quoteProblem) {
         QuoteProblem.OFFLINE -> R.string.withdraw_outcome_offline
         QuoteProblem.ADDRESS -> R.string.withdraw_outcome_address
-        QuoteProblem.DECLINED -> if (destination is WithdrawDestination.Invoice) {
-            R.string.withdraw_outcome_invoice
-        } else {
-            R.string.withdraw_outcome_declined
+        QuoteProblem.DECLINED -> when {
+            // Unless the mint says it pays them, the missing amount is the likeliest no.
+            isAmountless() && WithdrawMelt.paysAmountlessInvoices(this, mintUrl) != true ->
+                R.string.withdraw_amountless_unsupported
+            destination is WithdrawDestination.Invoice -> R.string.withdraw_outcome_invoice
+            else -> R.string.withdraw_outcome_declined
         }
         QuoteProblem.MINT -> R.string.withdraw_outcome_mint
     }
@@ -597,6 +607,9 @@ class WithdrawConfirmActivity : AppCompatActivity() {
 
         // How CDK names the Lightning address lookup when that step fails.
         private const val LIGHTNING_ADDRESS_STEP = "Lightning address"
+
+        // How CDK words an error response from the mint whose code it doesn't know.
+        private const val UNKNOWN_ERROR_RESPONSE = "Unknown error response"
         private val enterInterpolator = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
         private val standardInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
 

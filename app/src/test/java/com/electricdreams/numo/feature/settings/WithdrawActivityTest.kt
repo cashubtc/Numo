@@ -15,6 +15,7 @@ import com.electricdreams.numo.R
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.model.Amount
 import com.electricdreams.numo.core.util.LightningAddressManager
+import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawSettingsManager
 import com.google.android.material.chip.Chip
@@ -48,6 +49,7 @@ class WithdrawActivityTest {
         BitcoinPriceWorker.isTesting = true
         ReflectionHelpers.setStaticField(LightningAddressManager::class.java, "instance", null)
         ReflectionHelpers.setStaticField(AutoWithdrawSettingsManager::class.java, "instance", null)
+        ReflectionHelpers.setStaticField(MintManager::class.java, "instance", null)
         LightningAddressManager.getInstance(context).clearLightningAddress()
         AutoWithdrawSettingsManager.getInstance(context).setGloballyEnabled(false)
     }
@@ -221,6 +223,44 @@ class WithdrawActivityTest {
     }
 
     @Test
+    fun `a scanned invoice with no amount is turned away here when the mint can't pay one`() {
+        withBalance(4_001)
+        MintManager.getInstance(context).setMintInfo(MINT, mintInfo(amountless = false))
+
+        launch { activity ->
+            awaitBalance(activity)
+            press(activity, "2", "1")
+            scan(activity, INVOICE_NO_AMOUNT)
+
+            assertEquals(activity.getString(R.string.withdraw_amountless_unsupported), snackbar(activity))
+            // Nothing else changed: the amount stays typed and Next still asks where.
+            assertEquals(View.INVISIBLE, activity.findViewById<View>(R.id.to_text).visibility)
+            assertEquals(sats(21), text(activity, R.id.amount_text))
+            button(activity, R.id.next_button).performClick()
+            assertEquals(WithdrawLightningActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
+        }
+    }
+
+    @Test
+    fun `a scanned invoice with no amount is kept when the mint pays one, or when that isn't known yet`() {
+        for (info in listOf(mintInfo(amountless = true), null)) {
+            withBalance(4_001)
+            ReflectionHelpers.setStaticField(MintManager::class.java, "instance", null)
+            info?.let { MintManager.getInstance(context).setMintInfo(MINT, it) }
+
+            launch { activity ->
+                awaitBalance(activity)
+                press(activity, "2", "1")
+                scan(activity, INVOICE_NO_AMOUNT)
+
+                assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.to_text).visibility)
+                button(activity, R.id.next_button).performClick()
+                assertEquals(WithdrawConfirmActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
+            }
+        }
+    }
+
+    @Test
     fun `a scanned address is looked up on To before Confirm`() {
         withBalance(4_001)
 
@@ -378,6 +418,21 @@ class WithdrawActivityTest {
 
     private fun sats(value: Long) = Amount(value, Amount.Currency.BTC).toString()
 
+    /** What the scanner hands back, as the keypad receives it. */
+    private fun scan(activity: WithdrawActivity, raw: String) {
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            activity, "onScanned", ReflectionHelpers.ClassParameter.from(String::class.java, raw)
+        )
+        idle()
+    }
+
+    private fun snackbar(activity: WithdrawActivity): String? =
+        activity.window.decorView.findViewById<TextView>(com.google.android.material.R.id.snackbar_text)?.text?.toString()
+
+    /** The mint's cached info, as Numo stores it, saying whether it pays invoices with no amount. */
+    private fun mintInfo(amountless: Boolean) =
+        """{"nuts":{"5":{"disabled":false,"methods":[{"method":"bolt11","unit":"sat","amountless":$amountless}]}}}"""
+
     private fun text(activity: WithdrawActivity, id: Int) = activity.findViewById<TextView>(id).text.toString()
 
     /** The auto-withdraw chip's dot color. */
@@ -390,6 +445,10 @@ class WithdrawActivityTest {
 
     companion object {
         private const val MINT = "https://mint.example.com"
+
+        /** BOLT11's own example of an invoice that names no amount. */
+        private const val INVOICE_NO_AMOUNT =
+            "lnbc1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdpl2pkx2ctnv5sxxmmwwd5kgetjypeh2ursdae8g6twvus8g6rfwvs8qun0dfjkxaq8rkx3yf5tcsyz3d73gafnh3cax9rn449d9p5uxz9ezhhypd0elx87sjle52x86fux2ypatgddc6k63n7erqz25le42c4u4ecky03ylcqca784w"
 
         /** A signed invoice for 1,000 sat (a throwaway key). */
         private const val INVOICE_1K =

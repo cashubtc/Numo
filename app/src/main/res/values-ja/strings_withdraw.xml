@@ -84,6 +84,7 @@
     <string name="withdraw_outcome_offline">オフラインです。インターネットに接続してから、もう一度お試しください。</string>
     <string name="withdraw_outcome_address">このアドレスから応答がありません。アドレスを確認するか、少し待ってからもう一度お試しください。</string>
     <string name="withdraw_outcome_invoice">ミントはこのインボイスを支払えません。期限切れか、すでに支払い済みの可能性があります。</string>
+    <string name="withdraw_amountless_unsupported">このミントは金額のないインボイスを支払えません。金額入りのインボイスを依頼してください。</string>
     <string name="withdraw_outcome_declined">ミントはこの支払いを行いません。金額か送金先を変えてお試しください。</string>
     <string name="withdraw_outcome_mint">ミントが応答していません。少し待ってからもう一度お試しください。</string>
     <string name="withdraw_outcome_refused">支払いは完了しませんでした。残高からは何も引かれていません。</string>

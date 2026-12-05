@@ -48,6 +48,12 @@ class WithdrawLightningActivity : AppCompatActivity() {
     private var destination: WithdrawDestination = WithdrawDestination.Empty
     private var typedAmount = 0L
 
+    /** The mint paying, so an invoice it can't pay is caught here rather than on Confirm. */
+    private val mintUrl: String? by lazy {
+        intent.getBundleExtra(EXTRA_CONFIRM_ARGS)?.getString(WithdrawConfirmActivity.EXTRA_MINT_URL)
+            ?: intent.getStringExtra(EXTRA_MINT_URL)
+    }
+
     /** The address being looked up or last looked up, and what was found. */
     private var lookupAddress: String? = null
     private var lookup: AddressLookup? = null
@@ -190,23 +196,37 @@ class WithdrawLightningActivity : AppCompatActivity() {
                 lookUp(d.address, if (showInvalid) 0L else LOOKUP_PAUSE_MS)
                 showLookup()
             }
-            is WithdrawDestination.Invoice -> showToStatus(
-                helper = d.amountSats?.let {
-                    getString(R.string.withdraw_to_detected_invoice_amount, WithdrawUi.sats(it))
-                } ?: getString(R.string.withdraw_to_detected_invoice)
-            )
+            is WithdrawDestination.Invoice -> if (mintCantPay(d)) {
+                showToStatus(error = getString(R.string.withdraw_amountless_unsupported))
+            } else {
+                showToStatus(
+                    helper = d.amountSats?.let {
+                        getString(R.string.withdraw_to_detected_invoice_amount, WithdrawUi.sats(it))
+                    } ?: getString(R.string.withdraw_to_detected_invoice)
+                )
+            }
             is WithdrawDestination.Invalid -> if (showInvalid) {
                 showToStatus(error = getString(R.string.withdraw_to_invalid))
             } else {
                 showToStatus(helper = getString(R.string.withdraw_to_helper))
             }
         }
-        binding.nextButton.isEnabled =
-            destination is WithdrawDestination.Invoice || destination is WithdrawDestination.LightningAddress
+        binding.nextButton.isEnabled = when (val d = destination) {
+            is WithdrawDestination.Invoice -> !mintCantPay(d)
+            is WithdrawDestination.LightningAddress -> true
+            else -> false
+        }
         // An invoice that names its own amount is paid for that amount, so the header says so
         // before the confirm screen does.
         showAmount((destination as? WithdrawDestination.Invoice)?.amountSats ?: typedAmount)
     }
+
+    /**
+     * An invoice with no amount is paid the amount typed, which a mint does only if it says it
+     * pays such invoices (NUT-05). Not knowing yet, Confirm asks the mint itself.
+     */
+    private fun mintCantPay(invoice: WithdrawDestination.Invoice): Boolean =
+        invoice.amountSats == null && WithdrawMelt.paysAmountlessInvoices(this, mintUrl) == false
 
     private fun showAmount(sats: Long) {
         binding.amountText.text = getString(R.string.withdraw_to_amount_header, WithdrawUi.sats(sats))
@@ -309,6 +329,7 @@ class WithdrawLightningActivity : AppCompatActivity() {
 
     private fun returnDestination() {
         if (continueAfterLookup) return
+        if ((destination as? WithdrawDestination.Invoice)?.let(::mintCantPay) == true) return
         (destination as? WithdrawDestination.LightningAddress)?.let { if (waitForLookup(it.address)) return }
         val value = when (val d = destination) {
             is WithdrawDestination.Invoice -> d.invoice
@@ -384,6 +405,9 @@ class WithdrawLightningActivity : AppCompatActivity() {
 
         /** The confirm screen's arguments: when set, Next goes on to it instead of back. */
         const val EXTRA_CONFIRM_ARGS = "confirm_args"
+
+        /** In: the mint paying, when there are no [EXTRA_CONFIRM_ARGS] (from Confirm). */
+        const val EXTRA_MINT_URL = "mint_url"
 
         /** In: offer an ecash token even without [EXTRA_CONFIRM_ARGS] (from Confirm). */
         const val EXTRA_OFFER_ECASH = "offer_ecash"

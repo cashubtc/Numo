@@ -82,6 +82,7 @@
     <string name="withdraw_outcome_offline">You\'re offline. Connect to the internet, then try again.</string>
     <string name="withdraw_outcome_address">That address didn\'t answer. Check it, or try again in a moment.</string>
     <string name="withdraw_outcome_invoice">The mint can\'t pay this invoice. It may have expired or been paid already.</string>
+    <string name="withdraw_amountless_unsupported">Your mint can\'t pay an invoice with no amount. Ask for one with the amount in it.</string>
     <string name="withdraw_outcome_declined">The mint won\'t make this payment. Try another amount or destination.</string>
     <string name="withdraw_outcome_mint">Your mint isn\'t answering. Try again in a moment.</string>
     <string name="withdraw_outcome_refused">The payment didn\'t go through. Nothing left your balance.</string>

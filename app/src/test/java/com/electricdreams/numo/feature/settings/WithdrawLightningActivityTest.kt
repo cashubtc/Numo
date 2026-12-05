@@ -20,6 +20,7 @@ import com.electricdreams.numo.R
 import com.electricdreams.numo.core.model.Amount
 import com.electricdreams.numo.core.network.ConnectivityMonitor
 import com.electricdreams.numo.core.util.LightningAddressManager
+import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.core.util.LnUrlClient
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import com.electricdreams.numo.feature.scanner.QRScannerActivity
@@ -55,6 +56,7 @@ class WithdrawLightningActivityTest {
     fun setUp() {
         BitcoinPriceWorker.isTesting = true
         ReflectionHelpers.setStaticField(LightningAddressManager::class.java, "instance", null)
+        ReflectionHelpers.setStaticField(MintManager::class.java, "instance", null)
         LightningAddressManager.getInstance(context).clearLightningAddress()
         online(true)
         // Every address has a wallet taking 1 to 1,000,000 sat unless a test says otherwise.
@@ -441,6 +443,45 @@ class WithdrawLightningActivityTest {
         }
     }
 
+    @Test
+    fun `an invoice with no amount stops here when the mint doesn't pay one`() {
+        MintManager.getInstance(context).setMintInfo(MINT, mintInfo(amountless = false))
+        ActivityScenario.launch<WithdrawLightningActivity>(paying(MINT)).use { scenario ->
+            idle()
+            scenario.onActivity { activity ->
+                input(activity).setText(INVOICE_NO_AMOUNT)
+                assertEquals(activity.getString(R.string.withdraw_amountless_unsupported), toLayout(activity).error)
+                assertFalse(next(activity).isEnabled)
+            }
+        }
+    }
+
+    @Test
+    fun `an invoice with no amount goes on when the mint pays one, or when that isn't known yet`() {
+        MintManager.getInstance(context).setMintInfo(MINT, mintInfo(amountless = true))
+        for (mint in listOf(MINT, "https://unknown.example.com")) {
+            ActivityScenario.launch<WithdrawLightningActivity>(paying(mint)).use { scenario ->
+                idle()
+                scenario.onActivity { activity ->
+                    input(activity).setText(INVOICE_NO_AMOUNT)
+                    assertNull(toLayout(activity).error)
+                    assertEquals(activity.getString(R.string.withdraw_to_detected_invoice), toLayout(activity).helperText)
+                    assertTrue(next(activity).isEnabled)
+                }
+            }
+        }
+    }
+
+    /** To on the way to Confirm, paying 1,500 sat from [mint]. */
+    private fun paying(mint: String) = intent(amount = 1_500).putExtra(
+        WithdrawLightningActivity.EXTRA_CONFIRM_ARGS,
+        WithdrawConfirmActivity.args(mint, 1_500, 4_001, showFrom = false)
+    )
+
+    /** The mint's cached info, as Numo stores it, saying whether it pays invoices with no amount. */
+    private fun mintInfo(amountless: Boolean) =
+        """{"nuts":{"5":{"disabled":false,"methods":[{"method":"bolt11","unit":"sat","amountless":$amountless}]}}}"""
+
     private fun input(activity: WithdrawLightningActivity): EditText = activity.findViewById(R.id.to_input)
 
     private fun toLayout(activity: WithdrawLightningActivity): TextInputLayout = activity.findViewById(R.id.to_layout)
@@ -458,6 +499,12 @@ class WithdrawLightningActivityTest {
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
     companion object {
+        private const val MINT = "https://mint.example.com"
+
+        /** BOLT11's own example of an invoice that names no amount. */
+        private const val INVOICE_NO_AMOUNT =
+            "lnbc1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdpl2pkx2ctnv5sxxmmwwd5kgetjypeh2ursdae8g6twvus8g6rfwvs8qun0dfjkxaq8rkx3yf5tcsyz3d73gafnh3cax9rn449d9p5uxz9ezhhypd0elx87sjle52x86fux2ypatgddc6k63n7erqz25le42c4u4ecky03ylcqca784w"
+
         // BOLT11 specification example: 2500u = 250,000 sat.
         private const val INVOICE =
             "lnbc2500u1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpuaztrnwngzn3kdzw5hydlzf03qdgm2hdq27cqv3agm2awhz5se903vruatfhq77w3ls4evs3ch9zw97j25emudupq63nyw24cg27h2rspfj9srp"

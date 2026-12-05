@@ -84,6 +84,7 @@
     <string name="withdraw_outcome_offline">오프라인 상태입니다. 인터넷에 연결한 뒤 다시 시도하세요.</string>
     <string name="withdraw_outcome_address">이 주소가 응답하지 않았습니다. 주소를 확인하거나 잠시 후 다시 시도하세요.</string>
     <string name="withdraw_outcome_invoice">민트가 이 인보이스를 지불할 수 없습니다. 만료되었거나 이미 지불되었을 수 있습니다.</string>
+    <string name="withdraw_amountless_unsupported">이 민트는 금액이 없는 인보이스를 지불할 수 없습니다. 금액이 포함된 인보이스를 요청하세요.</string>
     <string name="withdraw_outcome_declined">민트가 이 결제를 처리하지 않습니다. 다른 금액이나 받는 곳으로 시도하세요.</string>
     <string name="withdraw_outcome_mint">민트가 응답하지 않습니다. 잠시 후 다시 시도하세요.</string>
     <string name="withdraw_outcome_refused">결제가 완료되지 않았습니다. 잔액에서 빠져나간 금액은 없습니다.</string>

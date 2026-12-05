@@ -18,10 +18,12 @@ import com.electricdreams.numo.core.model.Amount
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.network.ConnectivityMonitor
 import com.electricdreams.numo.core.util.LightningAddressManager
+import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import java.time.Duration
 import org.cashudevkit.FfiException
 import org.cashudevkit.FinalizedMelt
+import org.cashudevkit.MeltOptions
 import org.cashudevkit.MeltQuote
 import org.cashudevkit.PreparedMelt
 import org.cashudevkit.QuoteState
@@ -42,6 +44,8 @@ import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doSuspendableAnswer
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verifyBlocking
@@ -64,6 +68,7 @@ class WithdrawConfirmActivityTest {
     fun setUp() {
         BitcoinPriceWorker.isTesting = true
         ReflectionHelpers.setStaticField(LightningAddressManager::class.java, "instance", null)
+        ReflectionHelpers.setStaticField(MintManager::class.java, "instance", null)
         ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", wallet)
         online(true)
     }
@@ -297,6 +302,60 @@ class WithdrawConfirmActivityTest {
         }
     }
 
+    @Test
+    fun `an invoice with no amount is quoted for the amount typed`() {
+        val mintWallet = withMintThatQuotesInvoices()
+        launch(destination = INVOICE_NO_AMOUNT) { activity ->
+            assertTrue(text(activity, R.id.fee_value).contains(sats(20)))
+        }
+        verifyBlocking(mintWallet) {
+            meltQuote(any(), eq(INVOICE_NO_AMOUNT), eq(MeltOptions.Amountless(org.cashudevkit.Amount(1_500_000uL))), isNull())
+        }
+    }
+
+    @Test
+    fun `an invoice with its own amount is quoted as it is`() {
+        val mintWallet = withMintThatQuotesInvoices()
+        launch(destination = INVOICE_1K) {}
+        verifyBlocking(mintWallet) { meltQuote(any(), eq(INVOICE_1K), isNull(), isNull()) }
+    }
+
+    @Test
+    fun `a mint answering with an error CDK has no name for answered, so it isn't called unreachable`() {
+        // What Minibits answered for an invoice with no amount sent with it.
+        withQuoteFailing(FfiException.Cdk(50_000u, "Unknown error response: `code: 50000, detail: Payment backend error`"))
+        launch(destination = INVOICE_1K) { activity ->
+            assertEquals(activity.getString(R.string.withdraw_outcome_invoice), text(activity, R.id.footnote))
+        }
+    }
+
+    @Test
+    fun `a mint that doesn't pay invoices with no amount says so when it refuses one`() {
+        MintManager.getInstance(context).setMintInfo(MINT, mintInfo(amountless = false))
+        withQuoteFailing(FfiException.Cdk(50_000u, "Unknown error response: `code: 50000, detail: Payment backend error`"))
+        launch(destination = INVOICE_NO_AMOUNT) { activity ->
+            assertEquals(activity.getString(R.string.withdraw_amountless_unsupported), text(activity, R.id.footnote))
+            assertEquals(activity.getString(R.string.withdraw_send_elsewhere), text(activity, R.id.send_button))
+        }
+    }
+
+    /** The mint's cached info, as Numo stores it, saying whether it pays invoices with no amount. */
+    private fun mintInfo(amountless: Boolean) =
+        """{"nuts":{"5":{"disabled":false,"methods":[{"method":"bolt11","unit":"sat","amountless":$amountless}]}}}"""
+
+    /** A mint that quotes 20 sat for any invoice; returned to check what it was asked. */
+    private fun withMintThatQuotesInvoices(): Wallet {
+        val quote = mock<MeltQuote> {
+            on { id } doReturn "quote"
+            on { amount } doReturn org.cashudevkit.Amount(1_500uL)
+            on { feeReserve } doReturn org.cashudevkit.Amount(20uL)
+        }
+        val mintWallet = mock<Wallet> { onBlocking { meltQuote(any(), any(), anyOrNull(), anyOrNull()) } doReturn quote }
+        val repository = mock<WalletRepository> { onBlocking { getWallet(any(), any()) } doReturn mintWallet }
+        ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", repository)
+        return mintWallet
+    }
+
     /** A mint that quotes 20 sat for the fee and pays, spending 2; the quote waits for [quoteGate]. */
     private fun withMintThatPays(quoteGate: CompletableDeferred<Unit>? = null) {
         val quote = mock<MeltQuote> {
@@ -378,6 +437,10 @@ class WithdrawConfirmActivityTest {
         /** A signed invoice for 1,000 sat (a throwaway key), within the balance. */
         private const val INVOICE_1K =
             "lnbc10u1p439dcupp5p23th3he3ru6emeny7l9nanm8jldvtgfez64qajss346scsczpqssp564rcq5s5jtrtnh3xy9hcd4eq3m4pdsk5e6pa0ntj52fe9v3v5t6sdqade6k6meqwa5hg6rywfshwgr5v4ehgcqpjxqrrss9qrsgqymugw83urtsx2g7wdleucdxazsqesagek6ekzljspvylhaxyjzwkkxays42zdud82rkaqgm0a4f95cqthaysuy6334h5lu9c3cr3eysp8pp33g"
+
+        /** BOLT11's own example of an invoice that names no amount. */
+        private const val INVOICE_NO_AMOUNT =
+            "lnbc1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdpl2pkx2ctnv5sxxmmwwd5kgetjypeh2ursdae8g6twvus8g6rfwvs8qun0dfjkxaq8rkx3yf5tcsyz3d73gafnh3cax9rn449d9p5uxz9ezhhypd0elx87sjle52x86fux2ypatgddc6k63n7erqz25le42c4u4ecky03ylcqca784w"
 
         /** BOLT11's own example invoice, for 2,500 µBTC: 250,000 sat. */
         private const val INVOICE_250K =

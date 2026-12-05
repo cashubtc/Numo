@@ -218,6 +218,14 @@ class WithdrawActivity : AppCompatActivity() {
             WithdrawUi.snackbar(binding.nextButton, getString(R.string.withdraw_scan_unusable))
             return
         }
+        // An invoice with no amount is paid the amount typed, which this mint has said it won't
+        // do: said here, where it was scanned, rather than on Confirm a step later.
+        if (parsed is WithdrawDestination.Invoice && parsed.amountSats == null &&
+            WithdrawMelt.paysAmountlessInvoices(this, source?.mintUrl) == false
+        ) {
+            WithdrawUi.snackbar(binding.nextButton, getString(R.string.withdraw_amountless_unsupported))
+            return
+        }
         useDestination(parsed)
         // An invoice that names its amount has nothing left to type.
         if (parsed is WithdrawDestination.Invoice && parsed.amountSats != null) openConfirm()

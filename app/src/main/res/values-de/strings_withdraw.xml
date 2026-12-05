@@ -83,6 +83,7 @@
     <string name="withdraw_outcome_offline">Du bist offline. Verbinde dich mit dem Internet und versuche es dann erneut.</string>
     <string name="withdraw_outcome_address">Diese Adresse hat nicht geantwortet. Prüfe sie oder versuche es gleich noch einmal.</string>
     <string name="withdraw_outcome_invoice">Die Mint kann diese Rechnung nicht bezahlen. Sie ist vielleicht abgelaufen oder schon bezahlt.</string>
+    <string name="withdraw_amountless_unsupported">Deine Mint kann keine Rechnung ohne Betrag bezahlen. Bitte um eine mit Betrag.</string>
     <string name="withdraw_outcome_declined">Die Mint führt diese Zahlung nicht aus. Versuche einen anderen Betrag oder ein anderes Ziel.</string>
     <string name="withdraw_outcome_mint">Deine Mint antwortet nicht. Versuche es gleich noch einmal.</string>
     <string name="withdraw_outcome_refused">Die Zahlung ist nicht durchgegangen. Von deinem Guthaben ist nichts abgegangen.</string>
