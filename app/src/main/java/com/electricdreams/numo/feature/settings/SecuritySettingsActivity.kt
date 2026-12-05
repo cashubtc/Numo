@@ -4,11 +4,13 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.backup.DeviceRecoveryBackup
 import com.electricdreams.numo.databinding.ActivitySecuritySettingsBinding
+import com.electricdreams.numo.feature.pin.BiometricUnlock
 import com.electricdreams.numo.feature.pin.PinEntryActivity
 import com.electricdreams.numo.feature.pin.PinManager
 import com.electricdreams.numo.feature.pin.PinSetupActivity
@@ -25,6 +27,7 @@ class SecuritySettingsActivity : AppCompatActivity() {
     private lateinit var setupPinItem: View
     private lateinit var changePinItem: View
     private lateinit var removePinItem: View
+    private val biometricUnlock: BiometricUnlock = BiometricUnlock.instance
 
     private var pendingAction: PendingAction? = null
 
@@ -33,7 +36,8 @@ class SecuritySettingsActivity : AppCompatActivity() {
         ENABLE_DEVICE_BACKUP,
         RESTORE_WALLET,
         CHANGE_PIN,
-        REMOVE_PIN
+        REMOVE_PIN,
+        ENABLE_BIOMETRIC
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,6 +84,9 @@ class SecuritySettingsActivity : AppCompatActivity() {
             }
         }
 
+        // Fingerprint unlock - turning it on requires the PIN, turning it off does not
+        binding.biometricItem.setOnClickListener { onBiometricRowClicked() }
+
         // Backup mnemonic - requires PIN if set
         binding.backupMnemonicItem.setOnClickListener {
             if (pinManager.isPinEnabled()) {
@@ -114,6 +121,8 @@ class SecuritySettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateBackupUI()
+        // A fingerprint may have been added or removed in the phone's settings meanwhile.
+        updateBiometricUI()
     }
 
     private fun updateBackupUI() {
@@ -140,6 +149,51 @@ class SecuritySettingsActivity : AppCompatActivity() {
             changePinItem.visibility = View.GONE
             removePinItem.visibility = View.GONE
         }
+        updateBiometricUI()
+    }
+
+    private fun updateBiometricUI() {
+        val supported = biometricUnlock.status(this) != BiometricUnlock.Status.UNSUPPORTED
+        binding.biometricItem.visibility =
+            if (pinManager.isPinEnabled() && supported) View.VISIBLE else View.GONE
+        binding.biometricSwitch.isChecked = pinManager.isBiometricEnabled()
+    }
+
+    private fun onBiometricRowClicked() {
+        if (pinManager.isBiometricEnabled()) {
+            pinManager.setBiometricEnabled(false)
+            updateBiometricUI()
+            return
+        }
+        when (biometricUnlock.status(this)) {
+            BiometricUnlock.Status.AVAILABLE -> {
+                pendingAction = PendingAction.ENABLE_BIOMETRIC
+                requestPinVerification()
+            }
+            BiometricUnlock.Status.NOT_ENROLLED -> Toast.makeText(
+                this,
+                R.string.security_settings_biometric_not_enrolled,
+                Toast.LENGTH_LONG,
+            ).show()
+            BiometricUnlock.Status.UNSUPPORTED -> updateBiometricUI()
+        }
+    }
+
+    /** Confirms the fingerprint works before relying on it, then turns it on. */
+    private fun confirmAndEnableBiometric() {
+        biometricUnlock.authenticate(
+            activity = this,
+            prompt = BiometricUnlock.Prompt(
+                title = getString(R.string.security_settings_biometric_confirm_title),
+                subtitle = getString(R.string.security_settings_biometric_confirm_subtitle),
+                negativeButton = getString(R.string.common_cancel),
+            ),
+            onSuccess = {
+                pinManager.setBiometricEnabled(true)
+                updateBiometricUI()
+            },
+            onDismissed = {},
+        )
     }
 
     private fun requestPinVerification() {
@@ -204,6 +258,8 @@ class SecuritySettingsActivity : AppCompatActivity() {
                         PendingAction.RESTORE_WALLET -> openRestoreWallet()
                         PendingAction.CHANGE_PIN -> openChangePin()
                         PendingAction.REMOVE_PIN -> confirmRemovePin()
+                        PendingAction.ENABLE_BIOMETRIC ->
+                            binding.root.post { confirmAndEnableBiometric() }
                         null -> {}
                     }
                 }
