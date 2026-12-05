@@ -47,6 +47,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.doOnLayout
+import androidx.core.view.isVisible
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -79,6 +80,7 @@ import com.electricdreams.numo.payment.card.CardAmountResolver
 import com.electricdreams.numo.payment.card.StripeCardSettings
 import com.electricdreams.numo.payment.card.StripeTerminalManager
 import com.electricdreams.numo.ui.animation.NfcPaymentAnimationView
+import com.electricdreams.numo.ui.animation.TapToPayHintView
 import com.electricdreams.numo.ui.util.QrBrightnessBoost
 import com.electricdreams.numo.ui.util.QrCodeGenerator
 import com.electricdreams.numo.ui.util.isAnimationEnabled
@@ -167,6 +169,9 @@ class PaymentRequestActivity : AppCompatActivity() {
 
     /** Tracks whether the unified QR has already revealed once so only the first reveal fades in. */
     private var hasShownUnifiedQr = false
+
+    /** Whether a tap can pay right now: online, with NFC on. */
+    private var canTap = true
 
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -313,10 +318,12 @@ class PaymentRequestActivity : AppCompatActivity() {
                     topMargin = insets.top + topMarginPx
                 }
 
-            findViewById<View>(R.id.card_pay_button).layoutParams =
-                (findViewById<View>(R.id.card_pay_button).layoutParams as MarginLayoutParams).apply {
+            for (id in intArrayOf(R.id.card_pay_button, R.id.card_controls_floor)) {
+                val view = findViewById<View>(id)
+                view.layoutParams = (view.layoutParams as MarginLayoutParams).apply {
                     bottomMargin = insets.bottom + bottomMarginPx
                 }
+            }
 
             windowInsets
         }
@@ -1055,7 +1062,7 @@ class PaymentRequestActivity : AppCompatActivity() {
                     combine(online, OfflineStripController.nfcOff) { connected, nfcOff ->
                         connected && !nfcOff
                     }.collect { canTap ->
-                        showScanInstruction(canTap)
+                        showTapOption(canTap)
                         refreshWaitingStatus()
                     }
                 }
@@ -1064,12 +1071,25 @@ class PaymentRequestActivity : AppCompatActivity() {
         }
     }
 
-    private fun showScanInstruction(canTap: Boolean) {
-        val instruction = findViewById<TextView>(R.id.instruction_text) ?: return
-        instruction.setText(
+    /** Offers tapping only while a tap can pay: the symbol under the QR, and its description. */
+    private fun showTapOption(canTap: Boolean) {
+        this.canTap = canTap
+        findViewById<View>(R.id.qr_card)?.contentDescription = getString(
             if (canTap) R.string.payment_request_instruction_scan_or_tap
             else R.string.payment_request_instruction_scan
         )
+        updateTapHint()
+    }
+
+    /**
+     * Shows the tap to pay symbol while a tap can pay and no card attempt has bitcoin locked.
+     * Once the QR is up, it pulses once; it never pulses again, even after the screen resumes.
+     */
+    private fun updateTapHint() {
+        val hint = findViewById<View>(R.id.tap_to_pay_hint) ?: return
+        val shown = canTap && !cardPaymentReviewRequired
+        hint.visibility = if (shown) View.VISIBLE else View.INVISIBLE
+        if (shown && hasShownUnifiedQr) (hint as? TapToPayHintView)?.pulseOnce()
     }
 
     private fun refreshWaitingStatus() {
@@ -1315,9 +1335,13 @@ class PaymentRequestActivity : AppCompatActivity() {
         if (hasTerminalOutcome) return
         val unifiedUri = unifiedPaymentRequest() ?: return
         try {
-            // Square modules keep this denser, multi-method QR readable.
+            // Solid rounded modules: soft like the rest of the app, still readable at this density.
             unifiedQrImageView.setImageBitmap(
-                QrCodeGenerator.generate(unifiedUri, 1024, roundedDots = false),
+                QrCodeGenerator.generate(
+                    unifiedUri,
+                    1024,
+                    style = QrCodeGenerator.ModuleStyle.ROUNDED,
+                ),
             )
             val firstReveal = !hasShownUnifiedQr
             hasShownUnifiedQr = true
@@ -1348,6 +1372,7 @@ class PaymentRequestActivity : AppCompatActivity() {
             if (tabManager.getCurrentTab() == PaymentTabManager.PaymentTab.UNIFIED) {
                 setHceToUnified()
             }
+            if (firstReveal) updateTapHint()
         } catch (error: Exception) {
             Log.e(TAG, "Error generating unified payment QR", error)
         }
@@ -1692,9 +1717,8 @@ class PaymentRequestActivity : AppCompatActivity() {
         val available = paymentUnit.equals("sat", ignoreCase = true) &&
             StripeTerminalManager.isDeviceSupported(this) &&
             StripeCardSettings.getInstance(this).isReady()
-        val visibility = if (available) View.VISIBLE else View.GONE
-        cardPayButton.visibility = visibility
-        cardMessageText.visibility = visibility
+        cardPayButton.visibility = if (available) View.VISIBLE else View.GONE
+        cardMessageText.isVisible = available && cardMessageText.text.isNotEmpty()
         // Without the card button there is no way to check on an attempt, so bitcoin stays on offer.
         if (!available) return
 
@@ -1805,7 +1829,7 @@ class PaymentRequestActivity : AppCompatActivity() {
         val locked = cardPaymentReviewRequired
         val bitcoin = if (locked) View.INVISIBLE else View.VISIBLE
         findViewById<View>(R.id.qr_card)?.visibility = bitcoin
-        findViewById<View>(R.id.instruction_text)?.visibility = bitcoin
+        updateTapHint()
         if (::shareButton.isInitialized) shareButton.visibility = bitcoin
         refreshQrBrightness()
         if (locked) {
@@ -2065,7 +2089,7 @@ class PaymentRequestActivity : AppCompatActivity() {
         isCardCollecting = true
         isCardTapScreenLaunched = false
         NdefHostCardEmulationService.getInstance()?.clearPaymentRequest()
-        cardMessageText.text = ""
+        setCardMessage("")
         cardPayButton.isEnabled = false
         cardPayButton.alpha = 1f
         cardPayButton.text = getString(labelRes)
@@ -2130,6 +2154,12 @@ class PaymentRequestActivity : AppCompatActivity() {
         ViewCompat.requestApplyInsets(nfcAnimationContainer)
     }
 
+    /** The message above the card button takes no room until there is something to say. */
+    private fun setCardMessage(message: CharSequence) {
+        cardMessageText.text = message
+        cardMessageText.isVisible = message.isNotEmpty() && cardPayButton.isVisible
+    }
+
     /**
      * The card attempt ended without a charge and [message] says what happened. Bitcoin is on
      * offer again unless the attempt's outcome is unknown. [showAction] is false for problems
@@ -2146,7 +2176,7 @@ class PaymentRequestActivity : AppCompatActivity() {
             isCardCollecting = false
             if (!hasTerminalOutcome) publishHcePaymentRequest()
         }
-        cardMessageText.text = message
+        setCardMessage(message)
         cardPayButton.setIconResource(R.drawable.ic_card)
         cardPayButton.isEnabled = showAction && !hasTerminalOutcome
         cardPayButton.alpha = if (cardPayButton.isEnabled) 1f else DISABLED_ALPHA

@@ -92,7 +92,7 @@ class PaymentRequestActivityOfflineStatusTest {
     }
 
     @Test
-    fun `NFC changes update the scan instruction and the NFC pill opens settings`() {
+    fun `NFC changes hide the tap symbol, update the QR description, and the NFC pill opens settings`() {
         val online = MutableStateFlow(true)
         whenever(monitor.isOnline).thenReturn(online)
         val nfcOff = ReflectionHelpers.getStaticField<MutableStateFlow<Boolean>>(
@@ -103,20 +103,23 @@ class PaymentRequestActivityOfflineStatusTest {
         )
         val controller = Robolectric.buildActivity(PaymentRequestActivity::class.java).create().start()
         val checkout = controller.get()
-        val instruction = checkout.findViewById<TextView>(R.id.instruction_text)
+        val qr = checkout.findViewById<View>(R.id.qr_card)
+        val tapHint = checkout.findViewById<View>(R.id.tap_to_pay_hint)
         val pill = checkout.findViewById<View>(R.id.offline_pill)
         try {
             nfcOff.value = true
             strip.value = OfflineStripView.Mode.NFC_OFF
             shadowOf(checkout.mainLooper).idle()
-            assertEquals(activity.getString(R.string.payment_request_instruction_scan), instruction.text)
+            assertEquals(View.INVISIBLE, tapHint.visibility)
+            assertEquals(activity.getString(R.string.payment_request_instruction_scan), qr.contentDescription)
             pill.performClick()
             assertEquals(Settings.ACTION_NFC_SETTINGS, shadowOf(checkout).nextStartedActivity.action)
 
             nfcOff.value = false
             strip.value = null
             shadowOf(checkout.mainLooper).idle()
-            assertEquals(activity.getString(R.string.payment_request_instruction_scan_or_tap), instruction.text)
+            assertEquals(View.VISIBLE, tapHint.visibility)
+            assertEquals(activity.getString(R.string.payment_request_instruction_scan_or_tap), qr.contentDescription)
         } finally {
             controller.stop().destroy()
             nfcOff.value = false
