@@ -26,6 +26,7 @@ import com.electricdreams.numo.util.startActivityForResultCompat
  * - 3-second cooldown after wrong PIN (keypad disabled, countdown shown)
  * - Lockout display when too many attempts
  * - Option to reset via mnemonic
+ * - Optional fingerprint unlock, with the PIN always available as the fallback
  */
 class PinEntryActivity : AppCompatActivity() {
 
@@ -40,6 +41,8 @@ class PinEntryActivity : AppCompatActivity() {
     private lateinit var lockoutResetButton: TextView
     private lateinit var forgotPinButton: TextView
     private lateinit var backButton: ImageButton
+    private lateinit var biometricButton: View
+    private val biometricUnlock: BiometricUnlock = BiometricUnlock.instance
 
     private val enteredPin = StringBuilder()
     private val handler = Handler(Looper.getMainLooper())
@@ -58,6 +61,11 @@ class PinEntryActivity : AppCompatActivity() {
         setupListeners()
         setupCustomization()
         checkLockout()
+        updateBiometricButton()
+        if (savedInstanceState == null) {
+            // Offer the fingerprint straight away; dismissing it leaves the keypad ready.
+            binding.root.post { showBiometricPrompt() }
+        }
     }
 
     private fun initViews() {
@@ -69,6 +77,7 @@ class PinEntryActivity : AppCompatActivity() {
         lockoutResetButton = binding.lockoutResetButton
         forgotPinButton = binding.forgotPinButton
         backButton = binding.backButton
+        biometricButton = binding.biometricButton
 
         val titleView = binding.title
         val subtitleView = binding.subtitle
@@ -124,6 +133,42 @@ class PinEntryActivity : AppCompatActivity() {
         lockoutResetButton.setOnClickListener {
             openPinReset()
         }
+
+        biometricButton.setOnClickListener { showBiometricPrompt() }
+    }
+
+    private fun canUseBiometric(): Boolean =
+        pinManager.isBiometricEnabled() &&
+            pinManager.getRemainingLockoutMs() <= 0 &&
+            biometricUnlock.status(this) == BiometricUnlock.Status.AVAILABLE
+
+    private fun updateBiometricButton() {
+        biometricButton.visibility = if (canUseBiometric()) View.VISIBLE else View.GONE
+    }
+
+    private fun showBiometricPrompt() {
+        if (isFinishing || !canUseBiometric()) return
+        biometricUnlock.authenticate(
+            activity = this,
+            prompt = BiometricUnlock.Prompt(
+                title = getString(R.string.pin_entry_biometric_prompt_title),
+                subtitle = intent.getStringExtra(EXTRA_SUBTITLE),
+                negativeButton = getString(R.string.pin_entry_biometric_prompt_negative),
+            ),
+            onSuccess = ::onBiometricVerified,
+            onDismissed = {},
+        )
+    }
+
+    private fun onBiometricVerified() {
+        if (isFinishing) return
+        isInputDisabled = true
+        updateConfirmButton()
+        pinDots.showSuccess()
+        handler.postDelayed({
+            setResult(RESULT_PIN_VERIFIED)
+            finish()
+        }, 300)
     }
 
     private fun validatePin() {
@@ -216,6 +261,7 @@ class PinEntryActivity : AppCompatActivity() {
         isInputDisabled = true
         updateConfirmButton()
         lockoutOverlay.visibility = View.VISIBLE
+        biometricButton.visibility = View.GONE
         updateLockoutMessage(remainingMs)
         startLockoutCountdown()
     }
@@ -225,6 +271,7 @@ class PinEntryActivity : AppCompatActivity() {
         updateConfirmButton()
         lockoutOverlay.visibility = View.GONE
         lockoutUpdateRunnable?.let { handler.removeCallbacks(it) }
+        updateBiometricButton()
     }
 
     private fun updateLockoutMessage(remainingMs: Long) {

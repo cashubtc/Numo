@@ -964,6 +964,9 @@
     <string name="pin_entry_try_again_minutes">Try again in %1$d minute%2$s</string>
     <string name="pin_entry_try_again_seconds">Try again in %1$d second%2$s</string>
     <string name="pin_entry_reset_recovery">Reset with Recovery Phrase</string>
+    <string name="pin_entry_use_fingerprint">Use fingerprint</string>
+    <string name="pin_entry_biometric_prompt_title">Unlock with fingerprint</string>
+    <string name="pin_entry_biometric_prompt_negative">Use PIN</string>
 
     <!-- PIN Reset Screen -->
     <string name="pin_reset_title">Reset PIN</string>
