@@ -83,7 +83,8 @@ Use quotes around the class and method name. If the method uses Kotlin backticks
 ## 5. Architecture & Best Practices
 
 ### Design
-- Before building or changing UI, read `DESIGN.md` and `.impeccable/design.json`.
+- Before building or changing UI, read `DESIGN.md`. Colours, spacing and type styles live in
+  `app/src/main/res/values/` (`colors.xml`, `dimens.xml`, `styles.xml`, `themes.xml`).
 
 ### UI & View Binding
 - **ViewBinding:** Enabled (`viewBinding = true`).

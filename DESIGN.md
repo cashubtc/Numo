@@ -1,16 +1,17 @@
 # Numo design rules
 
-Rules learned from design reviews with the maintainer. The design system itself (colours, type
-roles, tokens, motion curves) lives in `.impeccable/design.json`. Read both before building or
-changing UI. A why marked *inferred* was not stated by the maintainer; treat it as a best guess.
+Rules learned from design reviews with the maintainer. Read them before building or changing UI.
+The tokens themselves (colours, spacing, type styles) live in `app/src/main/res/values/`:
+`colors.xml`, `dimens.xml`, `styles.xml` and `themes.xml`. A why marked *inferred* was not
+stated by the maintainer; treat it as a best guess.
 
 ## Spacing & layout
 
 - **On a screen where the customer scans a QR to pay, the amount and its fiat line sit at the top
-  as the headline, above the QR. The tap to pay icon goes below the QR.** This extends
-  "The Amount Is the Headline Rule" in `.impeccable/design.json`. It does not apply to the tap
-  overlay or the result screens, which keep the total at the bottom, where Stripe's tap screen
-  puts it.
+  as the headline, above the QR. The tap to pay icon goes below the QR.** On any payment screen
+  the amount outranks every other word, and the labels around it are quieter and at least two
+  type sizes smaller. The top placement does not apply to the tap overlay or the result screens,
+  which keep the total at the bottom, where Stripe's tap screen puts it.
   Why (*inferred*): the customer checks what they are paying before they pay, so the screen reads
   in that order.
   <!-- 2026-12-05: "are you recommend amount first? i am" -->
