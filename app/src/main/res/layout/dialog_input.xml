@@ -12,54 +12,45 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <!-- Close Button (top-left) -->
-
-        <ImageButton
-            android:id="@+id/close_button"
-            android:layout_width="@dimen/icon_size_large"
-            android:layout_height="@dimen/icon_size_large"
-            android:layout_marginStart="@dimen/space_s"
-            android:layout_marginTop="@dimen/space_s"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/common_close"
-            android:padding="@dimen/space_m"
-            android:src="@drawable/ic_close"
-            app:tint="@color/color_text_secondary" />
-
-        <!-- Title -->
-
-        <TextView
-            android:id="@+id/dialog_title"
-            style="@style/Text.DialogTitle"
+        <!-- Header: close at the start and the title centered over a divider, as every Numo sheet -->
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="@dimen/space_xl"
-            android:layout_marginTop="@dimen/space_xs"
-            android:text="@string/dialog_input_title_default"
-            tools:text="Edit Threshold" />
+            android:layout_height="@dimen/top_bar_height"
+            android:paddingHorizontal="@dimen/space_xs">
 
-        <!-- Description (optional) -->
+            <ImageButton
+                android:id="@+id/close_button"
+                android:layout_width="@dimen/icon_size_large"
+                android:layout_height="@dimen/icon_size_large"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/common_close"
+                android:padding="@dimen/space_m"
+                android:src="@drawable/ic_close"
+                app:tint="@color/color_text_secondary"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
 
-        <TextView
-            android:id="@+id/dialog_description"
-            style="@style/Text.DialogSubtitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="@dimen/space_xl"
-            android:layout_marginTop="@dimen/space_xs"
-            android:text="@string/dialog_input_description_default"
-            android:lineSpacingMultiplier="1.3"
-            android:visibility="gone"
-            tools:visibility="visible"
-            tools:text="Auto-withdraw triggers when balance exceeds this." />
+            <TextView
+                android:id="@+id/dialog_title"
+                style="@style/Text.Title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:paddingHorizontal="@dimen/space_3xl"
+                android:text="@string/dialog_input_title_default"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
 
-        <!-- Divider -->
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:layout_marginTop="@dimen/space_l"
-            android:layout_marginHorizontal="@dimen/space_xl"
             android:background="@color/color_divider" />
 
         <!-- Content Section -->
@@ -70,6 +61,18 @@
             android:orientation="vertical"
             android:paddingHorizontal="@dimen/margin_screen_horizontal"
             android:paddingTop="@dimen/margin_screen_horizontal">
+
+            <!-- Description (optional) -->
+            <TextView
+                android:id="@+id/dialog_description"
+                style="@style/Text.SheetBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_l"
+                android:text="@string/dialog_input_description_default"
+                android:visibility="gone"
+                tools:visibility="visible"
+                tools:text="Auto-withdraw triggers when balance exceeds this." />
 
             <!-- Input Field Container -->
 

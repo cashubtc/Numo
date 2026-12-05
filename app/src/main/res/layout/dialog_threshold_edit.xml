@@ -10,8 +10,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="@string/auto_withdraw_threshold_subtitle"
-        android:textAppearance="@style/Text.Body"
-        android:textColor="@color/color_text_secondary"
+        style="@style/Text.SheetBody"
         android:layout_marginBottom="@dimen/space_l" />
 
     <com.google.android.material.textfield.TextInputLayout

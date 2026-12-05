@@ -54,6 +54,7 @@ class MintDiscoveryBottomSheet : BottomSheetDialogFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        view.findViewById<View>(R.id.close_button).setOnClickListener { dismiss() }
         view.findViewById<View>(R.id.discovery_retry_button).setOnClickListener {
             discover(view)
         }

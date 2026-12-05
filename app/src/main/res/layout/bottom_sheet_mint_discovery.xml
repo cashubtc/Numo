@@ -5,11 +5,44 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
+    <!-- Header: close at the start and the title centered over a divider, as every Numo sheet -->
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/top_bar_height"
+        android:paddingHorizontal="@dimen/space_xs">
+
+        <ImageButton
+            android:id="@+id/close_button"
+            android:layout_width="@dimen/icon_size_large"
+            android:layout_height="@dimen/icon_size_large"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/common_close"
+            android:padding="@dimen/space_m"
+            android:src="@drawable/ic_close"
+            app:tint="@color/color_text_secondary"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <TextView
+            style="@style/Text.Title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingHorizontal="@dimen/space_3xl"
+            android:text="@string/mint_discovery_title"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
     <View
-        android:layout_width="36dp"
-        android:layout_height="4dp"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginTop="@dimen/space_m"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
         android:background="@color/color_divider" />
 
     <TextView
@@ -17,16 +50,8 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/margin_screen_horizontal"
         android:paddingHorizontal="@dimen/space_xl"
-        android:text="@string/mint_discovery_title"
-        android:textAppearance="@style/Text.DialogTitle" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/space_s"
-        android:paddingHorizontal="@dimen/space_xl"
         android:text="@string/mint_discovery_subtitle"
-        android:textAppearance="@style/Text.DialogSubtitle" />
+        style="@style/Text.SheetBody" />
 
     <com.google.android.material.textfield.TextInputLayout
         style="@style/Widget.Numo.TextInputLayout.OutlinedBox"
@@ -76,7 +101,7 @@
                 android:layout_marginTop="@dimen/space_m"
                 android:gravity="center"
                 android:paddingHorizontal="@dimen/space_xl"
-                android:textAppearance="@style/Text.Body" />
+                style="@style/Text.SheetBody" />
 
             <LinearLayout
                 android:id="@+id/discovery_list"

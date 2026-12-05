@@ -61,6 +61,7 @@ class AddMintBottomSheet : BottomSheetDialogFragment() {
         val addButton = view.findViewById<Button>(R.id.add_mint_button)
         val scanRow = view.findViewById<View>(R.id.scan_qr_button)
         val discoverRow = view.findViewById<View>(R.id.discover_mints_button)
+        view.findViewById<View>(R.id.close_button).setOnClickListener { dismiss() }
 
         urlInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}

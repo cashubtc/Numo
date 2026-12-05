@@ -62,8 +62,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/dialog_rename_basket_subtitle"
-            android:textAppearance="@style/Text.Body"
-            android:lineSpacingMultiplier="1.3" />
+            style="@style/Text.SheetBody" />
 
         <!-- Input Field -->
         <com.google.android.material.textfield.TextInputLayout
