@@ -162,6 +162,8 @@ class PinEntryActivity : AppCompatActivity() {
 
     private fun onBiometricVerified() {
         if (isFinishing) return
+        // Same as a correct PIN: earlier wrong guesses no longer count toward the lockout.
+        pinManager.resetLockout()
         isInputDisabled = true
         updateConfirmButton()
         pinDots.showSuccess()

@@ -44,7 +44,8 @@ interface BiometricUnlock {
     data class Prompt(val title: String, val subtitle: String?, val negativeButton: String)
 
     companion object {
-        @VisibleForTesting
+        /** The real prompt in the app; tests swap in a fake. */
+        @set:VisibleForTesting
         var instance: BiometricUnlock = AndroidBiometricUnlock
     }
 }
