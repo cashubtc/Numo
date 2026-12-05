@@ -6,6 +6,8 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.electricdreams.numo.R
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -44,5 +46,18 @@ class TextColorThemeTest {
     @Test
     fun `text with no colour of its own still gets the primary ink`() {
         assertEquals(activity.getColor(R.color.color_text_primary), TextView(activity).currentTextColor)
+    }
+
+    @Test
+    fun `a text field's helper line is the same gray as every other caption`() {
+        val field = TextInputLayout(activity).apply {
+            addView(TextInputEditText(context))
+            helperText = "Lightning address"
+        }
+
+        assertEquals(
+            activity.getColor(R.color.color_text_secondary),
+            field.findViewById<TextView>(com.google.android.material.R.id.textinput_helper_text).currentTextColor
+        )
     }
 }
