@@ -93,7 +93,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:textAppearance="@style/Text.Body"
-                    android:textColor="@color/color_text_tertiary"
+                    android:textColor="@color/color_text_secondary"
                     tools:text="₿21,305" />
 
             </LinearLayout>
