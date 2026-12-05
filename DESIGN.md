@@ -56,6 +56,15 @@ changing UI. A why marked *inferred* was not stated by the maintainer; treat it 
   checkout QR still reads. Animated QR frames keep square modules.
   Why: so the QR matches the rest of the app's rounded components.
   <!-- 2026-12-05: "can we add a little roundness to the qr? so it matches the app more" -->
+- **A QR keeps at least four modules of white around it, the quiet zone the QR standard asks
+  for. On a white screen the screen is that margin, so the QR sits flush. On a dark screen the QR
+  sits on a white plate with 16dp of padding: with the code's own one-module margin that is about
+  five modules, and still at least four on the largest (400dp) plate.** `QrCodeGeneratorTest`
+  checks the dark plate.
+  Why: so a scanner can find the code's edges. ZXing stops finding a dense checkout QR on a dark
+  screen once the white around it shrinks to one module.
+  <!-- 2026-12-05: "it also needs a white border, to maximize success", then "let's fix this
+       based on your recomendaiton" (16dp of padding, up from 12dp) -->
 
 ## Interaction
 

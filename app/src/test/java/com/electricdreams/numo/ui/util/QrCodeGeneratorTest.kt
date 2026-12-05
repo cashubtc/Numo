@@ -3,14 +3,17 @@ package com.electricdreams.numo.ui.util
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import com.electricdreams.numo.R
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -65,6 +68,26 @@ class QrCodeGeneratorTest {
     }
 
     @Test
+    @Config(qualifiers = "night")
+    fun `on a dark screen the white plate keeps the standard quiet zone at the largest size`() {
+        val resources = RuntimeEnvironment.getApplication().resources
+        val plate = resources.getDimension(R.dimen.payment_qr_max_size)
+        val padding = resources.getDimension(R.dimen.payment_qr_surface_padding)
+        val bitmap = QrCodeGenerator.generate(
+            unifiedRequest,
+            1024,
+            style = QrCodeGenerator.ModuleStyle.ROUNDED,
+        )
+        // The bitmap's own margin is one module, so its first inked row is one module down.
+        val modulePx = firstInkedRow(bitmap)
+        val moduleOnPlate = (plate - padding * 2) / (bitmap.width / modulePx)
+
+        // Light mode needs no plate: the white screen around the QR is its quiet zone.
+        val quietZone = padding / moduleOnPlate + 1
+        assertTrue("quiet zone is $quietZone modules", quietZone >= STANDARD_QUIET_ZONE)
+    }
+
+    @Test
     fun `square modules still read`() {
         val bitmap = QrCodeGenerator.generate("numo", 512, style = QrCodeGenerator.ModuleStyle.SQUARES)
 
@@ -90,5 +113,10 @@ class QrCodeGeneratorTest {
         return QRCodeReader()
             .decode(BinaryBitmap(HybridBinarizer(source)))
             .text
+    }
+
+    private companion object {
+        /** The light margin, in modules, that the QR standard asks for around a code. */
+        const val STANDARD_QUIET_ZONE = 4f
     }
 }
