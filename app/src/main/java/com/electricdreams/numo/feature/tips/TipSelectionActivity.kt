@@ -38,6 +38,7 @@ import com.electricdreams.numo.core.model.Amount.Currency
 import com.electricdreams.numo.core.util.MintLimitChecker
 import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
+import com.electricdreams.numo.ui.components.repeatWhileHeld
 import android.widget.Toast
 import android.util.Log
 import kotlin.math.roundToLong
@@ -417,10 +418,11 @@ class TipSelectionActivity : AppCompatActivity() {
             val keyText = keyButton.findViewById<TextView>(R.id.key_text)
             keyText.text = key
 
-            keyButton.setOnClickListener {
+            val press = {
                 vibrateKeypad()
                 onKeypadPress(key)
             }
+            if (key == "⌫") keyButton.repeatWhileHeld(press) else keyButton.setOnClickListener { press() }
 
             // Store reference to decimal key
             if (key == ".") {
