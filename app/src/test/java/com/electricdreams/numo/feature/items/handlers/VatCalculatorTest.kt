@@ -1,6 +1,9 @@
 package com.electricdreams.numo.feature.items.handlers
 
 import com.electricdreams.numo.core.model.Amount
+import com.electricdreams.numo.core.model.AssetId
+import com.electricdreams.numo.core.model.AtomicAmount
+import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.core.util.CurrencyManager
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -113,5 +116,15 @@ class VatCalculatorTest {
             vatRate = 20
         )
         assertEquals(100.0, result, 0.001)
+    }
+
+    @Test
+    fun `atomic VAT keeps coarse custom gross authoritative and rounds net half up`() {
+        val points = AssetId.global(UnitId.of("points"))
+        val inclusive = VatCalculator.calculateAtomicAmounts(AtomicAmount(5L, points), 10, priceIncludesVat = true)
+        assertEquals(Triple(5L, 0L, 5L), Triple(inclusive.net.value, inclusive.vat.value, inclusive.gross.value))
+
+        val exclusive = VatCalculator.calculateAtomicAmounts(AtomicAmount(5L, points), 10, priceIncludesVat = false)
+        assertEquals(Triple(5L, 1L, 6L), Triple(exclusive.net.value, exclusive.vat.value, exclusive.gross.value))
     }
 }

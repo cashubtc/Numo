@@ -1,14 +1,20 @@
 package com.electricdreams.numo.feature.items.handlers
 
 import com.electricdreams.numo.core.model.Amount
+import com.electricdreams.numo.core.model.AtomicAmount
 import com.electricdreams.numo.core.model.Item
-import com.electricdreams.numo.core.model.PriceType
+import com.electricdreams.numo.core.model.UnitAmountFormatter
+import com.electricdreams.numo.core.model.UnitDescriptor
+import java.math.BigDecimal
+import java.math.RoundingMode
 
 /**
  * Handles VAT calculations for both fiat and Bitcoin prices.
  * Provides methods for computing net, gross, and VAT amounts.
  */
 object VatCalculator {
+
+    data class AtomicVatAmounts(val net: AtomicAmount, val vat: AtomicAmount, val gross: AtomicAmount)
 
     /**
      * Data class representing the results of a VAT calculation.
@@ -19,6 +25,33 @@ object VatCalculator {
         val vatAmount: String,
         val grossPrice: String
     )
+
+    /** Calculate VAT in atomic units with explicit rounding, returning both net and gross. */
+    fun calculateAtomicAmounts(enteredAmount: AtomicAmount, vatRate: Int, priceIncludesVat: Boolean): AtomicVatAmounts {
+        require(vatRate >= 0) { "VAT rate cannot be negative" }
+        if (vatRate == 0) return AtomicVatAmounts(enteredAmount, AtomicAmount.zero(enteredAmount.asset), enteredAmount)
+
+        val entered = BigDecimal.valueOf(enteredAmount.value)
+        val rateBase = BigDecimal.valueOf(100L + vatRate.toLong())
+        val hundred = BigDecimal.valueOf(100L)
+        val (netValue, grossValue) = if (priceIncludesVat) {
+            entered.multiply(hundred).divide(rateBase, 0, RoundingMode.HALF_UP).longValueExact() to enteredAmount.value
+        } else {
+            enteredAmount.value to entered.multiply(rateBase).divide(hundred, 0, RoundingMode.HALF_UP).longValueExact()
+        }
+        val a = enteredAmount.asset
+        return AtomicVatAmounts(AtomicAmount(netValue, a), AtomicAmount(Math.subtractExact(grossValue, netValue), a), AtomicAmount(grossValue, a))
+    }
+
+    fun calculateAtomicBreakdown(
+        enteredAmount: AtomicAmount, descriptor: UnitDescriptor, vatRate: Int, priceIncludesVat: Boolean,
+    ): VatBreakdown {
+        val amounts = calculateAtomicAmounts(enteredAmount, vatRate, priceIncludesVat)
+        return VatBreakdown(
+            UnitAmountFormatter.format(amounts.net, descriptor), "VAT ($vatRate%)",
+            UnitAmountFormatter.format(amounts.vat, descriptor), UnitAmountFormatter.format(amounts.gross, descriptor),
+        )
+    }
 
     /**
      * Calculates VAT breakdown for a fiat price.

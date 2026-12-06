@@ -2,6 +2,7 @@ package com.electricdreams.numo.feature.autowithdraw
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.electricdreams.numo.core.model.TipAmountCalculator
 import com.electricdreams.numo.core.util.LightningAddressManager
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -211,6 +212,7 @@ class AutoWithdrawSettingsManager private constructor(private val context: Conte
      */
     fun calculateWithdrawAmount(mintUrl: String, currentBalance: Long): Long {
         val settings = getMintSettings(mintUrl)
-        return (currentBalance * settings.withdrawPercentage / 100)
+        require(settings.withdrawPercentage in MIN_WITHDRAW_PERCENTAGE..MAX_WITHDRAW_PERCENTAGE)
+        return TipAmountCalculator.percentageTip(currentBalance, settings.withdrawPercentage)
     }
 }

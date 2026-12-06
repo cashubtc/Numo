@@ -16,6 +16,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
+import org.json.JSONArray
+import org.json.JSONObject
 import org.robolectric.RobolectricTestRunner
 import java.lang.reflect.Field
 
@@ -33,6 +35,8 @@ class SavedBasketManagerTest {
         // Ensure clean state
         val prefs = context.getSharedPreferences("saved_baskets", Context.MODE_PRIVATE)
         prefs.edit().clear().apply()
+        CurrencyManager.getInstance(context).setPreferredCurrency(CurrencyManager.CURRENCY_USD)
+        MintManager.getInstance(context).setPreferredUnit("sat")
         
         savedBasketManager = SavedBasketManager.getInstance(context)
     }
@@ -68,6 +72,22 @@ class SavedBasketManagerTest {
         val loaded = savedBasketManager.getBasket(saved.id)
         assertNotNull(loaded)
         assertEquals("Pizza", loaded?.items?.get(0)?.item?.name)
+    }
+
+    @Test
+    fun `saved basket takes an immutable unit aware item snapshot`() {
+        val basketManager = mock<BasketManager>()
+        val source = Item(name = "Coffee", price = 2.5)
+        whenever(basketManager.getBasketItems()).thenReturn(listOf(BasketItem(source, 1)))
+
+        val saved = savedBasketManager.saveCurrentBasket("Table", basketManager)
+        source.name = "Changed"
+        source.price = 99.0
+
+        val snapshot = saved.items.single().item
+        assertEquals("Coffee", snapshot.name)
+        assertEquals("usd", snapshot.priceUnit)
+        assertEquals(250L, snapshot.priceAtomic)
     }
 
     @Test
@@ -143,5 +163,40 @@ class SavedBasketManagerTest {
         
         assertEquals(1, newManager.getSavedBaskets().size)
         assertEquals("Persist", newManager.getSavedBaskets()[0].items[0].item.name)
+    }
+
+    private fun legacyBasketJson(id: String, status: String, quantity: Int, item: JSONObject) = JSONObject()
+        .put("id", id).put("status", status).put("createdAt", 1L).put("updatedAt", 1L)
+        .put("items", JSONArray().put(JSONObject().put("quantity", quantity).put("item", item)))
+
+    @Test
+    fun `active and archived legacy baskets migrate ecash unit gross price and skip corrupt entries`() {
+        CurrencyManager.getInstance(context).setPreferredCurrency("EUR")
+        MintManager.getInstance(context).setPreferredUnit("usd")
+        val item = JSONObject().put("id", "coffee").put("name", "Coffee")
+            .put("price", Item.calculateNetFromGross(3.99, 20.0))
+            .put("priceType", "FIAT").put("vatEnabled", true).put("vatRate", 20)
+        val prefs = context.getSharedPreferences("saved_baskets", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("baskets", JSONArray().put(legacyBasketJson("invalid", "ACTIVE", 0, item)).put(legacyBasketJson("active", "ACTIVE", 2, item)).toString())
+            .putString("archived_baskets", JSONArray().put(legacyBasketJson("paid", "PAID", 2, item)).toString())
+            .commit()
+        resetSingleton()
+        val migrated = SavedBasketManager.getInstance(context)
+        assertEquals(listOf("active"), migrated.getSavedBaskets().map { it.id })
+        for (saved in migrated.getSavedBaskets() + migrated.getArchivedBaskets()) {
+            assertEquals("usd", saved.items.single().item.priceUnit)
+            assertEquals(798L, saved.items.single().getGrossAtomicAmount("EUR").value)
+        }
+        val persisted = prefs.getString("baskets", "").orEmpty()
+        assertTrue(persisted.contains("\"priceUnit\":\"usd\""))
+        assertTrue(persisted.contains("\"grossPriceAtomic\":399"))
+        MintManager.getInstance(context).setPreferredUnit("eur")
+        resetSingleton()
+        val reloaded = SavedBasketManager.getInstance(context)
+        for (saved in reloaded.getSavedBaskets() + reloaded.getArchivedBaskets()) {
+            assertEquals("usd", saved.items.single().item.priceUnit)
+            assertEquals(399L, saved.items.single().item.grossPriceAtomic)
+        }
     }
 }

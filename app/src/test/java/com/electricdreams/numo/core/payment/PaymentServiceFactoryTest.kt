@@ -44,6 +44,7 @@ class PaymentServiceFactoryTest {
 
         val service = PaymentServiceFactory.create(context)
         assertTrue(service is BTCPayPaymentService)
+        assertTrue(PaymentServiceFactory.create(context, "points") is LocalPaymentService)
     }
 
     @Test

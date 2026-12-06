@@ -2,6 +2,7 @@ package com.electricdreams.numo.core.payment
 
 import android.content.Context
 import com.electricdreams.numo.core.cashu.CashuWalletManager
+import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.core.payment.impl.BTCPayPaymentService
 import com.electricdreams.numo.core.payment.impl.LocalPaymentService
 import com.electricdreams.numo.core.prefs.PreferenceStore
@@ -16,10 +17,14 @@ import com.electricdreams.numo.core.util.MintManager
  */
 object PaymentServiceFactory {
 
-    fun create(context: Context): IPaymentService {
+    /** Non-sat payments stay on local Cashu because BTCPay's API is sat-denominated. */
+    fun create(
+        context: Context,
+        paymentUnit: String = MintManager.getInstance(context).getPreferredUnit(),
+        issuerScope: String? = null,
+    ): IPaymentService {
         val prefs = PreferenceStore.app(context)
-
-        if (prefs.getBoolean("btcpay_enabled", false)) {
+        if (UnitId.of(paymentUnit).isSat && prefs.getBoolean("btcpay_enabled", false)) {
             val config = BTCPayConfig(
                 serverUrl = prefs.getString("btcpay_server_url") ?: "",
                 apiKey = prefs.getString("btcpay_api_key") ?: "",

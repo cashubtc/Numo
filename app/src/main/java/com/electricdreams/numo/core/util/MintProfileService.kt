@@ -36,6 +36,7 @@ class MintProfileService private constructor(context: Context) {
         val displayName: String?,
         val iconCached: Boolean,
         val errorType: ErrorType? = null,
+        val supportedUnits: Set<String>? = null,
     )
 
     companion object {
@@ -214,6 +215,10 @@ class MintProfileService private constructor(context: Context) {
             Log.d("MintProfileService", "Skipped storing mint info in cache for $normalizedUrl (storeInCache=false)")
         }
 
+        // NUT-01/NUT-02 are authoritative for keyset units; failed discovery stays unknown.
+        val supportedUnits = (fetchUnitsEndpoint("$normalizedUrl/v1/keysets") ?: fetchUnitsEndpoint("$normalizedUrl/v1/keys"))
+            ?.also { mintManager.setMintUnits(normalizedUrl, it) }
+
         var iconCached = false
         if (!iconUrl.isNullOrBlank()) {
             iconCached = MintIconCache.downloadAndCacheIcon(normalizedUrl, iconUrl) != null
@@ -225,6 +230,7 @@ class MintProfileService private constructor(context: Context) {
             displayName = displayName,
             iconCached = iconCached,
             errorType = null,
+            supportedUnits = supportedUnits,
         )
     }
 
@@ -266,6 +272,21 @@ class MintProfileService private constructor(context: Context) {
                 NetworkMintInfoResult(infoJson = null, errorType = ErrorType.NETWORK)
             }
         }
+
+    private fun fetchUnitsEndpoint(url: String): Set<String>? = try {
+        client.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
+            val body = response.takeIf { it.isSuccessful }?.body?.string()?.takeIf { it.isNotBlank() } ?: return null
+            val keysets = JSONObject(body).optJSONArray("keysets") ?: return null
+            buildSet {
+                for (i in 0 until keysets.length()) {
+                    keysets.optJSONObject(i)?.optString("unit", "")?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+                }
+            }
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "Mint unit discovery failed for $url", e)
+        null
+    }
 
     private fun canonicalizeMintInfoJson(raw: JSONObject): JSONObject {
         val result = JSONObject()

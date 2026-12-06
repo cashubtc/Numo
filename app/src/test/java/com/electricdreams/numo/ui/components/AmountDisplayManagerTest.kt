@@ -3,11 +3,17 @@ package com.electricdreams.numo.ui.components
 import android.content.Context
 import android.widget.Button
 import android.widget.TextView
+import android.widget.LinearLayout
 import android.view.View
 import com.electricdreams.numo.R
+import com.electricdreams.numo.core.model.AssetId
+import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.core.util.CurrencyManager
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import org.junit.Before
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mock
@@ -230,5 +236,29 @@ class AmountDisplayManagerTest {
         // 1000 sats = 100 JPY (at 10M JPY/BTC)
         assert(fiatInput.toString() == "100")
         assert(manager.isUsdInputMode)
+    }
+
+    @Test
+    fun `custom charge keeps atomic amount hides conversion row and restores it for sats`() {
+        val secondary = TextView(realContext)
+        val container = LinearLayout(realContext).apply { id = R.id.secondary_amount_container; addView(secondary) }
+        manager = AmountDisplayManager(mockContext, amountDisplay, secondary, switchCurrencyButton, submitButton, bitcoinPriceWorker)
+        val points = AssetId.mintScoped(UnitId.of("points"), "https://mint.example")
+        manager.setChargeAsset(points)
+        manager.initializeInputMode()
+        manager.updateDisplay(StringBuilder("42"), StringBuilder(), AmountDisplayManager.AnimationType.NONE)
+
+        verify(amountDisplay).text = "42 POINTS"
+        assertEquals(42L, manager.requestedAmount)
+        assertEquals(points, manager.getChargeAsset())
+        assertFalse(manager.canSwitchToUsd())
+        assertEquals(View.GONE to View.GONE, container.visibility to secondary.visibility)
+        assertFalse(container.isClickable || container.isFocusable)
+
+        manager.setChargeAsset(AssetId.global(UnitId.SAT))
+        manager.updateDisplay(StringBuilder("1000"), StringBuilder(), AmountDisplayManager.AnimationType.NONE)
+        assertEquals(View.VISIBLE to View.VISIBLE, container.visibility to secondary.visibility)
+        assertEquals("¥100", secondary.text.toString())
+        assertTrue(container.isClickable && container.isFocusable)
     }
 }

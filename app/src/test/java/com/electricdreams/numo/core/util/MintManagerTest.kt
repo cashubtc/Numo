@@ -2,8 +2,16 @@ package com.electricdreams.numo.core.util
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.electricdreams.numo.core.cashu.CashuWalletManager
+import com.electricdreams.numo.core.model.AssetId
+import com.electricdreams.numo.core.model.UnitId
+import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -199,5 +207,65 @@ class MintManagerTest {
         val raw = "  mint.test.com/  "
         mintManager.addMint(raw)
         assertTrue(mintManager.isMintAllowed("https://mint.test.com"))
+    }
+
+    @Test
+    fun `supported units aggregate across mints and honor legacy sat and explicit empty metadata`() {
+        val mintA = "https://mint-a.example"
+        val mintB = "https://mint-b.example"
+        mintManager.addMint(mintA)
+        mintManager.addMint(mintB)
+        assertTrue(mintManager.mintSupportsUnit(mintA, "sat"))
+        assertFalse(mintManager.mintSupportsUnit(mintA, "points"))
+
+        mintManager.setMintUnits(mintA, listOf("points"))
+        assertTrue(mintManager.getSupportedUnits().contains(UnitId.SAT))
+        assertTrue(mintManager.getSupportedChargeAssets().contains(AssetId.global(UnitId.SAT)))
+
+        mintManager.setMintUnits(mintA, listOf("SAT", "points", "auth"))
+        mintManager.setMintUnits(mintB, listOf("usd", "POINTS"))
+        assertEquals(listOf("points", "sat", "usd"), mintManager.getSupportedUnits().map { it.value })
+        assertEquals(listOf(mintA, mintB), mintManager.getMintsSupportingUnit("points").sorted())
+        assertFalse(mintManager.mintSupportsUnit(mintA, "usd"))
+        val chargeAssets = mintManager.getSupportedChargeAssets()
+        assertTrue(chargeAssets.contains(AssetId.global(UnitId.SAT)))
+        assertTrue(chargeAssets.contains(AssetId.mintScoped(UnitId.of("points"), mintA)))
+        assertTrue(chargeAssets.contains(AssetId.mintScoped(UnitId.of("points"), mintB)))
+
+        mintManager.getAllowedMints().forEach { mintManager.setMintUnits(it, emptyList()) }
+        assertTrue(mintManager.getSupportedUnits().isEmpty())
+        assertTrue(mintManager.getSupportedChargeAssets().isEmpty())
+    }
+
+    @Test
+    fun `capability cache parses melt-only refreshes disabled methods and filters payment mints`() = runTest {
+        ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", null)
+        mintManager.setMintChangeListener(null)
+
+        val meltOnly = "https://melt-only.example"
+        mintManager.setMintInfo(meltOnly, """{"nuts":{"5":{"methods":[{"method":"bolt11","unit":"points","min_amount":null,"max_amount":100}],"disabled":false}}}""")
+        val meltCaps = mintManager.getMintCapabilities(meltOnly)
+        assertNotNull(meltCaps.find(UnitId.of("points"), MintOperation.MELT, "bolt11"))
+        assertNull(meltCaps.find(UnitId.of("points"), MintOperation.MINT, "bolt11"))
+
+        MockWebServer().use { server ->
+            server.start()
+            val mint = server.url("/").toString().removeSuffix("/")
+            mintManager.setMintInfo(mint, """{"nuts":{"4":{"methods":[{"method":"bolt11","unit":"sat"}]}}}""")
+            server.enqueue(MockResponse().setBody("""{"nuts":{"4":{"disabled":true,"methods":[]}}}"""))
+            server.enqueue(MockResponse().setBody("""{"keysets":[{"unit":"sat"}]}"""))
+            val limits = mintManager.getMintLimits(mint, context, forceRefresh = true)
+            assertNotNull(limits)
+            assertNull(MintCapabilities(mint, limits).find(UnitId.SAT, MintOperation.MINT, "bolt11"))
+            assertNull(mintManager.getCachedCapabilities(mint).find(UnitId.SAT, MintOperation.MINT, "bolt11"))
+        }
+
+        val preferred = "https://preferred.example"
+        val destination = "https://destination.example"
+        mintManager.setMintInfo(preferred, """{"nuts":{"4":{"methods":[{"method":"bolt12","unit":"usd"}]},"5":{"methods":[{"method":"bolt11","unit":"usd"}]}}}""")
+        mintManager.setMintInfo(destination, """{"nuts":{"4":{"methods":[{"method":"bolt11","unit":"usd"}]}}}""")
+        val usd = UnitId.of("usd")
+        assertEquals(destination, mintManager.findPaymentMint(usd, MintOperation.MINT, "bolt11", listOf(preferred, destination), preferred)?.mintUrl)
+        assertNull(mintManager.findPaymentMint(usd, MintOperation.MINT, "bolt11", listOf(preferred), preferred))
     }
 }

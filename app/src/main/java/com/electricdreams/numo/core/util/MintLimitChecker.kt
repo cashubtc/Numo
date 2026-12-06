@@ -2,6 +2,50 @@ package com.electricdreams.numo.core.util
 
 import android.util.Log
 import com.electricdreams.numo.core.cashu.CashuWalletManager
+import com.electricdreams.numo.core.model.UnitId
+import java.util.Locale
+
+enum class MintOperation { MINT, MELT }
+
+/** One enabled payment route advertised by a particular mint. Amounts use its atomic unit. */
+data class MintCapability(
+    val mintUrl: String,
+    val unit: UnitId,
+    val operation: MintOperation,
+    val method: String,
+    val minAmount: Long?,
+    val maxAmount: Long?,
+) {
+    fun allowsAmount(amount: Long): Boolean = amount >= 0 &&
+        (minAmount == null || minAmount <= 0 || amount >= minAmount) &&
+        (maxAmount == null || maxAmount <= 0 || amount <= maxAmount)
+}
+
+/** NUT-04 and NUT-05 capabilities. Unit display categories never imply method support. */
+class MintCapabilities(
+    private val mintUrl: String,
+    private val limits: CashuWalletManager.MintLimits?,
+) {
+    fun find(unit: UnitId, operation: MintOperation, method: String): MintCapability? {
+        if (unit.isReserved) return null
+        val methodId = canonicalMethod(method)
+        if (!METHOD_PATTERN.matches(methodId)) return null
+        val methods = if (operation == MintOperation.MINT) limits?.mintMethods else limits?.meltMethods
+        val settings = methods?.firstOrNull {
+            !it.disabled && UnitId.ofOrNull(it.unit) == unit && canonicalMethod(it.method) == methodId
+        } ?: return null
+        return MintCapability(mintUrl, unit, operation, methodId, settings.minAmount, settings.maxAmount)
+    }
+
+    companion object {
+        const val BOLT11 = "bolt11"
+        private val METHOD_PATTERN = Regex("[a-z0-9_-]+")
+        private val LEGACY_METHOD = Regex("org\\.cashudevkit\\.PaymentMethod[$](Bolt11|Bolt12)@[0-9a-fA-F]+")
+
+        internal fun canonicalMethod(method: String): String =
+            (LEGACY_METHOD.matchEntire(method)?.groupValues?.get(1) ?: method).lowercase(Locale.ROOT)
+    }
+}
 
 object MintLimitChecker {
 
@@ -34,8 +78,6 @@ object MintLimitChecker {
      * @param preferredUnit The unit to check against
      */
     fun checkMintLimitsWithTip(amount: Long, tipAmount: Long, mintLimits: CashuWalletManager.MintLimits?, preferredUnit: String = "sat"): LimitCheckResult {
-        val totalAmount = amount + tipAmount
-        
         if (mintLimits == null) {
             return LimitCheckResult(
                 isValid = true,
@@ -46,16 +88,13 @@ object MintLimitChecker {
             )
         }
 
-        val bolt11Method = mintLimits.mintMethods.find { method ->
-            val methodStr = method.method
-            val unitStr = method.unit
-            val methodMatch = methodStr.equals("bolt11", ignoreCase = true) ||
-                methodStr.contains("Bolt11") || methodStr.contains("bolt11")
-            val unitMatch = unitStr.equals(preferredUnit, ignoreCase = true)
-            methodMatch && unitMatch
+        val expectedUnit = UnitId.ofUsableOrNull(preferredUnit) ?: run {
+            Log.e(TAG, "Cannot check mint limits for invalid unit: $preferredUnit")
+            return LimitCheckResult(false, null, null, LimitType.DISABLED, false)
         }
+        val bolt11Method = MintCapabilities("", mintLimits).find(expectedUnit, MintOperation.MINT, MintCapabilities.BOLT11)
 
-        if (bolt11Method == null || bolt11Method.disabled) {
+        if (bolt11Method == null) {
             return LimitCheckResult(
                 isValid = true,
                 minAmount = null,
@@ -63,6 +102,16 @@ object MintLimitChecker {
                 limitType = LimitType.NONE,
                 isBolt11Supported = false
             )
+        }
+
+        if (amount < 0L || tipAmount < 0L) {
+            return LimitCheckResult(false, bolt11Method.minAmount, bolt11Method.maxAmount, LimitType.MIN)
+        }
+        val totalAmount = try {
+            Math.addExact(amount, tipAmount)
+        } catch (e: ArithmeticException) {
+            Log.e(TAG, "Payment amount overflow for unit $expectedUnit", e)
+            return LimitCheckResult(false, bolt11Method.minAmount, bolt11Method.maxAmount, LimitType.MAX)
         }
 
         val minLimit = bolt11Method.minAmount

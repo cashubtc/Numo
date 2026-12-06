@@ -13,6 +13,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.lang.reflect.Field
@@ -32,6 +34,10 @@ class ItemManagerTest {
         // Ensure clean state
         val prefs = context.getSharedPreferences("ItemManagerPrefs", Context.MODE_PRIVATE)
         prefs.edit().clear().apply()
+
+        MintManager.getInstance(context).setPreferredUnit("sat")
+        // Sat wallets use the local fiat currency for legacy catalog prices.
+        CurrencyManager.getInstance(context).setPreferredCurrency(CurrencyManager.CURRENCY_USD)
         
         itemManager = ItemManager.getInstance(context)
     }
@@ -150,6 +156,33 @@ class ItemManagerTest {
         assertEquals(99.99, loaded.price, 0.001)
         assertTrue(loaded.vatEnabled)
         assertEquals(20, loaded.vatRate)
+        assertEquals("usd", loaded.priceUnit)
+        assertEquals(9_999L, loaded.priceAtomic)
+    }
+
+    @Test
+    fun `custom unit persists legacy migration preserves active ecash unit and corrupt items are skipped`() {
+        itemManager.addItem(Item(name = "Loyalty item", priceType = PriceType.FIAT, priceUnit = "POINTS", priceAtomic = 75L, priceIssuerScope = "https://mint.example"))
+        resetSingleton()
+        val custom = ItemManager.getInstance(context).getAllItems().single()
+        assertEquals(Triple("points", 75L, "https://mint.example"), Triple(custom.priceUnit, custom.priceAtomic, custom.priceIssuerScope))
+
+        CurrencyManager.getInstance(context).setPreferredCurrency("EUR")
+        MintManager.getInstance(context).setPreferredUnit("usd")
+        val prefs = context.getSharedPreferences("ItemManagerPrefs", Context.MODE_PRIVATE)
+        val corrupt = JSONObject().put("id", "bad").put("name", "Bad").put("price", -1.0).put("priceType", "FIAT")
+        val legacy = JSONObject().put("id", "legacy-usd").put("name", "Coffee")
+            .put("price", Item.calculateNetFromGross(3.99, 20.0))
+            .put("priceType", "FIAT").put("vatEnabled", true).put("vatRate", 20)
+        prefs.edit().putString("items_list", JSONArray().put(corrupt).put(legacy).toString()).commit()
+        resetSingleton()
+        val migrated = ItemManager.getInstance(context).getAllItems().single()
+        assertEquals(Triple("legacy-usd", "usd", 399L), Triple(migrated.id, migrated.priceUnit, migrated.grossPriceAtomic))
+
+        MintManager.getInstance(context).setPreferredUnit("eur")
+        resetSingleton()
+        val reloaded = ItemManager.getInstance(context).getAllItems().single()
+        assertEquals("usd" to 399L, reloaded.priceUnit to reloaded.grossPriceAtomic)
     }
     
     @Test

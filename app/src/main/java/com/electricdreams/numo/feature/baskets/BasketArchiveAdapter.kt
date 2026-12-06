@@ -56,16 +56,7 @@ class BasketArchiveAdapter(
         holder.dateText.text = dateFormat.format(date)
 
         // Total amount
-        val totalText = if (basket.hasMixedPriceTypes()) {
-            val fiat = currencyManager.formatCurrencyAmount(basket.getTotalFiatPrice())
-            val sats = "₿${basket.getTotalSatsPrice()}"
-            "$fiat + $sats"
-        } else if (basket.getTotalSatsPrice() > 0) {
-            "₿${basket.getTotalSatsPrice()}"
-        } else {
-            currencyManager.formatCurrencyAmount(basket.getTotalFiatPrice())
-        }
-        holder.totalText.text = totalText
+        holder.totalText.text = basket.formatTotals(currencyManager.getCurrentCurrency())
 
         // Item count
         val itemCount = basket.getTotalItemCount()

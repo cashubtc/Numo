@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.text.TextUtils
 import android.util.Log
 import com.electricdreams.numo.core.model.Item
 import org.json.JSONArray
@@ -16,7 +15,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.FileReader
 import java.io.IOException
-import java.io.InputStream
 import java.io.OutputStream
 import java.io.OutputStreamWriter
 import java.util.UUID
@@ -32,6 +30,7 @@ class ItemManager private constructor(context: Context) {
         private const val TAG = "ItemManager"
         private const val PREFS_NAME = "ItemManagerPrefs"
         private const val KEY_ITEM_LIST = "items_list"
+        private const val CSV_COLUMN_COUNT = 32
 
         @Volatile
         private var instance: ItemManager? = null
@@ -60,6 +59,7 @@ class ItemManager private constructor(context: Context) {
     private fun loadItems() {
         items.clear()
         val itemsJson = prefs.getString(KEY_ITEM_LIST, "")
+        var migratedLegacyPrice = false
 
         if (!itemsJson.isNullOrEmpty()) {
             try {
@@ -126,12 +126,25 @@ class ItemManager private constructor(context: Context) {
                         if (!obj.isNull("vatRate")) {
                             vatRate = obj.getInt("vatRate")
                         }
+                        if (!obj.isNull("priceUnit")) priceUnit = obj.getString("priceUnit")
+                        if (!obj.isNull("priceAtomic")) priceAtomic = obj.getLong("priceAtomic")
+                        if (!obj.isNull("grossPriceAtomic")) grossPriceAtomic = obj.getLong("grossPriceAtomic")
+                        if (!obj.isNull("priceIssuerScope")) priceIssuerScope = obj.getString("priceIssuerScope")
                     }
 
-                    items.add(item)
+                    try {
+                        migratedLegacyPrice = item.ensureExplicitPrice(MintManager.getActiveCurrencyCode(context)) || migratedLegacyPrice
+                        items.add(item)
+                    } catch (e: RuntimeException) {
+                        Log.e(TAG, "Skipping invalid catalog item at index $i", e)
+                    }
                 }
 
                 Log.d(TAG, "Loaded ${items.size} items from storage")
+                if (migratedLegacyPrice) {
+                    saveItems()
+                    Log.d(TAG, "Migrated legacy item prices to explicit atomic units")
+                }
             } catch (e: JSONException) {
                 Log.e(TAG, "Error loading items: ${e.message}", e)
             }
@@ -166,6 +179,10 @@ class ItemManager private constructor(context: Context) {
                     put("priceSats", item.priceSats)
                     put("priceType", item.priceType.name)
                     put("trackInventory", item.trackInventory)
+                    put("priceUnit", item.priceUnit)
+                    put("priceAtomic", item.priceAtomic)
+                    put("grossPriceAtomic", item.grossPriceAtomic)
+                    item.priceIssuerScope?.let { put("priceIssuerScope", it) }
                     
                     // VAT fields
                     put("vatEnabled", item.vatEnabled)
@@ -267,6 +284,7 @@ class ItemManager private constructor(context: Context) {
             return false
         }
 
+        item.ensureExplicitPrice(MintManager.getActiveCurrencyCode(context))
         items.add(item)
         saveItems()
         return true
@@ -278,6 +296,7 @@ class ItemManager private constructor(context: Context) {
      * @return true if updated successfully, false if not found.
      */
     fun updateItem(item: Item): Boolean {
+        item.ensureExplicitPrice(MintManager.getActiveCurrencyCode(context))
         for (i in items.indices) {
             if (items[i].id == item.id) {
                 items[i] = item
@@ -415,7 +434,7 @@ class ItemManager private constructor(context: Context) {
                     }
                 }
 
-                // Parse Numo custom fields (index 24-27)
+                // Parse Numo custom fields (index 24-31)
                 var priceType = com.electricdreams.numo.core.model.PriceType.FIAT
                 var priceSats = 0L
                 var vatEnabled = false
@@ -469,7 +488,12 @@ class ItemManager private constructor(context: Context) {
                     this.vatRate = vatRate
                     this.alertEnabled = alertEnabled
                     this.alertThreshold = alertThreshold
+                    this.priceUnit = values.getOrNull(28)?.takeIf { it.isNotBlank() }
+                    this.priceAtomic = values.getOrNull(29)?.toLongOrNull()
+                    this.priceIssuerScope = values.getOrNull(30)?.takeIf { it.isNotBlank() }
+                    this.grossPriceAtomic = values.getOrNull(31)?.toLongOrNull()
                 }
+                item.ensureExplicitPrice(MintManager.getActiveCurrencyCode(context))
 
                 items.add(item)
                 importedCount++
@@ -505,7 +529,7 @@ class ItemManager private constructor(context: Context) {
             val writer = BufferedWriter(OutputStreamWriter(outputStream))
 
             // Write 5 header lines to match the Square template import expectations
-            val header = arrayOfNulls<String>(28)
+            val header = arrayOfNulls<String>(CSV_COLUMN_COUNT)
             header[0] = "Token"
             header[1] = "Item Name"
             header[2] = "Variation Name"
@@ -522,16 +546,20 @@ class ItemManager private constructor(context: Context) {
             header[25] = "Price Sats"
             header[26] = "VAT Enabled"
             header[27] = "VAT Rate"
+            header[28] = "Price Unit"
+            header[29] = "Price Atomic"
+            header[30] = "Price Issuer Scope"
+            header[31] = "Gross Price Atomic"
 
             val headerString = header.joinToString(",") { it ?: "" }
             writer.write(headerString + "\n")
-            writer.write(",,,,,,,,,,,,,,,,,,,,,,,,,,,\n")
-            writer.write(",,,,,,,,,,,,,,,,,,,,,,,,,,,\n")
-            writer.write(",,,,,,,,,,,,,,,,,,,,,,,,,,,\n")
-            writer.write(",,,,,,,,,,,,,,,,,,,,,,,,,,,\n")
+            repeat(4) {
+                writer.write(",".repeat(CSV_COLUMN_COUNT - 1) + "\n")
+            }
 
             for (item in items) {
-                val csvLine = arrayOfNulls<String>(28)
+                item.ensureExplicitPrice(MintManager.getActiveCurrencyCode(context))
+                val csvLine = arrayOfNulls<String>(CSV_COLUMN_COUNT)
                 csvLine[0] = "" // Token
                 csvLine[1] = item.name ?: ""
                 csvLine[2] = item.variationName ?: ""
@@ -563,6 +591,10 @@ class ItemManager private constructor(context: Context) {
                 csvLine[24] = item.priceType.name
                 csvLine[26] = if (item.vatEnabled) "Y" else "N"
                 csvLine[27] = item.vatRate.toString()
+                csvLine[28] = item.priceUnit.orEmpty()
+                csvLine[29] = item.priceAtomic?.toString().orEmpty()
+                csvLine[30] = item.priceIssuerScope.orEmpty()
+                csvLine[31] = item.grossPriceAtomic?.toString().orEmpty()
 
                 val formattedLine = csvLine.joinToString(",") { formatCsvField(it ?: "") }
                 writer.write(formattedLine + "\n")

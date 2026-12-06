@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.electricdreams.numo.core.util.BalanceRefreshBroadcast
 import com.electricdreams.numo.core.backup.DeviceRecoveryBackup
+import com.electricdreams.numo.core.model.UnitId
 import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.core.prefs.PreferenceStore
 import com.electricdreams.numo.core.dev.WalletLogger
@@ -60,12 +61,13 @@ object CashuWalletManager : MintManager.MintChangeListener {
         PreferenceStore.wallet(context).getString(KEY_DATABASE_FILE) ?: DB_FILE_NAME
 
     fun getCurrencyUnit(unit: String): CurrencyUnit {
-        return when (unit.lowercase()) {
-            "sat" -> CurrencyUnit.Sat
-            "msat" -> CurrencyUnit.Msat
-            "usd" -> CurrencyUnit.Usd
-            "eur" -> CurrencyUnit.Eur
-            else -> CurrencyUnit.Custom(unit)
+        return when (val unitId = UnitId.of(unit)) {
+            UnitId.SAT -> CurrencyUnit.Sat
+            UnitId.MSAT -> CurrencyUnit.Msat
+            UnitId.AUTH -> CurrencyUnit.Auth
+            UnitId.of("usd") -> CurrencyUnit.Usd
+            UnitId.of("eur") -> CurrencyUnit.Eur
+            else -> CurrencyUnit.Custom(unitId.value)
         }
     }
 
@@ -76,7 +78,8 @@ object CashuWalletManager : MintManager.MintChangeListener {
             is CurrencyUnit.Usd -> "usd"
             is CurrencyUnit.Eur -> "eur"
             is CurrencyUnit.Custom -> this.unit
-            else -> "sat"
+            is CurrencyUnit.Auth -> "auth"
+            else -> throw IllegalArgumentException("Unsupported CDK currency unit: $this")
         }
     }
 
@@ -168,7 +171,8 @@ object CashuWalletManager : MintManager.MintChangeListener {
         val mintManager = MintManager.getInstance(appContext)
         val mints = selectedMintUrls?.distinct() ?: mintManager.getAllowedMints()
         require(mints.isNotEmpty()) { "Select at least one mint to restore" }
-        val balancesBefore = mints.associateWith { getBalanceForMint(it) }
+        val preferredUnit = UnitId.of(mintManager.getPreferredUnit()).value
+        val balancesBefore = mints.associateWith { getBalanceForMint(it, preferredUnit) }
         val balanceChanges = mutableMapOf<String, Pair<Long, Long>>()
         val stagedName = "cashu_wallet_restore_${UUID.randomUUID()}.db"
         val stagedFile = appContext.getDatabasePath(stagedName)
@@ -181,18 +185,36 @@ object CashuWalletManager : MintManager.MintChangeListener {
         try {
             val replacement = repositoryFactory(mnemonic, stagedDatabase)
             stagedWallet = replacement
-            val unit = getCurrencyUnit(mintManager.getPreferredUnit())
             for (mintUrl in mints) {
                 val oldBalance = balancesBefore[mintUrl] ?: 0L
+                val unitsToRestore = mintManager.getMintUnits(mintUrl).map { it.value }.ifEmpty { listOf(preferredUnit) }
+                var preferredRecovered = 0L
+                var restoredUnitCount = 0
+                var lastFailure: Exception? = null
                 try {
                     onMintProgress(mintUrl, "Connecting...", oldBalance, 0L)
-                    replacement.createWallet(MintUrl(mintUrl), unit, 10u)
-                    onMintProgress(mintUrl, "Restoring proofs...", oldBalance, 0L)
-                    val mintWallet = replacement.getWallet(MintUrl(mintUrl), unit)
-                        ?: throw IllegalStateException("Restored mint wallet is unavailable")
-                    val recovered = mintWallet.restore().unspent.value.toLong()
-                    balanceChanges[mintUrl] = oldBalance to recovered
-                    onMintProgress(mintUrl, "Complete", oldBalance, recovered)
+                    for (unitString in unitsToRestore) {
+                        try {
+                            val unit = getCurrencyUnit(unitString)
+                            replacement.createWallet(MintUrl(mintUrl), unit, 10u)
+                            onMintProgress(mintUrl, "Restoring proofs...", oldBalance, preferredRecovered)
+                            val mintWallet = replacement.getWallet(MintUrl(mintUrl), unit)
+                                ?: throw IllegalStateException("Restored mint wallet is unavailable")
+                            val recovered = mintWallet.restore().unspent.value.toLong()
+                            if (recovered > 0) WalletLogger.log("IN", recovered, mintUrl, "Mint restored ($unitString)")
+                            if (unitString == preferredUnit) preferredRecovered = recovered
+                            restoredUnitCount++
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (exception: Exception) {
+                            coroutineContext.ensureActive()
+                            lastFailure = exception
+                            Log.e(TAG, "Failed to restore mint $mintUrl ($unitString)", exception)
+                        }
+                    }
+                    if (restoredUnitCount == 0) throw lastFailure ?: IllegalStateException("No supported units")
+                    balanceChanges[mintUrl] = oldBalance to preferredRecovered
+                    onMintProgress(mintUrl, "Complete", oldBalance, preferredRecovered)
                 } catch (exception: Exception) {
                     coroutineContext.ensureActive()
                     Log.e(TAG, "Could not complete wallet restore", exception)
@@ -327,16 +349,18 @@ object CashuWalletManager : MintManager.MintChangeListener {
     /**
      * Get the balance for a specific mint in satoshis.
      */
-    suspend fun getBalanceForMint(mintUrl: String): Long {
+    suspend fun getBalanceForMint(
+        mintUrl: String,
+        unit: String = MintManager.getInstance(appContext).getPreferredUnit(),
+    ): Long {
         val w = wallet ?: return 0L
-        val unitStr = MintManager.getInstance(appContext).getPreferredUnit()
-        val unit = getCurrencyUnit(unitStr)
+        val currencyUnit = getCurrencyUnit(unit)
         return try {
             val balances = w.getBalances()
             val normalizedInput = mintUrl.removeSuffix("/")
             for (entry in balances) {
                 val cdkUrl = entry.key.mintUrl.url.removeSuffix("/")
-                if (cdkUrl == normalizedInput && entry.key.unit == unit) {
+                if (cdkUrl == normalizedInput && entry.key.unit == currencyUnit) {
                     return entry.value.value.toLong()
                 }
             }
@@ -351,14 +375,15 @@ object CashuWalletManager : MintManager.MintChangeListener {
      * Get balances for all configured mints.
      * Returns a map of mint URL string to balance in satoshis.
      */
-    suspend fun getAllMintBalances(): Map<String, Long> {
+    suspend fun getAllMintBalances(
+        unit: String = MintManager.getInstance(appContext).getPreferredUnit(),
+    ): Map<String, Long> {
         val w = wallet ?: return emptyMap()
-        val unitStr = MintManager.getInstance(appContext).getPreferredUnit()
-        val unit = getCurrencyUnit(unitStr)
+        val currencyUnit = getCurrencyUnit(unit)
         return try {
             val balanceMap = w.getBalances()
             balanceMap
-                .filter { it.key.unit == unit }
+                .filter { it.key.unit == currencyUnit }
                 .mapKeys { it.key.mintUrl.url.removeSuffix("/") }
                 .mapValues { it.value.value.toLong() }
         } catch (e: Exception) {
@@ -382,6 +407,13 @@ object CashuWalletManager : MintManager.MintChangeListener {
             Log.e(TAG, "Error fetching mint info for $mintUrl: ${e.message}", e)
             null
         }
+    }
+
+    internal fun org.cashudevkit.PaymentMethod.toMethodString(): String = when (this) {
+        org.cashudevkit.PaymentMethod.Bolt11 -> "bolt11"
+        org.cashudevkit.PaymentMethod.Bolt12 -> "bolt12"
+        org.cashudevkit.PaymentMethod.Onchain -> "onchain"
+        is org.cashudevkit.PaymentMethod.Custom -> method
     }
 
     /**
@@ -427,7 +459,7 @@ object CashuWalletManager : MintManager.MintChangeListener {
                     val methodsArray = org.json.JSONArray()
                     nut04.methods?.forEach { method ->
                         val methodObj = org.json.JSONObject()
-                        methodObj.put("method", method.method.toString())
+                        methodObj.put("method", method.method.toMethodString())
                         methodObj.put("unit", method.unit.toUnitString())
                         // BigInteger preserves CDK's unsigned amount as a JSON number.
                         method.minAmount?.let {
@@ -448,7 +480,7 @@ object CashuWalletManager : MintManager.MintChangeListener {
                     val methodsArray = org.json.JSONArray()
                     nut05.methods?.forEach { method ->
                         val methodObj = org.json.JSONObject()
-                        methodObj.put("method", method.method.toString())
+                        methodObj.put("method", method.method.toMethodString())
                         methodObj.put("unit", method.unit.toUnitString())
                         method.minAmount?.let {
                             methodObj.put("min_amount", it.value.toString().toBigInteger())
@@ -508,73 +540,8 @@ object CashuWalletManager : MintManager.MintChangeListener {
                 }
             } else emptyList()
 
-            // Parse mint limits from nuts section (NUT-04 and NUT-05)
-            val mintLimits: MintLimits? = try {
-                if (json.has("nuts") && !json.isNull("nuts")) {
-                    try {
-                        val nutsObj = json.getJSONObject("nuts")
-                        Log.d(TAG, "Parsing nuts: $nutsObj")
-                        val mintMethods = mutableListOf<MintMethodSettings>()
-                        val meltMethods = mutableListOf<MintMethodSettings>()
+            val mintLimits = extractMintLimitsFromJson(jsonString)
 
-                        // Parse NUT-04 (minting)
-                        if (nutsObj.has("4") && !nutsObj.isNull("4")) {
-                            val nut04 = nutsObj.getJSONObject("4")
-                            val disabled = nut04.optBoolean("disabled", false)
-                            if (nut04.has("methods") && !nut04.isNull("methods")) {
-                                val methodsArray = nut04.getJSONArray("methods")
-                                for (i in 0 until methodsArray.length()) {
-                                    val methodObj = methodsArray.getJSONObject(i)
-                                    val minAmt = if (methodObj.has("min_amount")) methodObj.getLong("min_amount") else null
-                                    val maxAmt = if (methodObj.has("max_amount")) methodObj.getLong("max_amount") else null
-                                    Log.d(TAG, "Parsed method ${i}: method=${methodObj.optString("method")}, unit=${methodObj.optString("unit")}, min=$minAmt, max=$maxAmt")
-                                    mintMethods.add(
-                                        MintMethodSettings(
-                                            method = methodObj.optString("method", ""),
-                                            unit = methodObj.optString("unit", "").let { if (it.contains("CurrencyUnit$")) it.substringAfter("CurrencyUnit$").substringBefore("@").lowercase() else it },
-                                            minAmount = minAmt,
-                                            maxAmount = maxAmt,
-                                            disabled = disabled
-                                        )
-                                    )
-                                }
-                            }
-                        }
-
-                        // Parse NUT-05 (melting)
-                        if (nutsObj.has("5") && !nutsObj.isNull("5")) {
-                            val nut05 = nutsObj.getJSONObject("5")
-                            val disabled = nut05.optBoolean("disabled", false)
-                            if (nut05.has("methods") && !nut05.isNull("methods")) {
-                                val methodsArray = nut05.getJSONArray("methods")
-                                for (i in 0 until methodsArray.length()) {
-                                    val methodObj = methodsArray.getJSONObject(i)
-                                    meltMethods.add(
-                                        MintMethodSettings(
-                                            method = methodObj.optString("method", ""),
-                                            unit = methodObj.optString("unit", "").let { if (it.contains("CurrencyUnit$")) it.substringAfter("CurrencyUnit$").substringBefore("@").lowercase() else it },
-                                            minAmount = if (methodObj.has("min_amount")) methodObj.getLong("min_amount") else null,
-                                            maxAmount = if (methodObj.has("max_amount")) methodObj.getLong("max_amount") else null,
-                                            disabled = disabled
-                                        )
-                                    )
-                                }
-                            }
-                        }
-
-                        if (mintMethods.isNotEmpty() || meltMethods.isNotEmpty()) {
-                            MintLimits(mintMethods, meltMethods)
-                        } else null
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Error parsing nuts: ${e.message}")
-                        null
-                    }
-                } else null
-            } catch (e: Exception) {
-                Log.e(TAG, "Error in mintLimits parsing: ${e.message}")
-                null
-            }
-            
             CachedMintInfo(
                 name = if (json.has("name") && !json.isNull("name")) json.getString("name") else null,
                 description = if (json.has("description") && !json.isNull("description")) json.getString("description") else null,
@@ -681,26 +648,26 @@ object CashuWalletManager : MintManager.MintChangeListener {
                 Log.i(TAG, "Loaded existing wallet mnemonic from preferences")
             }
 
-            // 3) Construct WalletRepository in sats.
+            // 3) Construct one repository and register every advertised unit for every mint.
             val newWallet = repositoryFactory(mnemonic, db)
-            val unitStr = MintManager.getInstance(appContext).getPreferredUnit()
-        val unit = getCurrencyUnit(unitStr)
+            val mintManager = MintManager.getInstance(appContext)
+            val preferredUnit = mintManager.getPreferredUnit()
 
             // 4) Register allowed mints.
             for (url in mints) {
-                try {
-                    newWallet.createWallet(MintUrl(url), unit, 10u)
-                    
-                    // Recover incomplete sagas (e.g. pending melts or mints)
-                    val mintWallet = newWallet.getWallet(MintUrl(url), unit)
+                val unitsToRegister = mintManager.getMintUnits(url).map { it.value }.ifEmpty { listOf(preferredUnit) }
+                for (unitString in unitsToRegister) {
                     try {
-                        Log.i(TAG, "Recovering incomplete sagas for mint: $url")
-                        mintWallet.recoverIncompleteSagas()
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to recover incomplete sagas for mint: $url", e)
+                        val unit = getCurrencyUnit(unitString)
+                        newWallet.createWallet(MintUrl(url), unit, 10u)
+                        try {
+                            newWallet.getWallet(MintUrl(url), unit).recoverIncompleteSagas()
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Failed to recover incomplete sagas for mint: $url ($unitString)", e)
+                        }
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "Failed to add mint wallet: $url ($unitString)", t)
                     }
-                } catch (t: Throwable) {
-                    Log.w(TAG, "Failed to add mint to wallet: $url", t)
                 }
             }
 
@@ -760,8 +727,8 @@ object CashuWalletManager : MintManager.MintChangeListener {
                             MintMethodSettings(
                                 method = methodObj.optString("method", ""),
                                 unit = methodObj.optString("unit", "").let { if (it.contains("CurrencyUnit$")) it.substringAfter("CurrencyUnit$").substringBefore("@").lowercase() else it },
-                                minAmount = if (methodObj.has("min_amount")) methodObj.getLong("min_amount") else null,
-                                maxAmount = if (methodObj.has("max_amount")) methodObj.getLong("max_amount") else null,
+                                minAmount = if (!methodObj.isNull("min_amount")) methodObj.getLong("min_amount") else null,
+                                maxAmount = if (!methodObj.isNull("max_amount")) methodObj.getLong("max_amount") else null,
                                 disabled = disabled
                             )
                         )
@@ -781,8 +748,8 @@ object CashuWalletManager : MintManager.MintChangeListener {
                             MintMethodSettings(
                                 method = methodObj.optString("method", ""),
                                 unit = methodObj.optString("unit", "").let { if (it.contains("CurrencyUnit$")) it.substringAfter("CurrencyUnit$").substringBefore("@").lowercase() else it },
-                                minAmount = if (methodObj.has("min_amount")) methodObj.getLong("min_amount") else null,
-                                maxAmount = if (methodObj.has("max_amount")) methodObj.getLong("max_amount") else null,
+                                minAmount = if (!methodObj.isNull("min_amount")) methodObj.getLong("min_amount") else null,
+                                maxAmount = if (!methodObj.isNull("max_amount")) methodObj.getLong("max_amount") else null,
                                 disabled = disabled
                             )
                         )
@@ -790,7 +757,7 @@ object CashuWalletManager : MintManager.MintChangeListener {
                 }
             }
             
-            if (mintMethods.isNotEmpty() || meltMethods.isNotEmpty()) {
+            if (nutsObj.optJSONObject("4") != null || nutsObj.optJSONObject("5") != null) {
                 MintLimits(mintMethods, meltMethods)
             } else null
         } catch (e: Exception) {

@@ -155,6 +155,7 @@ public final class NostrPaymentListener {
                                     AppGlobals.INSTANCE.getAppContext(),
                                     payloadJson,
                                     expectedAmount,
+                                    paymentUnit,
                                     allowedMints,
                                     paymentContext,
                                     continuation

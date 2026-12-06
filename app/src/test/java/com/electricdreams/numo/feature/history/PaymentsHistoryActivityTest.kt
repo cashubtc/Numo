@@ -5,7 +5,9 @@ import android.view.View
 import androidx.recyclerview.widget.RecyclerView
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
+import com.electricdreams.numo.PaymentRequestActivity
 import com.electricdreams.numo.core.network.ConnectivityMonitor
+import com.electricdreams.numo.payment.PaymentIntentFactory
 import com.electricdreams.numo.ui.adapter.PaymentsHistoryAdapter
 import org.junit.Assert.*
 import org.junit.Before
@@ -89,6 +91,23 @@ class PaymentsHistoryActivityTest {
         assertTrue(entry.isCompleted())
         assertEquals(token, entry.token)
         assertEquals(mintUrl, entry.mintUrl)
+    }
+
+    @Test
+    fun `custom unit issuer survives pending payment updates`() {
+        val issuer = "https://points.example"
+        val paymentId = PaymentsHistoryActivity.addPendingPayment(
+            context, 75L, "points", 75L, null, null, "75 POINTS",
+            tipAmountSats = 5L, ecashUnit = "POINTS", issuerScope = issuer,
+        )
+        PaymentsHistoryActivity.updatePendingWithLightningInfo(context, paymentId, lightningQuoteId = "quote-id")
+        PaymentsHistoryActivity.completePendingPayment(context, paymentId, "token", PaymentHistoryEntry.TYPE_CASHU, issuer)
+
+        val entry = PaymentsHistoryActivity.getPaymentHistory(context).single()
+        assertEquals("points" to issuer, entry.getUnit() to entry.issuerScope)
+        assertTrue(entry.getTipDisplayString().contains("POINTS"))
+        val resumeIntent = PaymentIntentFactory.createResumePaymentIntent(context, entry)
+        assertEquals(issuer, resumeIntent.getStringExtra(PaymentRequestActivity.EXTRA_PAYMENT_ISSUER_SCOPE))
     }
 
     @Test

@@ -4,6 +4,8 @@ import android.content.Context
 import com.electricdreams.numo.R
 import android.util.Log
 import com.electricdreams.numo.feature.history.PaymentsHistoryActivity
+import com.electricdreams.numo.core.model.UnitId
+import com.electricdreams.numo.core.model.UnitAmountFormatter
 import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.ndef.CashuPaymentHelper
 import com.electricdreams.numo.nostr.Nip19
@@ -22,8 +24,10 @@ import com.electricdreams.numo.nostr.NostrPaymentListener
 class NostrPaymentHandler(
     private val context: Context,
     private val allowedMints: List<String>,
-    private val paymentUnit: String? = null,
+    paymentUnit: String,
 ) {
+    private val paymentUnit = UnitId.of(paymentUnit).value
+
     /**
      * Callback interface for Nostr payment events.
      */
@@ -139,16 +143,15 @@ class NostrPaymentHandler(
         // swapped into the configured Lightning mint if that feature is
         // enabled.
         val mintManager = MintManager.getInstance(context)
-        val mintsForPaymentRequest =
-            if (mintManager.isSwapFromUnknownMintsEnabled()) null else allowedMints
+        val mintsForPaymentRequest = if (mintManager.isSwapFromUnknownMintsEnabled() &&
+            CashuPaymentHelper.supportsUnknownMintSwap(context, paymentUnit)) null else allowedMints
 
         // Create payment request with Nostr transport
+        val description = context.getString(
+            R.string.payment_request_default_description, UnitAmountFormatter.formatAtomic(paymentAmount, UnitId.of(paymentUnit)),
+        )
         val request = CashuPaymentHelper.createPaymentRequestWithNostr(
-            paymentAmount,
-            context.getString(R.string.payment_request_default_description, paymentAmount),
-            mintsForPaymentRequest,
-            profile,
-            paymentUnit = paymentUnit,
+            paymentAmount, description, mintsForPaymentRequest, profile, paymentUnit,
         )
 
         if (request == null) {
@@ -236,4 +239,3 @@ class NostrPaymentHandler(
         )
     }
 }
-

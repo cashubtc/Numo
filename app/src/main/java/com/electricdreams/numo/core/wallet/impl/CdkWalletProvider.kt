@@ -247,7 +247,8 @@ class CdkWalletProvider(
 
         return try {
             val cdkToken = CdkToken.decode(encodedToken)
-            val tokenUnit = cdkToken.unit() ?: getActiveUnit()
+            // Legacy unit-less Cashu tokens default to sat, never mutable UI preference.
+            val tokenUnit = cdkToken.unit() ?: CurrencyUnit.Sat
 
             val mintUrl = cdkToken.mintUrl()
             val mintWallet = w.getWallet(mintUrl, tokenUnit)
@@ -288,11 +289,12 @@ class CdkWalletProvider(
     override suspend fun getTokenInfo(encodedToken: String): WalletResult<TokenInfo> {
         return try {
             val cdkToken = CdkToken.decode(encodedToken)
+            val tokenUnit = cdkToken.unit() ?: CurrencyUnit.Sat
             val result = TokenInfo(
                 mintUrl = cdkToken.mintUrl().url,
                 amount = Satoshis(cdkToken.value().value.toLong()),
                 proofsCount = 0,
-                unit = cdkToken.unit().toString().lowercase()
+                unit = com.electricdreams.numo.core.cashu.CashuWalletManager.run { tokenUnit.toUnitString() },
             )
             WalletResult.Success(result)
         } catch (e: Exception) {
