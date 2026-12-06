@@ -164,6 +164,7 @@
                     android:contentDescription="@string/pos_currency_switch_content_description"
                     android:focusable="false"
                     android:rotation="90"
+                    android:scaleType="fitCenter"
                     android:src="@drawable/ic_switch_currency"
                     app:tint="@color/color_bg_white" />
             </LinearLayout>
