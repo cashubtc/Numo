@@ -134,6 +134,31 @@ class PaymentRequestActivityCardTest {
     }
 
     @Test
+    fun `the amount leads the screen and the QR follows its captions`() {
+        val root = LayoutInflater.from(ContextThemeWrapper(activity, R.style.Theme_Numo))
+            .inflate(R.layout.activity_payment_request, null)
+        fun params(id: Int) = root.findViewById<View>(id).layoutParams as ConstraintLayout.LayoutParams
+
+        assertEquals(R.id.close_button, params(R.id.large_amount_display).topToBottom)
+        assertEquals(R.id.tip_info_text, params(R.id.qr_card).topToBottom)
+        assertEquals(R.id.qr_bottom_guideline, params(R.id.qr_card).bottomToTop)
+        assertEquals(R.id.payment_status_text, params(R.id.tap_to_pay_hint).topToBottom)
+        assertEquals(R.id.card_controls_top, params(R.id.tap_to_pay_hint).bottomToTop)
+    }
+
+    @Test
+    fun `the card message takes no room until there is something to say`() {
+        showCardIdle("")
+        assertEquals(View.GONE, cardMessage.visibility)
+
+        showCardIdle(activity.getString(R.string.card_payment_status_not_charged))
+        assertEquals(View.VISIBLE, cardMessage.visibility)
+
+        showCardIdle("")
+        assertEquals(View.GONE, cardMessage.visibility)
+    }
+
+    @Test
     fun `card button names the action and leaves the amount to the total above`() {
         ReflectionHelpers.setField(activity, "cardAmount", CardAmountResolver.CardAmount(1200, "usd"))
 
@@ -494,18 +519,18 @@ class PaymentRequestActivityCardTest {
         ReflectionHelpers.setStaticField(StripeTerminalManager::class.java, "isCharging", charging)
     }
 
-    /** Gives the activity the QR, instruction and share views that the review lock hides. */
+    /** Gives the activity the QR, tap symbol and share views that the review lock hides. */
     private fun attachBitcoinViews(): List<View> {
         val qr = View(activity).apply { id = R.id.qr_card }
-        val instruction = TextView(activity).apply { id = R.id.instruction_text }
+        val tapHint = View(activity).apply { id = R.id.tap_to_pay_hint }
         val share = View(activity)
         activity.window.setContentView(FrameLayout(activity).apply {
             id = R.id.payment_request_root
             addView(qr)
-            addView(instruction)
+            addView(tapHint)
         })
         ReflectionHelpers.setField(activity, "shareButton", share)
-        return listOf(qr, instruction, share)
+        return listOf(qr, tapHint, share)
     }
 
     private fun showCardIdle(message: String) {
