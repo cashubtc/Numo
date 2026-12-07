@@ -86,7 +86,7 @@
                         android:layout_marginTop="@dimen/space_s"
                         android:text="@string/security_settings_card_body"
                         android:textAppearance="@style/Text.SettingsBody"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
+                        android:textColor="@color/color_text_secondary" />
 
                 </LinearLayout>
 
@@ -163,7 +163,7 @@
                         android:layout_marginTop="@dimen/space_s"
                         android:text="@string/security_settings_pin_info_body"
                         android:textAppearance="@style/Text.SettingsCaption"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
+                        android:textColor="@color/color_text_secondary" />
 
                 </LinearLayout>
 

@@ -213,7 +213,6 @@
     <color name="m3_error_container">#93000A</color>
     <color name="m3_on_error_container">#FFDAD6</color>
     <color name="m3_surface_variant">#424940</color>
-    <color name="m3_on_surface_variant">#C2C9BD</color>
     <color name="m3_outline">#8C9388</color>
     <color name="m3_outline_variant">#424940</color>
     <color name="m3_surface_container_lowest">#0C0F0C</color>
