@@ -135,6 +135,18 @@
                         android:enabled="false"
                         app:cornerRadius="16dp" />
 
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/biometric_button"
+                        style="@style/Widget.Numo.Button.Dialog.Cancel"
+                        android:layout_width="match_parent"
+                        android:layout_height="56dp"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/pin_entry_use_fingerprint"
+                        android:visibility="gone"
+                        app:icon="@drawable/ic_fingerprint"
+                        app:iconGravity="textStart"
+                        app:cornerRadius="16dp" />
+
                     <TextView
                         android:id="@+id/forgot_pin_button"
                         android:layout_width="match_parent"
