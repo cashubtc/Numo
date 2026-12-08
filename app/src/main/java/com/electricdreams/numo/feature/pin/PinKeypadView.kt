@@ -13,6 +13,7 @@ import android.widget.GridLayout
 import android.widget.ImageButton
 import androidx.core.content.ContextCompat
 import com.electricdreams.numo.R
+import com.electricdreams.numo.ui.components.repeatWhileHeld
 
 /**
  * Custom numeric keypad for PIN entry, styled to match the POS keypad.
@@ -90,7 +91,7 @@ class PinKeypadView @JvmOverloads constructor(
                         typedArray.recycle()
                         scaleType = android.widget.ImageView.ScaleType.CENTER
                         contentDescription = "Delete"
-                        setOnClickListener {
+                        repeatWhileHeld {
                             vibrateKeypad()
                             onKeyListener?.onDeletePressed()
                         }
