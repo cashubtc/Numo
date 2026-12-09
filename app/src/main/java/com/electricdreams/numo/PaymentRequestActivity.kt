@@ -141,6 +141,7 @@ class PaymentRequestActivity : AppCompatActivity() {
     private lateinit var cardMessageText: TextView
     private var cardAmount: CardAmountResolver.CardAmount? = null
     private var cardJob: Job? = null
+    private var cardTerminal: StripeTerminalManager = StripeTerminalManager
 
     /**
      * True when the last card attempt's outcome is unknown. The sale may already be paid, so
@@ -2010,8 +2011,8 @@ class PaymentRequestActivity : AppCompatActivity() {
         cardJob = StripeTerminalManager.paymentScope.launchPaymentOperation {
             showCardBusy()
             try {
-                StripeTerminalManager.ensureReaderConnected(this@PaymentRequestActivity, config)
-                val paymentIntent = StripeTerminalManager.collectPayment(
+                cardTerminal.ensureReaderConnected(this@PaymentRequestActivity, config)
+                val paymentIntent = cardTerminal.collectPayment(
                     context = this@PaymentRequestActivity,
                     amount = amount,
                     description = getString(R.string.app_name),

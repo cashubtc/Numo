@@ -15,6 +15,7 @@ import com.electricdreams.numo.payment.card.CardSetupChecker.ReaderResult
 import com.electricdreams.numo.payment.card.StripeCardConfig
 import com.electricdreams.numo.payment.card.StripeCardSettings
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
@@ -53,6 +54,8 @@ class StripeCardSettingsActivityTest {
         private val locationGranted: Boolean = true,
         private val stripeReachable: Boolean = true,
         private val unexpectedError: Boolean = false,
+        private val locationRefused: Boolean = false,
+        private val stripeAnswer: CompletableDeferred<Unit>? = null,
     ) : CardSetupChecker.Environment {
         override fun isDeviceSupported() = true
         override fun isNfcEnabled() = nfcEnabled
@@ -60,8 +63,9 @@ class StripeCardSettingsActivityTest {
         override suspend fun loadConfig() = StripeCardConfig("rk_test_abc123", "tml_shop")
         override suspend fun locationStatus(config: StripeCardConfig) =
             CardSetupChecker.LocationStatus.FOUND
-        override suspend fun isLocationRefused() = false
+        override suspend fun isLocationRefused() = locationRefused
         override suspend fun createConnectionToken(config: StripeCardConfig) {
+            stripeAnswer?.await()
             if (unexpectedError) throw IllegalArgumentException("invalid request")
             if (!stripeReachable) throw IOException("no route to host")
         }
@@ -107,6 +111,7 @@ class StripeCardSettingsActivityTest {
         online: Boolean = true,
         enabled: Boolean = false,
         readerFailed: Boolean = false,
+        locationRefused: Boolean = false,
         assertions: (StripeCardSettingsActivity) -> Unit,
     ) {
         ActivityScenario.launch(StripeCardSettingsActivity::class.java).use { scenario ->
@@ -121,6 +126,7 @@ class StripeCardSettingsActivityTest {
                         val report = CardSetupChecker.Report(mapOf(CardSetupChecker.Check.READER_STARTS to failure))
                         it.recordFullCheck(it.configurationRevision, report, requestedEnable = false)
                     }
+                    if (locationRefused) it.recordLocationRefused("tml_shop")
                 }
                 cipher.decryptThreads.clear()
                 activity.checkerFactory = { CardSetupChecker(environment) }
@@ -245,6 +251,48 @@ class StripeCardSettingsActivityTest {
             card.findViewById<View>(R.id.attention_fix_button).performClick()
             assertEquals(StripeCardCheckActivity::class.java.name,
                 shadowOf(activity).nextStartedActivity.component?.className)
+        }
+    }
+
+    @Test
+    fun `a location Stripe refused asks for another location`() {
+        showWith(
+            FakeEnvironment(locationRefused = true),
+            enabled = true,
+            locationRefused = true,
+        ) { activity ->
+            assertEquals("Needs fixing", activity.status())
+            val card = activity.onlyCard()
+            assertEquals("Your location is in the wrong country", card.title())
+            assertEquals(
+                "This location is in a country where your account can't take card payments. " +
+                    "Choose a location in your account's country.",
+                card.findViewById<TextView>(R.id.attention_body).text.toString(),
+            )
+            val fix = card.findViewById<TextView>(R.id.attention_fix_button)
+            assertEquals("Choose location", fix.text.toString())
+            fix.performClick()
+            assertEquals(StripeCardSetupActivity::class.java.name,
+                shadowOf(activity).nextStartedActivity.component?.className)
+        }
+    }
+
+    @Test
+    fun `a refused location needs fixing while the quick check runs`() {
+        val stripeAnswer = CompletableDeferred<Unit>()
+        ActivityScenario.launch(StripeCardSettingsActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.settings = connectedSettings().also {
+                    it.isEnabled = true
+                    it.recordLocationRefused("tml_shop")
+                }
+                activity.checkerFactory = {
+                    CardSetupChecker(FakeEnvironment(locationRefused = true, stripeAnswer = stripeAnswer))
+                }
+                val refresh = activity.refresh()
+                activity.idleUntil { activity.status() == "Needs fixing" }
+                assertFalse(refresh.isCompleted)
+            }
         }
     }
 

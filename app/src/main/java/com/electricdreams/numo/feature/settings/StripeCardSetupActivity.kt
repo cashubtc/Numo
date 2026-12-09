@@ -597,8 +597,7 @@ class StripeCardSetupActivity : AppCompatActivity() {
             .sortedBy { (name, _) -> name }
             .forEach { (name, code) -> countryCodesByName[name] = code }
         val telephony = getSystemService(TelephonyManager::class.java)
-        val sim = runCatching { telephony?.simCountryIso }
-            .onFailure { Log.w(TAG, "Could not read the SIM country", it) }.getOrNull()
+        val sim = telephony?.simCountryIso
         val network = runCatching { telephony?.networkCountryIso }
             .onFailure { Log.w(TAG, "Could not read the network country", it) }.getOrNull()
         val country = listOf(sim, network, locale.country)

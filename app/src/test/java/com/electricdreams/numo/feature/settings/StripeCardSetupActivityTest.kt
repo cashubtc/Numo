@@ -420,6 +420,27 @@ class StripeCardSetupActivityTest {
     }
 
     @Test
+    fun `without telephony or a country in the phone language the country is left empty`() {
+        val locale = Locale.getDefault()
+        Locale.setDefault(Locale("en"))
+        try {
+            val controller = Robolectric.buildActivity(StripeCardSetupActivity::class.java)
+            Shadow.extract<ShadowContextImpl>(controller.get().baseContext)
+                .removeSystemService(Context.TELEPHONY_SERVICE)
+
+            controller.setup()
+
+            assertEquals(
+                "",
+                controller.get().findViewById<AutoCompleteTextView>(R.id.country_input).text.toString(),
+            )
+            controller.close()
+        } finally {
+            Locale.setDefault(locale)
+        }
+    }
+
+    @Test
     fun `country search filters by ISO initials`() {
         submitKey { activity, _, _ ->
             activity.findViewById<View>(R.id.add_location_button).performClick()
