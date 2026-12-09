@@ -128,12 +128,14 @@
     <string name="stripe_card_check_problem_key">Stripe doesn\'t recognise your key</string>
     <string name="stripe_card_check_problem_permission">Your key can\'t start the reader</string>
     <string name="stripe_card_check_problem_location">Stripe can\'t find your location</string>
+    <string name="stripe_card_check_problem_location_country">Your location is in the wrong country</string>
     <string name="stripe_card_check_problem_unreachable">Couldn\'t reach Stripe</string>
     <string name="stripe_card_check_problem_stripe">Stripe reported a problem</string>
     <string name="stripe_card_check_problem_reader">The reader didn\'t start</string>
     <string name="stripe_card_check_problem_nfc_body">This device reads cards over NFC. Switch it on in system settings.</string>
     <string name="stripe_card_check_problem_key_body">Check that you copied all of it, or create a new key in Stripe.</string>
     <string name="stripe_card_check_problem_location_body">It isn\'t in the Stripe account your key belongs to. Choose it again.</string>
+    <string name="stripe_card_check_problem_location_country_body">This location is in a country where your account can\'t take card payments. Choose a location in your account\'s country.</string>
     <string name="stripe_card_check_problem_unreachable_body">Check your internet connection and try again.</string>
     <string name="stripe_card_check_problem_reader_body">Wait a moment and try again.</string>
     <string name="stripe_card_check_done">Done</string>

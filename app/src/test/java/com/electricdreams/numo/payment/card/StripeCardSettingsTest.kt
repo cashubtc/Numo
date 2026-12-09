@@ -93,6 +93,49 @@ class StripeCardSettingsTest {
     }
 
     @Test
+    fun `a failed reader check turns card payments off`() {
+        settings.saveConfig(StripeCardConfig("rk_test_secretvalue", "tml_shop"))
+        settings.isEnabled = true
+        val failure = CardSetupChecker.Outcome.Failed(
+            CardSetupChecker.Failure.READER_FAILED,
+            CardSetupChecker.Fix.RETRY,
+        )
+        val report = CardSetupChecker.Report(mapOf(CardSetupChecker.Check.READER_STARTS to failure))
+
+        settings.recordFullCheck(settings.configurationRevision, report, requestedEnable = false)
+
+        assertTrue(settings.isEnabled)
+        assertFalse(settings.isReady())
+    }
+
+    @Test
+    fun `a refused location turns card payments off until the location is chosen again`() {
+        settings.saveConfig(StripeCardConfig("rk_test_secretvalue", "tml_shop"))
+        settings.isEnabled = true
+
+        settings.recordLocationRefused("tml_shop")
+        assertTrue(settings.isLocationRefused)
+        assertFalse(settings.isReady())
+
+        settings.saveLocation("tml_shop", "Corner shop")
+        assertFalse(settings.isLocationRefused)
+        assertTrue(settings.isReady())
+    }
+
+    @Test
+    fun `a refusal for another location or an earlier key does not count`() {
+        settings.saveKey("rk_test_first")
+        settings.saveLocation("tml_shop", null)
+
+        settings.recordLocationRefused("tml_old")
+        assertFalse(settings.isLocationRefused)
+
+        settings.recordLocationRefused("tml_shop")
+        settings.saveKey("rk_test_second")
+        assertFalse(settings.isLocationRefused)
+    }
+
+    @Test
     fun `clear removes the key and disables card payments`() {
         settings.saveConfig(StripeCardConfig("rk_test_secretvalue", "tml_shop"))
         settings.isEnabled = true

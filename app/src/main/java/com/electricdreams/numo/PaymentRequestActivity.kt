@@ -141,6 +141,7 @@ class PaymentRequestActivity : AppCompatActivity() {
     private lateinit var cardMessageText: TextView
     private var cardAmount: CardAmountResolver.CardAmount? = null
     private var cardJob: Job? = null
+    private var cardTerminal: StripeTerminalManager = StripeTerminalManager
 
     /**
      * True when the last card attempt's outcome is unknown. The sale may already be paid, so
@@ -2010,8 +2011,8 @@ class PaymentRequestActivity : AppCompatActivity() {
         cardJob = StripeTerminalManager.paymentScope.launchPaymentOperation {
             showCardBusy()
             try {
-                StripeTerminalManager.ensureReaderConnected(this@PaymentRequestActivity, config)
-                val paymentIntent = StripeTerminalManager.collectPayment(
+                cardTerminal.ensureReaderConnected(this@PaymentRequestActivity, config)
+                val paymentIntent = cardTerminal.collectPayment(
                     context = this@PaymentRequestActivity,
                     amount = amount,
                     description = getString(R.string.app_name),
@@ -2047,10 +2048,14 @@ class PaymentRequestActivity : AppCompatActivity() {
                         getString(R.string.card_payment_status_currency_not_supported, currency),
                         showAction = false,
                     )
-                    StripeTerminalManager.FailureReason.LOCATION_NOT_SUPPORTED -> showCardIdle(
-                        getString(R.string.card_payment_status_location_not_supported),
-                        showAction = false,
-                    )
+                    StripeTerminalManager.FailureReason.LOCATION_NOT_SUPPORTED -> {
+                        StripeCardSettings.getInstance(this@PaymentRequestActivity)
+                            .recordLocationRefused(config.locationId)
+                        showCardIdle(
+                            getString(R.string.card_payment_status_location_not_supported),
+                            showAction = false,
+                        )
+                    }
                     StripeTerminalManager.FailureReason.SIMULATION_REQUIRES_TEST_KEY -> showCardIdle(
                         getString(R.string.card_payment_simulation_requires_test_key),
                         showAction = false,
