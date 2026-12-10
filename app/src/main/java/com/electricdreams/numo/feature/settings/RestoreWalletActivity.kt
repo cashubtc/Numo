@@ -17,6 +17,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.widget.TextViewCompat
 import androidx.gridlayout.widget.GridLayout
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
@@ -582,8 +583,11 @@ class RestoreWalletActivity : AppCompatActivity() {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(16.dpToPx(), 14.dpToPx(), 16.dpToPx(), 14.dpToPx())
-            background = ContextCompat.getDrawable(context, R.drawable.bg_mint_item)
+            // The same white bordered card as the restore progress rows. bg_mint_item
+            // is navy, made for onboarding's white-on-navy text, and left these
+            // rows' primary text black on navy.
+            setPadding(16.dpToPx(), 12.dpToPx(), 16.dpToPx(), 12.dpToPx())
+            background = ContextCompat.getDrawable(context, R.drawable.bg_seed_word)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -609,17 +613,15 @@ class RestoreWalletActivity : AppCompatActivity() {
         val displayName = mintManager.getMintDisplayName(mintUrl)
         val nameText = TextView(this).apply {
             text = displayName
-            setTextColor(ContextCompat.getColor(context, R.color.color_text_primary))
-            textSize = 15f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            TextViewCompat.setTextAppearance(this, R.style.Text_Chip)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
 
         val urlText = TextView(this).apply {
             text = mintUrl.removePrefix("https://")
-            setTextColor(ContextCompat.getColor(context, R.color.color_text_tertiary))
-            textSize = 13f
+            TextViewCompat.setTextAppearance(this, R.style.Text_Caption)
+            setTextColor(ContextCompat.getColor(context, R.color.color_text_secondary))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
@@ -833,8 +835,11 @@ class RestoreWalletActivity : AppCompatActivity() {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(16.dpToPx(), 14.dpToPx(), 16.dpToPx(), 14.dpToPx())
-            background = ContextCompat.getDrawable(context, R.drawable.bg_mint_item)
+            // The same white bordered card as the restore progress rows. bg_mint_item
+            // is navy, made for onboarding's white-on-navy text, and left these
+            // rows' primary text black on navy.
+            setPadding(16.dpToPx(), 12.dpToPx(), 16.dpToPx(), 12.dpToPx())
+            background = ContextCompat.getDrawable(context, R.drawable.bg_seed_word)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -850,15 +855,13 @@ class RestoreWalletActivity : AppCompatActivity() {
 
         val nameText = TextView(this).apply {
             text = mintManager.getMintDisplayName(mintUrl)
-            setTextColor(ContextCompat.getColor(context, R.color.color_text_primary))
-            textSize = 15f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            TextViewCompat.setTextAppearance(this, R.style.Text_Chip)
         }
 
         val detailText = TextView(this).apply {
             text = getString(R.string.restore_success_balance_change_line, before, after)
+            TextViewCompat.setTextAppearance(this, R.style.Text_Caption)
             setTextColor(ContextCompat.getColor(context, R.color.color_text_secondary))
-            textSize = 13f
         }
 
         infoContainer.addView(nameText)
@@ -866,6 +869,7 @@ class RestoreWalletActivity : AppCompatActivity() {
 
         val diffText = TextView(this).apply {
             text = if (diff >= 0) "+$diff" else "$diff"
+            TextViewCompat.setTextAppearance(this, R.style.Text_Chip)
             setTextColor(
                 ContextCompat.getColor(
                     context,
@@ -876,8 +880,6 @@ class RestoreWalletActivity : AppCompatActivity() {
                     }
                 )
             )
-            textSize = 16f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         }
 
         container.addView(infoContainer)
