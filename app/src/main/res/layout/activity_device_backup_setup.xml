@@ -19,10 +19,11 @@
             app:topBarSettingsStyle="true" />
 
         <ScrollView
+            android:id="@+id/setup_scroll"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:fillViewport="true"
-            app:layout_constraintBottom_toTopOf="@id/enable_backup_button"
+            app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintTop_toBottomOf="@id/top_bar"
             android:clipToPadding="false">
 
@@ -31,7 +32,7 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:paddingHorizontal="@dimen/settings_page_margin"
-                android:paddingBottom="24dp">
+                android:paddingBottom="@dimen/space_l">
 
                 <LinearLayout
                     android:id="@+id/success_state"
@@ -195,22 +196,23 @@
 
                 </LinearLayout>
 
+                <Space
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/enable_backup_button"
+                    style="@style/Widget.Numo.Button.Dialog.Confirm"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_xl"
+                    android:text="@string/security_settings_device_backup_enable"
+                    android:minHeight="56dp" />
+
             </LinearLayout>
 
         </ScrollView>
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/enable_backup_button"
-            style="@style/Widget.Numo.Button.Dialog.Confirm"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="@dimen/margin_screen_horizontal"
-            android:layout_marginBottom="@dimen/space_l"
-            android:text="@string/security_settings_device_backup_enable"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toStartOf="parent"
-            android:minHeight="56dp" />
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 
