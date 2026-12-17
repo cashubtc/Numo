@@ -25,6 +25,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.model.Item
 import com.electricdreams.numo.core.util.BasketManager
+import com.electricdreams.numo.core.util.MintManager
 import java.io.File
 import java.util.UUID
 
@@ -248,8 +249,11 @@ class SelectionItemsAdapter(
             nameView.text = item.name ?: ""
 
             setupVariationDisplay(item, isCustomVariation)
-            val currencyCode = com.electricdreams.numo.core.util.MintManager.getActiveCurrencyCode(itemView.context)
-            priceView.text = item.getFormattedPrice(currencyCode)
+            val currencyCode = MintManager.getActiveCurrencyCode(itemView.context)
+            val isCustomUnit = !MintManager.getInstance(itemView.context)
+                .getPreferredUnit()
+                .equals("sat", ignoreCase = true)
+            priceView.text = item.getFormattedPrice(currencyCode, isCustomUnit)
 
             setupStockDisplay(item, isCustomVariation)
             quantityView.text = basketQuantity.toString()
