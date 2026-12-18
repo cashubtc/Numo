@@ -102,7 +102,7 @@ class PinResetActivity : AppCompatActivity() {
 
         val indexText = TextView(this).apply {
             text = "$index"
-            setTextColor(ContextCompat.getColor(context, R.color.color_text_tertiary))
+            setTextColor(ContextCompat.getColor(context, R.color.color_text_secondary))
             textSize = 13f
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             layoutParams = LinearLayout.LayoutParams(dpToPx(24), LinearLayout.LayoutParams.WRAP_CONTENT)

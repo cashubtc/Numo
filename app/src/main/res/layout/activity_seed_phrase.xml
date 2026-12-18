@@ -144,7 +144,7 @@
                     android:layout_marginTop="16dp"
                     android:text="@string/seed_phrase_clipboard_disclaimer"
                     android:textSize="13sp"
-                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textColor="@color/color_text_secondary"
                     android:gravity="center" />
 
             </LinearLayout>

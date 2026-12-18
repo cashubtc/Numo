@@ -46,7 +46,7 @@
                     android:paddingBottom="@dimen/space_s"
                     android:text="@string/tips_settings_description"
                     android:textAppearance="@style/Text.SettingsBody"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
+                    android:textColor="@color/color_text_secondary" />
 
                 <!-- Enable Tips Switch -->
 
@@ -169,7 +169,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/tips_settings_reset_defaults"
                             android:textAppearance="@style/Text.SettingsBody"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
+                            android:textColor="@color/color_text_secondary" />
 
                     </LinearLayout>
 

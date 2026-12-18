@@ -40,7 +40,7 @@
             android:fontFamily="sans-serif-medium"
             android:gravity="center"
             android:maxLines="1"
-            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textColor="@color/color_text_secondary"
             android:textSize="11sp"
             android:visibility="gone" />
 

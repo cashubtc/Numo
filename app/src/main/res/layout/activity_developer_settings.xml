@@ -181,7 +181,7 @@
                     android:paddingTop="@dimen/space_l"
                     android:text="@string/developer_settings_warning"
                     android:textAppearance="@style/Text.SettingsCaption"
-                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textColor="@color/color_text_secondary"
                     android:background="@drawable/bg_settings_warning"
                     android:padding="@dimen/space_l"
                     android:layout_marginTop="@dimen/space_l" />

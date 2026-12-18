@@ -68,7 +68,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/btcmap_explainer_desc"
                 android:textAppearance="?attr/textAppearanceBody1"
-                android:textColor="?android:attr/textColorSecondary"
+                android:textColor="@color/color_text_secondary"
                 android:lineSpacingExtra="4dp"
                 android:gravity="center"
                 android:layout_marginBottom="24dp" />

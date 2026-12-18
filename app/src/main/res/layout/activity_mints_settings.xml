@@ -203,7 +203,7 @@
                         android:layout_marginTop="@dimen/space_l"
                         android:text="@string/mints_empty_title"
                         android:textAppearance="@style/Text.RowTitle"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
+                        android:textColor="@color/color_text_secondary" />
 
                     <TextView
                         android:layout_width="wrap_content"

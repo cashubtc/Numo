@@ -1,6 +1,9 @@
 package com.electricdreams.numo.ui
 
 import android.graphics.Typeface
+import android.util.TypedValue
+import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.widget.TextViewCompat
@@ -12,6 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.roundToInt
 
 /**
  * The base Text style sets AppCompat's fontFamily to medium, and AppCompat reads that before
@@ -64,6 +68,41 @@ class TextStyleWeightTest {
     fun `mono is monospace`() {
         assertEquals(Typeface.create("monospace", Typeface.NORMAL), styled(R.style.Text_Mono).typeface)
     }
+
+    /**
+     * Material's BodyLarge, at the root of every Text style, sets AppCompat's lineHeight to 24sp,
+     * and AppCompat applies it after android:lineHeight, so a style set with style= drew every
+     * size at 24sp lines. Measured on a Pixel: 13sp captions at 24sp, sheet copy at 24sp, not 22.
+     */
+    @Test
+    fun `text set with a style keeps that style's line height`() {
+        val parent = FrameLayout(activity)
+        val sheet = activity.layoutInflater.inflate(R.layout.dialog_confirmation, parent, false)
+        val basketRow = activity.layoutInflater.inflate(R.layout.item_basket_compact, parent, false)
+
+        assertEquals("Text.SheetBody", sp(22f), sheet.findViewById<TextView>(R.id.dialog_message).lineHeight)
+        assertEquals("Text.RowSubtitle", sp(18f), basketRow.findViewById<TextView>(R.id.item_variation).lineHeight)
+    }
+
+    @Test
+    fun `every style that sets android lineHeight sets AppCompat's lineHeight to match`() {
+        val androidLineHeight = intArrayOf(android.R.attr.lineHeight)
+        val appLineHeight = intArrayOf(androidx.appcompat.R.attr.lineHeight)
+        R.style::class.java.fields.filter { it.name.startsWith("Text_") }.forEach { field ->
+            val style = field.getInt(null)
+            val platform = dimension(style, androidLineHeight)
+            if (platform == -1) return@forEach
+            assertEquals(field.name, platform, dimension(style, appLineHeight))
+        }
+    }
+
+    private fun dimension(style: Int, attr: IntArray): Int {
+        val values = activity.obtainStyledAttributes(style, attr)
+        return values.getDimensionPixelSize(0, -1).also { values.recycle() }
+    }
+
+    private fun sp(value: Float): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, activity.resources.displayMetrics).roundToInt()
 
     private companion object {
         const val REGULAR = 400

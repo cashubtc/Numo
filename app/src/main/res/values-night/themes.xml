@@ -20,7 +20,9 @@
         <item name="colorErrorContainer">@color/m3_error_container</item>
         <item name="colorOnErrorContainer">@color/m3_on_error_container</item>
         <item name="colorSurfaceVariant">@color/m3_surface_variant</item>
-        <item name="colorOnSurfaceVariant">@color/m3_on_surface_variant</item>
+        <!-- Material's supporting text: text-field helpers, hints, prefixes and suffixes, unchecked
+             controls. Numo's one secondary gray, not the seed palette's green-gray. -->
+        <item name="colorOnSurfaceVariant">@color/color_text_secondary</item>
         <item name="colorOutline">@color/m3_outline</item>
         <item name="colorOutlineVariant">@color/m3_outline_variant</item>
         <item name="colorSurfaceContainerLowest">@color/m3_surface_container_lowest</item>
@@ -39,8 +41,10 @@
              the per-theme background color). -->
         <item name="android:navigationBarColor">@color/dark_windowBackground</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <!-- Text colors -->
-        <item name="android:textColor">@color/dark_textColorPrimary</item>
+        <!-- Default ink for text with no colour of its own. Never android:textColor here: a theme's
+             textColor overrides every textAppearance's colour, so captions and helpers came out black. -->
+        <item name="android:textColorPrimary">@color/dark_textColorPrimary</item>
+        <item name="android:textViewStyle">@style/Widget.Numo.TextView</item>
         <!-- Background colors -->
         <item name="android:windowBackground">@color/dark_windowBackground</item>
         <item name="android:colorBackground">@color/dark_windowBackground</item>
