@@ -1,7 +1,10 @@
 package com.electricdreams.numo.feature.settings
 
+import android.graphics.drawable.GradientDrawable
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.electricdreams.numo.R
@@ -146,5 +149,54 @@ class RestoreWalletActivityTest {
             }
         }
         return inputs
+    }
+
+    @Test
+    fun `mint selection rows are light cards, so their names read on this screen`() {
+        ActivityScenario.launch(RestoreWalletActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val row = privateView(activity, "createMintItemView", "https://mint.example.com", true)
+                assertLightCard(activity, row)
+            }
+        }
+    }
+
+    @Test
+    fun `restored balance rows are light cards, so their names read on this screen`() {
+        ActivityScenario.launch(RestoreWalletActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val row = privateView(activity, "createBalanceChangeItem", "https://mint.example.com", 0L, 458L, 458L)
+                assertLightCard(activity, row)
+            }
+        }
+    }
+
+    /** The rows are built in code; call the builder the screen itself uses. */
+    private fun privateView(activity: RestoreWalletActivity, name: String, vararg args: Any): ViewGroup {
+        val method = RestoreWalletActivity::class.java.declaredMethods.first { it.name == name }
+        method.isAccessible = true
+        return method.invoke(activity, *args) as ViewGroup
+    }
+
+    /** A row has the restore progress rows' white card (not onboarding's navy one) and primary text. */
+    private fun assertLightCard(activity: RestoreWalletActivity, row: ViewGroup) {
+        val background = row.background as GradientDrawable
+        assertEquals(
+            "Row background should be the light card",
+            ContextCompat.getColor(activity, R.color.color_bg_white),
+            background.color?.defaultColor,
+        )
+        val name = findTextViews(row).first()
+        assertEquals(
+            "Mint name should use the primary text color",
+            ContextCompat.getColor(activity, R.color.color_text_primary),
+            name.currentTextColor,
+        )
+    }
+
+    private fun findTextViews(view: View): List<TextView> = when (view) {
+        is TextView -> listOf(view)
+        is ViewGroup -> (0 until view.childCount).flatMap { findTextViews(view.getChildAt(it)) }
+        else -> emptyList()
     }
 }
