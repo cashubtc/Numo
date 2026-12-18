@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 
 /** How long a key has to be held before it starts repeating. */
 const val HOLD_REPEAT_INITIAL_DELAY_MS = 500L
@@ -22,8 +23,18 @@ const val HOLD_REPEAT_INTERVAL_MS = 150L
 @SuppressLint("ClickableViewAccessibility")
 fun View.repeatWhileHeld(action: () -> Unit) {
     val handler = Handler(Looper.getMainLooper())
-    val repeat = object : Runnable {
+    val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    lateinit var repeat: Runnable
+    fun stop() {
+        handler.removeCallbacks(repeat)
+        isPressed = false
+    }
+    repeat = object : Runnable {
         override fun run() {
+            if (!isEnabled || !isPressed || (isAttachedToWindow && !isShown)) {
+                stop()
+                return
+            }
             action()
             handler.postDelayed(this, HOLD_REPEAT_INTERVAL_MS)
         }
@@ -32,21 +43,29 @@ fun View.repeatWhileHeld(action: () -> Unit) {
     // Stop if the screen goes away mid-hold.
     addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) = Unit
-        override fun onViewDetachedFromWindow(v: View) = handler.removeCallbacks(repeat)
+        override fun onViewDetachedFromWindow(v: View) = stop()
     })
     setOnTouchListener { view, event ->
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (!view.isEnabled) return@setOnTouchListener false
+                handler.removeCallbacks(repeat)
                 view.drawableHotspotChanged(event.x, event.y)
                 view.isPressed = true
                 action()
                 handler.postDelayed(repeat, HOLD_REPEAT_INITIAL_DELAY_MS)
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                handler.removeCallbacks(repeat)
-                view.isPressed = false
+            MotionEvent.ACTION_MOVE -> {
+                if (view.isPressed) {
+                    val inside = event.x >= -touchSlop && event.y >= -touchSlop &&
+                        event.x < view.width + touchSlop && event.y < view.height + touchSlop
+                    if (inside) {
+                        view.drawableHotspotChanged(event.x, event.y)
+                    } else {
+                        stop()
+                    }
+                }
             }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> stop()
         }
         true
     }
