@@ -299,37 +299,46 @@ class TransactionDetailActivity : AppCompatActivity() {
             tipRow.visibility = View.GONE
         }
 
-        // Mint display name (falls back to URL host if no name stored)
+        val isCashu = paymentType == PaymentHistoryEntry.TYPE_CASHU
+        val isCard = paymentType == PaymentHistoryEntry.TYPE_CARD
+
+        // Mint display name (falls back to URL host if no name stored).
+        // Card payments settle via Stripe and never touch a mint, so hide the Mint row.
+        val mintRow: View = findViewById(R.id.row_mint)
         val mintUrlText: TextView = findViewById(R.id.detail_mint_url)
         val primaryMintUrl = entry.mintUrl ?: entry.lightningMintUrl
 
-        if (!primaryMintUrl.isNullOrEmpty()) {
-            val displayName = getMintDisplayName(primaryMintUrl)
-            mintUrlText.text = displayName
+        if (isCard) {
+            mintRow.visibility = View.GONE
+        } else {
+            if (!primaryMintUrl.isNullOrEmpty()) {
+                val displayName = getMintDisplayName(primaryMintUrl)
+                mintUrlText.text = displayName
 
-            // If no cached mint info, try fetching it in the background and update
-            val mintManager = MintManager.getInstance(this)
-            if (mintManager.getMintInfo(primaryMintUrl) == null) {
-                lifecycleScope.launch {
-                    try {
-                        MintProfileService.getInstance(this@TransactionDetailActivity)
-                            .fetchAndStoreMintProfile(primaryMintUrl)
-                        // Re-read display name after fetch
-                        val updatedName = getMintDisplayName(primaryMintUrl)
-                        if (updatedName != displayName) {
-                            mintUrlText.text = updatedName
+                // If no cached mint info, try fetching it in the background and update
+                val mintManager = MintManager.getInstance(this)
+                if (mintManager.getMintInfo(primaryMintUrl) == null) {
+                    lifecycleScope.launch {
+                        try {
+                            MintProfileService.getInstance(this@TransactionDetailActivity)
+                                .fetchAndStoreMintProfile(primaryMintUrl)
+                            // Re-read display name after fetch
+                            val updatedName = getMintDisplayName(primaryMintUrl)
+                            if (updatedName != displayName) {
+                                mintUrlText.text = updatedName
+                            }
+                        } catch (_: Exception) {
+                            // Keep the URL-based fallback
                         }
-                    } catch (_: Exception) {
-                        // Keep the URL-based fallback
                     }
                 }
+            } else {
+                mintUrlText.text = getString(R.string.transaction_detail_mint_unknown)
             }
-        } else {
-            mintUrlText.text = getString(R.string.transaction_detail_mint_unknown)
+            // No mint yet is expected until a payment settles; "Unknown" is only worth saying after
+            mintRow.visibility =
+                if (!primaryMintUrl.isNullOrEmpty() || isSettled) View.VISIBLE else View.GONE
         }
-        // No mint yet is expected until a payment settles; "Unknown" is only worth saying after
-        findViewById<View>(R.id.row_mint).visibility =
-            if (!primaryMintUrl.isNullOrEmpty() || isSettled) View.VISIBLE else View.GONE
 
         // Sent To row (withdrawals only)
         val sentToRow: View = findViewById(R.id.row_sent_to)
@@ -350,9 +359,6 @@ class TransactionDetailActivity : AppCompatActivity() {
         val invoiceLabel: TextView = findViewById(R.id.detail_invoice_label)
         val invoiceValue: TextView = findViewById(R.id.detail_invoice_value)
         val copyInvoiceBtn: ImageButton = findViewById(R.id.btn_copy_invoice)
-
-        val isCashu = paymentType == PaymentHistoryEntry.TYPE_CASHU
-        val isCard = paymentType == PaymentHistoryEntry.TYPE_CARD
 
         val invoice = lightningInvoice
         if (!invoice.isNullOrEmpty()) {

@@ -111,6 +111,50 @@ class TransactionDetailActivityTest {
                     activity.findViewById<TextView>(R.id.detail_invoice_value).text.toString(),
                 )
                 assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.row_invoice).visibility)
+                assertEquals(View.GONE, activity.findViewById<View>(R.id.row_mint).visibility)
+            }
+        }
+    }
+
+    @Test
+    fun `a settled card payment without a mint hides the Mint row`() {
+        val cardSale = sale(enteredCents = 1_250, sats = 14_570, basket = null).copy(
+            paymentType = PaymentHistoryEntry.TYPE_CARD,
+            mintUrl = null,
+            paymentRequest = "pi_card_no_mint",
+            cardAmountMinorUnits = 1_250,
+            cardCurrency = "usd",
+        )
+
+        ActivityScenario.launch<TransactionDetailActivity>(
+            PaymentIntentFactory.createTransactionDetailIntent(context, cardSale),
+        ).use { scenario ->
+            scenario.onActivity { activity ->
+                assertEquals(View.GONE, activity.findViewById<View>(R.id.row_mint).visibility)
+                assertEquals(
+                    activity.getString(R.string.transaction_detail_payment_type_card_value),
+                    activity.findViewById<TextView>(R.id.detail_payment_type).text.toString(),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `a settled cashu payment without a mint still shows Mint Unknown`() {
+        val cashuSale = sale(enteredCents = 850, sats = 10_109, basket = null).copy(
+            paymentType = PaymentHistoryEntry.TYPE_CASHU,
+            mintUrl = null,
+        )
+
+        ActivityScenario.launch<TransactionDetailActivity>(
+            PaymentIntentFactory.createTransactionDetailIntent(context, cashuSale),
+        ).use { scenario ->
+            scenario.onActivity { activity ->
+                assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.row_mint).visibility)
+                assertEquals(
+                    activity.getString(R.string.transaction_detail_mint_unknown),
+                    activity.findViewById<TextView>(R.id.detail_mint_url).text.toString(),
+                )
             }
         }
     }
