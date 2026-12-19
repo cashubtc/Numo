@@ -4,11 +4,21 @@ import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
+import com.electricdreams.numo.core.payment.RedeemResult
+import com.electricdreams.numo.core.payment.impl.BTCPayPaymentService
+import com.electricdreams.numo.core.wallet.Satoshis
+import com.electricdreams.numo.core.wallet.WalletResult
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
 import com.electricdreams.numo.ndef.NdefHostCardEmulationService
 import com.electricdreams.numo.payment.PaymentTabManager
 import com.electricdreams.numo.ui.animation.NfcPaymentAnimationView
 import java.time.Duration
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,6 +27,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -174,5 +185,74 @@ class PaymentRequestActivityNfcFlowTest {
         NdefHostCardEmulationService.runWhenReady { service -> received = service }
 
         assertEquals(fakeService, received)
+    }
+
+    @Test
+    fun `handlePaymentSuccess extracts mintUrl from NUT-18 PaymentRequestPayload JSON`() {
+        val payloadJson =
+            """{"id":"req-1","mint":"https://mint.example.com","unit":"sat","proofs":[{"amount":1000,"id":"009a","secret":"s","C":"02aa"}]}"""
+
+        PaymentRequestActivity::class.java.getDeclaredMethod(
+            "handlePaymentSuccess",
+            String::class.java,
+        ).apply { isAccessible = true }.invoke(activity, payloadJson)
+
+        assertEquals(payloadJson, ReflectionHelpers.getField<String?>(activity, "pendingNfcSuccessToken"))
+        assertEquals(
+            "https://mint.example.com",
+            ReflectionHelpers.getField<String?>(activity, "pendingNfcSuccessMintUrl"),
+        )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `BTCPay NFC handler routes PaymentRequestPayload to redeemPaymentRequestPayload`(): Unit = runBlocking {
+        val btcPay = mock<BTCPayPaymentService>()
+        val payloadJson = """{"id":"req-99","mint":"https://mint.example.com","unit":"sat","proofs":[]}"""
+        whenever(btcPay.redeemPaymentRequestPayload(eq(payloadJson), anyOrNull(), anyOrNull()))
+            .thenReturn(WalletResult.Success(RedeemResult(Satoshis(0), 0)))
+        ReflectionHelpers.setField(activity, "paymentService", btcPay)
+        ReflectionHelpers.setField(activity, "btcPayPaymentId", "inv-99")
+
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            ReflectionHelpers.setField(activity, "uiScope", kotlinx.coroutines.CoroutineScope(Dispatchers.Main))
+            PaymentRequestActivity::class.java.getDeclaredMethod(
+                "handleNfcPaymentReceived",
+                String::class.java,
+                Boolean::class.javaPrimitiveType,
+            ).apply { isAccessible = true }.invoke(activity, payloadJson, true)
+
+            verify(btcPay).redeemPaymentRequestPayload(eq(payloadJson), anyOrNull(), anyOrNull())
+            verify(btcPay, never()).redeemToken(any(), anyOrNull())
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `BTCPay NFC handler remains retrocompatible and routes legacy token to redeemToken`(): Unit = runBlocking {
+        val btcPay = mock<BTCPayPaymentService>()
+        val legacyToken = "cashuBo2F0legacytoken"
+        whenever(btcPay.redeemToken(eq(legacyToken), eq("inv-100")))
+            .thenReturn(WalletResult.Success(RedeemResult(Satoshis(0), 0)))
+        ReflectionHelpers.setField(activity, "paymentService", btcPay)
+        ReflectionHelpers.setField(activity, "btcPayPaymentId", "inv-100")
+
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            ReflectionHelpers.setField(activity, "uiScope", kotlinx.coroutines.CoroutineScope(Dispatchers.Main))
+            PaymentRequestActivity::class.java.getDeclaredMethod(
+                "handleNfcPaymentReceived",
+                String::class.java,
+                Boolean::class.javaPrimitiveType,
+            ).apply { isAccessible = true }.invoke(activity, legacyToken, false)
+
+            verify(btcPay).redeemToken(eq(legacyToken), eq("inv-100"))
+            verify(btcPay, never()).redeemPaymentRequestPayload(any(), anyOrNull(), anyOrNull())
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 }

@@ -1537,115 +1537,14 @@ class PaymentRequestActivity : AppCompatActivity() {
                 publishHcePaymentRequest()
             }
 
-            // Set up callback for when a token is received or an error occurs
+            // Set up callback for when a PaymentRequestPayload or legacy token is received
             hcePaymentCallback = object : NdefHostCardEmulationService.CashuPaymentCallback {
+                override fun onPaymentRequestPayloadReceived(payloadJson: String) {
+                    handleNfcPaymentReceived(payload = payloadJson, isPaymentRequestPayload = true)
+                }
+
                 override fun onCashuTokenReceived(token: String) {
-                    // Raw Cashu token received over NFC. Delegate full
-                    // validation, swap-to-Lightning-mint (if needed),
-                    // and redemption to CashuPaymentHelper.
-                    uiScope.launchPaymentOperation {
-                        // Check if we are already processing a payment to avoid double-processing
-                        if (isProcessingNfcPayment) {
-                            Log.d(TAG, "NFC token received but ignored - already processing a payment")
-                            return@launchPaymentOperation
-                        }
-                        
-                        // Mark as processing immediately and stop HCE so trailing APDUs while
-                        // lifting the phone cannot re-arm HCE timeouts during network redemption.
-                        isProcessingNfcPayment = true
-                        NdefHostCardEmulationService.getInstance()?.clearPaymentRequest()
-
-                        // Transition UI to PROCESSING stage
-                        runOnUiThread {
-                            showNfcAnimationProcessing()
-                        }
-
-                        // Cancel the NFC safety timeout immediately as we have received data.
-                        // The subsequent processing (swap/redemption) may take longer than
-                        // the NFC timeout allows, but that is a network operation, not an NFC one.
-                        cancelNfcSafetyTimeout()
-                        Log.d(TAG, "NFC token received, cancelled safety timeout")
-
-                        try {
-                            // If using BTCPay, redeem the token via the BTCNutServer API.
-                            if (paymentService is BTCPayPaymentService) {
-                                val invoiceId = btcPayPaymentId
-                                if (invoiceId != null) {
-                                    Log.d(TAG, "Redeeming NFC token via BTCPay /cashu/pay-invoice")
-                                    val result = paymentService.redeemToken(token, invoiceId)
-                                    result.onSuccess {
-                                        // BTCPay now returns 200 when the token is accepted for
-                                        // processing, not when the invoice is settled. Settlement
-                                        // is confirmed by the polling loop (startBtcPayPolling)
-                                        // which calls handleLightningPaymentSuccess on PAID.
-                                        Log.d(TAG, "BTCPay token submitted — waiting for invoice settlement via polling")
-                                    }.onFailure { e ->
-                                        // Redemption failed — check BTCPay invoice status to see
-                                        // if it settled anyway (e.g. race condition).
-                                        Log.w(TAG, "BTCPay NFC redemption failed: ${e.message} — checking invoice status")
-                                        val statusResult = paymentService.checkPaymentStatus(invoiceId)
-                                        statusResult.onSuccess { state ->
-                                            when (state) {
-                                                PaymentState.PAID -> withContext(Dispatchers.Main) {
-                                                    handleLightningPaymentSuccess(PaymentHistoryEntry.TYPE_CASHU)
-                                                }
-                                                PaymentState.PENDING -> withContext(Dispatchers.Main) {
-                                                    handlePaymentError(e.message ?: "NFC payment failed")
-                                                }
-                                                else -> throw Exception("BTCPay redemption failed: ${e.message}")
-                                            }
-                                        }.onFailure {
-                                            throw Exception("BTCPay redemption failed: ${e.message}")
-                                        }
-                                    }
-                                    return@launchPaymentOperation
-                                } else {
-                                    Log.w(TAG, "BTCPay invoice ID not available, falling back to local flow (likely to fail)")
-                                }
-                            }
-
-                            val paymentId = pendingPaymentId
-                            val paymentContext = com.electricdreams.numo.payment.SwapToLightningMintManager.PaymentContext(
-                                paymentId = paymentId,
-                                amountSats = paymentAmount,
-                                unit = paymentUnit,
-                            )
-
-                            val mintManager = MintManager.getInstance(this@PaymentRequestActivity)
-                            val activeUnit = paymentUnit
-                            val allowedMints = mintManager.getAllowedMints().filter { mintManager.mintSupportsUnit(it, activeUnit) }
-
-                            val redeemedToken = CashuPaymentHelper.redeemTokenWithSwap(
-                                appContext = this@PaymentRequestActivity,
-                                tokenString = token,
-                                expectedAmount = paymentAmount,
-                                allowedMints = allowedMints,
-                                paymentContext = paymentContext,
-                            )
-
-                            // If redeemedToken is non-empty, it's a Cashu
-                            // payment; if empty, it was fulfilled via
-                            // Lightning swap.
-                            withContext(Dispatchers.Main) {
-                                if (redeemedToken.isNotEmpty()) {
-                                    handlePaymentSuccess(redeemedToken)
-                                } else {
-                                    handleLightningPaymentSuccess()
-                                }
-                            }
-                        } catch (e: CashuPaymentHelper.RedemptionException) {
-                            val msg = e.message ?: "Unknown redemption error"
-                            Log.e(TAG, "Error in NDEF payment redemption: $msg", e)
-                            withContext(Dispatchers.Main) {
-                                handlePaymentError("NDEF Payment failed: $msg")
-                            }
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Unexpected error in NDEF payment callback: ${e.message}", e)
-                            withContext(Dispatchers.Main) {
-                                handlePaymentError("NDEF Payment failed: ${e.message}")
-                            }
-                        }
-                    }
+                    handleNfcPaymentReceived(payload = token, isPaymentRequestPayload = false)
                 }
 
                 override fun onCashuPaymentError(errorMessage: String) {
@@ -1689,6 +1588,145 @@ class PaymentRequestActivity : AppCompatActivity() {
         }
         hceReadyListener = listener
         NdefHostCardEmulationService.runWhenReady(listener)
+    }
+
+    /**
+     * Handles a completed NFC tap payload — either a spec-compliant NUT-18
+     * PaymentRequestPayload JSON or a legacy naked Cashu token.
+     */
+    private fun handleNfcPaymentReceived(
+        payload: String,
+        isPaymentRequestPayload: Boolean,
+    ) {
+        uiScope.launchPaymentOperation {
+            // Check if we are already processing a payment to avoid double-processing
+            if (isProcessingNfcPayment) {
+                Log.d(TAG, "NFC payment received but ignored - already processing a payment")
+                return@launchPaymentOperation
+            }
+
+            // Mark as processing immediately and stop HCE so trailing APDUs while
+            // lifting the phone cannot re-arm HCE timeouts during network redemption.
+            isProcessingNfcPayment = true
+            NdefHostCardEmulationService.getInstance()?.clearPaymentRequest()
+
+            // Transition UI to PROCESSING stage
+            runOnUiThread {
+                showNfcAnimationProcessing()
+            }
+
+            // Cancel the NFC safety timeout immediately as we have received data.
+            // The subsequent processing (swap/redemption) may take longer than
+            // the NFC timeout allows, but that is a network operation, not an NFC one.
+            cancelNfcSafetyTimeout()
+            Log.d(
+                TAG,
+                "NFC ${if (isPaymentRequestPayload) "PaymentRequestPayload" else "legacy token"} received, cancelled safety timeout",
+            )
+
+            try {
+                // If using BTCPay, redeem via the BTCNutServer API.
+                val btcPayService = if (::paymentService.isInitialized) {
+                    paymentService as? BTCPayPaymentService
+                } else {
+                    null
+                }
+                if (btcPayService != null) {
+                    val invoiceId = btcPayPaymentId
+                    if (invoiceId != null) {
+                        val result = if (isPaymentRequestPayload) {
+                            val postUrl = btcPayCashuPR?.let { CashuPaymentHelper.getPostUrl(it) }
+                            val requestId = btcPayCashuPR?.let { CashuPaymentHelper.getId(it) }
+                            Log.d(TAG, "Redeeming NFC PaymentRequestPayload via BTCPay /cashu/pay-invoice-pr")
+                            btcPayService.redeemPaymentRequestPayload(payload, postUrl, requestId)
+                        } else {
+                            Log.d(TAG, "Redeeming legacy NFC token via BTCPay /cashu/pay-invoice")
+                            btcPayService.redeemToken(payload, invoiceId)
+                        }
+                        result.onSuccess {
+                            // BTCPay returns 200 when the payment is accepted for processing,
+                            // not when the invoice is settled. Settlement is confirmed by the
+                            // polling loop (startBtcPayPolling) which calls
+                            // handleLightningPaymentSuccess on PAID.
+                            Log.d(TAG, "BTCPay NFC payment submitted — waiting for invoice settlement via polling")
+                        }.onFailure { e ->
+                            // Redemption failed — check BTCPay invoice status to see
+                            // if it settled anyway (e.g. race condition).
+                            Log.w(TAG, "BTCPay NFC redemption failed: ${e.message} — checking invoice status")
+                            val statusResult = btcPayService.checkPaymentStatus(invoiceId)
+                            statusResult.onSuccess { state ->
+                                when (state) {
+                                    PaymentState.PAID -> withContext(Dispatchers.Main) {
+                                        handleLightningPaymentSuccess(PaymentHistoryEntry.TYPE_CASHU)
+                                    }
+                                    PaymentState.PENDING -> withContext(Dispatchers.Main) {
+                                        handlePaymentError(e.message ?: "NFC payment failed")
+                                    }
+                                    else -> throw Exception("BTCPay redemption failed: ${e.message}")
+                                }
+                            }.onFailure {
+                                throw Exception("BTCPay redemption failed: ${e.message}")
+                            }
+                        }
+                        return@launchPaymentOperation
+                    } else {
+                        Log.w(TAG, "BTCPay invoice ID not available, falling back to local flow (likely to fail)")
+                    }
+                }
+
+                val paymentId = pendingPaymentId
+                val paymentContext = com.electricdreams.numo.payment.SwapToLightningMintManager.PaymentContext(
+                    paymentId = paymentId,
+                    amountSats = paymentAmount,
+                    unit = paymentUnit,
+                )
+
+                val mintManager = MintManager.getInstance(this@PaymentRequestActivity)
+                val activeUnit = paymentUnit
+                val allowedMints = mintManager.getAllowedMints().filter { mintManager.mintSupportsUnit(it, activeUnit) }
+
+                val redeemed = if (isPaymentRequestPayload) {
+                    withContext(Dispatchers.IO) {
+                        CashuPaymentHelper.redeemFromPRPayloadWithSwap(
+                            appContext = this@PaymentRequestActivity,
+                            payloadJson = payload,
+                            expectedAmount = paymentAmount,
+                            allowedMints = allowedMints,
+                            paymentContext = paymentContext,
+                        )
+                    }
+                } else {
+                    CashuPaymentHelper.redeemTokenWithSwap(
+                        appContext = this@PaymentRequestActivity,
+                        tokenString = payload,
+                        expectedAmount = paymentAmount,
+                        allowedMints = allowedMints,
+                        paymentContext = paymentContext,
+                    )
+                }
+
+                // If redeemed is non-empty, it's a Cashu payment; if empty,
+                // it was fulfilled via Lightning swap.
+                withContext(Dispatchers.Main) {
+                    if (redeemed.isNotEmpty()) {
+                        handlePaymentSuccess(redeemed)
+                    } else {
+                        handleLightningPaymentSuccess()
+                    }
+                }
+            } catch (e: CashuPaymentHelper.RedemptionException) {
+                val msg = e.message ?: "Unknown redemption error"
+                Log.e(TAG, "Error in NDEF payment redemption: $msg", e)
+                withContext(Dispatchers.Main) {
+                    handlePaymentError("NDEF Payment failed: $msg")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Unexpected error in NDEF payment callback: ${e.message}", e)
+                withContext(Dispatchers.Main) {
+                    handlePaymentError("NDEF Payment failed: ${e.message}")
+                }
+            }
+        }
     }
 
     /** Handles an NFC link drop or timeout without ever exposing QR during active processing. */
@@ -2290,12 +2328,8 @@ class PaymentRequestActivity : AppCompatActivity() {
         statusText.visibility = View.VISIBLE
         statusText.text = getString(R.string.payment_request_status_success)
 
-        // Extract mint URL from token
-        val mintUrl = try {
-            org.cashudevkit.Token.decode(token).mintUrl().url
-        } catch (e: Exception) {
-            null
-        }
+        // Extract mint URL from token or PaymentRequestPayload JSON
+        val mintUrl = CashuPaymentHelper.extractMintUrl(token)
 
         // Update pending payment to completed (Cashu payment path)
         pendingPaymentId?.let { paymentId ->
@@ -2321,7 +2355,7 @@ class PaymentRequestActivity : AppCompatActivity() {
         }
         setResult(Activity.RESULT_OK, resultIntent)
 
-        showPaymentSuccess(token, paymentAmount)
+        showPaymentSuccess(token, paymentAmount, mintUrl)
     }
 
     /**
