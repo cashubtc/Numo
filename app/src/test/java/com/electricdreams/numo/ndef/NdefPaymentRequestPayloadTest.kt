@@ -28,6 +28,9 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class, sdk = [28])
 class NdefPaymentRequestPayloadTest {
 
+    private val tokenPayloadJson =
+        """{"id":"a1b2c3d4","token":"cashuBo2FtcWh0dHBzOi8vbWludC50ZXN0YXVjc2F0YXSBomFpSAIlRqsKLe6fYXCBpGFhCGFzeEIwMjQwYzE4NmYzZTE5ZjZmOGNkMDBkYjgxYzUyNjZkNWM3NGRkY2E0OGZmODQ4ZWZkMGUzZTEyNWIyODQ2ZjMwZDlhY1gwoz3U3ibqlQBgrlxFvcQI1yqvUbqfTM3u5KBA3wZ8qHx5mkBv7IjCoyi3WykOJ_e2YnNpoWFrWCCTDIitnchTHBR4YtTvnAmBIA_x9RDAqeHAJNtyWh1Wxg"}"""
+
     private val shortPayloadJson =
         """{"id":"b7a90176","mint":"https://mint.example.com","unit":"sat","proofs":[{"amount":10,"id":"009a1f293253e41e","secret":"sec1","C":"02abcd"}]}"""
 
@@ -181,6 +184,59 @@ class NdefPaymentRequestPayloadTest {
     // === NdefHostCardEmulationService routing & E2E APDU tests =============
 
     @Test
+    fun `HCE service routes PR 506 token PaymentRequestPayload to onPaymentRequestPayloadReceived`() {
+        val service = Robolectric.setupService(NdefHostCardEmulationService::class.java)
+        try {
+            val callback = mock<NdefHostCardEmulationService.CashuPaymentCallback>()
+            service.paymentCallback = callback
+
+            service.handleReceivedNdefMessage(tokenPayloadJson)
+
+            verify(callback).onPaymentRequestPayloadReceived(tokenPayloadJson)
+            verify(callback, never()).onCashuTokenReceived(org.mockito.kotlin.any())
+            verify(callback, never()).onCashuPaymentError(org.mockito.kotlin.any())
+        } finally {
+            service.onDestroy()
+        }
+    }
+
+    @Test
+    fun `HCE service rejects mixed token and legacy payload without falling back to naked token`() {
+        val service = Robolectric.setupService(NdefHostCardEmulationService::class.java)
+        try {
+            val callback = mock<NdefHostCardEmulationService.CashuPaymentCallback>()
+            service.paymentCallback = callback
+
+            val mixedPayload = """{"id":"a1","token":"cashuBo2F0gaJhaUg0","mint":"https://mint.example.com"}"""
+            service.handleReceivedNdefMessage(mixedPayload)
+
+            verify(callback).onCashuPaymentError(org.mockito.kotlin.any())
+            verify(callback, never()).onPaymentRequestPayloadReceived(org.mockito.kotlin.any())
+            verify(callback, never()).onCashuTokenReceived(org.mockito.kotlin.any())
+        } finally {
+            service.onDestroy()
+        }
+    }
+
+    @Test
+    fun `HCE service rejects cashu URI prefix and V3 token inside PaymentRequestPayload without fallback`() {
+        val service = Robolectric.setupService(NdefHostCardEmulationService::class.java)
+        try {
+            val callback = mock<NdefHostCardEmulationService.CashuPaymentCallback>()
+            service.paymentCallback = callback
+
+            service.handleReceivedNdefMessage("""{"token":"cashu:cashuBo2F0gaJhaUg0"}""")
+            service.handleReceivedNdefMessage("""{"token":"cashuAeyJ0b2tlbiI6W119"}""")
+
+            verify(callback, org.mockito.kotlin.times(2)).onCashuPaymentError(org.mockito.kotlin.any())
+            verify(callback, never()).onPaymentRequestPayloadReceived(org.mockito.kotlin.any())
+            verify(callback, never()).onCashuTokenReceived(org.mockito.kotlin.any())
+        } finally {
+            service.onDestroy()
+        }
+    }
+
+    @Test
     fun `HCE service routes PaymentRequestPayload to onPaymentRequestPayloadReceived`() {
         val service = Robolectric.setupService(NdefHostCardEmulationService::class.java)
         try {
@@ -228,6 +284,55 @@ class NdefPaymentRequestPayloadTest {
             verify(callback).onCashuTokenReceived("cashuAurltoken456")
             verify(callback, never()).onPaymentRequestPayloadReceived(org.mockito.kotlin.any())
         } finally {
+            service.onDestroy()
+        }
+    }
+
+    @Test
+    fun `end-to-end HCE APDU session accepts PR 506 token PaymentRequestPayload over Text and MIME`() {
+        val service = Robolectric.setupService(NdefHostCardEmulationService::class.java)
+        try {
+            val latch = CountDownLatch(1)
+            val receivedPayload = AtomicReference<String?>()
+            val receivedLegacyToken = AtomicReference<String?>()
+
+            service.setPaymentRequest("creqAtestrequest", 8L)
+            service.paymentCallback = object : NdefHostCardEmulationService.CashuPaymentCallback {
+                override fun onPaymentRequestPayloadReceived(payloadJson: String) {
+                    receivedPayload.set(payloadJson)
+                    latch.countDown()
+                }
+
+                override fun onCashuTokenReceived(token: String) {
+                    receivedLegacyToken.set(token)
+                    latch.countDown()
+                }
+
+                override fun onCashuPaymentError(errorMessage: String) {}
+                override fun onNfcReadingStarted() {}
+                override fun onNfcReadingStopped(failedInMiddleOfTransaction: Boolean) {}
+            }
+
+            assertArrayEquals(NdefConstants.NDEF_RESPONSE_OK, service.processCommandApdu(NdefConstants.NDEF_SELECT_AID, null))
+            assertArrayEquals(NdefConstants.NDEF_RESPONSE_OK, service.processCommandApdu(selectNdefFileApdu(), null))
+
+            val ndefFile = NdefMessageBuilder.createNdefMessage(tokenPayloadJson)
+            var pos = 0
+            while (pos < ndefFile.size) {
+                val end = minOf(pos + 52, ndefFile.size)
+                val chunk = ndefFile.copyOfRange(pos, end)
+                assertArrayEquals(
+                    NdefConstants.NDEF_RESPONSE_OK,
+                    service.processCommandApdu(updateBinaryApdu(pos, chunk), null),
+                )
+                pos = end
+            }
+
+            assertTrue("Timed out waiting for async PR 506 NDEF processing", latch.await(5, TimeUnit.SECONDS))
+            assertEquals(tokenPayloadJson, receivedPayload.get())
+            assertNull(receivedLegacyToken.get())
+        } finally {
+            service.onDeactivated(0)
             service.onDestroy()
         }
     }

@@ -75,4 +75,63 @@ class BTCPayPaymentServicePayloadTest {
         val sentJson = JSONObject(recorded.body.readUtf8())
         assertEquals("payer-id", sentJson.getString("id"))
     }
+
+    @Test
+    fun `redeemPaymentRequestPayload posts PR 506 token payload and strips null id`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":"ok"}"""))
+
+        val payload = """{"id":null,"token":"cashuBo2F0gaJhaUg0"}"""
+        val result = service.redeemPaymentRequestPayload(
+            payloadJson = payload,
+            postUrl = null,
+            requestId = "inv-456",
+            invoiceId = "inv-456",
+        )
+
+        assertTrue(result is WalletResult.Success)
+        val recorded = server.takeRequest()
+        assertEquals("POST", recorded.method)
+        assertEquals("/cashu/pay-invoice-pr", recorded.path)
+        val sentJson = JSONObject(recorded.body.readUtf8())
+        assertEquals("inv-456", sentJson.getString("id"))
+        assertEquals("cashuBo2F0gaJhaUg0", sentJson.getString("token"))
+        assertFalse(sentJson.has("mint"))
+    }
+
+    @Test
+    fun `redeemPaymentRequestPayload falls back to pay-invoice when older BTCPay rejects token payload`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"missing proofs"}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":"ok"}"""))
+
+        val payload = """{"id":"req-7","token":"cashuBo2F0gaJhaUg0"}"""
+        val result = service.redeemPaymentRequestPayload(
+            payloadJson = payload,
+            postUrl = null,
+            requestId = "req-7",
+            invoiceId = "inv-7",
+        )
+
+        assertTrue(result is WalletResult.Success)
+        assertEquals(2, server.requestCount)
+        val first = server.takeRequest()
+        assertEquals("/cashu/pay-invoice-pr", first.path)
+        val fallback = server.takeRequest()
+        assertTrue(fallback.path!!.startsWith("/cashu/pay-invoice?"))
+        assertTrue(fallback.path!!.contains("token=cashuBo2F0gaJhaUg0"))
+        assertTrue(fallback.path!!.contains("invoiceId=inv-7"))
+    }
+
+    @Test
+    fun `redeemPaymentRequestPayload rejects mixed token and legacy fields without making HTTP request`() = runBlocking {
+        val mixed = """{"id":"req-1","token":"cashuBo2F0gaJhaUg0","mint":"https://mint.example.com"}"""
+        val result = service.redeemPaymentRequestPayload(
+            payloadJson = mixed,
+            postUrl = null,
+            requestId = "req-1",
+            invoiceId = "inv-1",
+        )
+
+        assertTrue(result is WalletResult.Failure)
+        assertEquals(0, server.requestCount)
+    }
 }

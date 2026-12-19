@@ -18,8 +18,10 @@ import java.util.concurrent.ConcurrentHashMap;
  *  - Use an ephemeral nostr keypair (secret key) to listen for NIP-17 DMs
  *    delivered as NIP-59 giftwraps (kind 1059) on configured relays.
  *  - For each relevant event, unwrap (NIP-59) and decrypt (NIP-44) to a
- *    kind 14 rumor and treat its content as a PaymentRequestPayload JSON.
- *  - Attempt redemption via CashuPaymentHelper.redeemFromPRPayload.
+ *    kind 14 rumor and treat its content as a NUT-18 PaymentRequestPayload JSON
+ *    (supporting both the serialized-token format `{"id"?, "token"}` and the
+ *    legacy proofs format `{"id"?, "memo"?, "mint", "unit", "proofs"}`).
+ *  - Attempt redemption via CashuPaymentHelper.redeemFromPRPayloadWithSwap.
  *  - On first successful redemption, stop listening and invoke success callback.
  */
 public final class NostrPaymentListener {

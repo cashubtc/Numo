@@ -1638,7 +1638,7 @@ class PaymentRequestActivity : AppCompatActivity() {
                             val postUrl = btcPayCashuPR?.let { CashuPaymentHelper.getPostUrl(it) }
                             val requestId = btcPayCashuPR?.let { CashuPaymentHelper.getId(it) }
                             Log.d(TAG, "Redeeming NFC PaymentRequestPayload via BTCPay /cashu/pay-invoice-pr")
-                            btcPayService.redeemPaymentRequestPayload(payload, postUrl, requestId)
+                            btcPayService.redeemPaymentRequestPayload(payload, postUrl, requestId, invoiceId)
                         } else {
                             Log.d(TAG, "Redeeming legacy NFC token via BTCPay /cashu/pay-invoice")
                             btcPayService.redeemToken(payload, invoiceId)
