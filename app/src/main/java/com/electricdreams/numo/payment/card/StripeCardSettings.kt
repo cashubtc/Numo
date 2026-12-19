@@ -73,6 +73,13 @@ class StripeCardSettings(
 
     val readerCheckFailed: Boolean get() = prefs.getBoolean(KEY_READER_FAILED, false)
 
+    val isLocationRefused: Boolean
+        get() = prefs.getString(KEY_REFUSED_LOCATION_ID)?.let { it == storedLocationId() } == true
+
+    fun recordLocationRefused(locationId: String) {
+        prefs.putString(KEY_REFUSED_LOCATION_ID, locationId)
+    }
+
     /** A late reader callback may only update the configuration that was actually checked. */
     fun recordFullCheck(
         revision: String?,
@@ -118,6 +125,7 @@ class StripeCardSettings(
         val enabled: Boolean,
         val passed: Boolean,
         val readerFailed: Boolean,
+        val locationRefused: Boolean,
         val lastCheckedAt: Long?,
     )
 
@@ -135,6 +143,7 @@ class StripeCardSettings(
             enabled = isEnabled,
             passed = hasPassedCheck,
             readerFailed = readerCheckFailed,
+            locationRefused = isLocationRefused,
             lastCheckedAt = lastCheckedAt,
         )
     }
@@ -182,6 +191,7 @@ class StripeCardSettings(
                 KEY_LOCATION_ID to locationId.trim(),
                 KEY_LOCATION_NAME to name?.trim()?.takeIf { it.isNotEmpty() },
                 KEY_LOCATION_PLACE to place?.trim()?.takeIf { it.isNotEmpty() },
+                KEY_REFUSED_LOCATION_ID to null,
             ),
             locationId.trim() != storedLocationId(),
         )
@@ -214,7 +224,11 @@ class StripeCardSettings(
     private fun saveConfiguration(values: Map<String, String?>, changed: Boolean): Boolean =
         if (changed) {
             prefs.commitValues(
-                values + mapOf(KEY_LAST_CHECKED_AT to null, KEY_REVISION to UUID.randomUUID().toString()),
+                values + mapOf(
+                    KEY_LAST_CHECKED_AT to null,
+                    KEY_REFUSED_LOCATION_ID to null,
+                    KEY_REVISION to UUID.randomUUID().toString(),
+                ),
                 mapOf(
                     KEY_ENABLE_ON_PASS to enableOnPass,
                     KEY_ENABLED to false,
@@ -236,16 +250,19 @@ class StripeCardSettings(
             remove(KEY_CHECK_PASSED)
             remove(KEY_ENABLE_ON_PASS)
             remove(KEY_READER_FAILED)
+            remove(KEY_REFUSED_LOCATION_ID)
         }
     }
 
     /** Card payments are offered only when enabled and fully configured. */
-    fun isReady(): Boolean = isEnabled && !readerCheckFailed && loadConfig() != null
+    fun isReady(): Boolean =
+        isEnabled && !readerCheckFailed && !isLocationRefused && loadConfig() != null
 
     companion object {
         private const val KEY_REVISION = "stripe_card_configuration_revision"
         private const val KEY_ENABLE_ON_PASS = "stripe_card_enable_on_pass"
         private const val KEY_READER_FAILED = "stripe_card_reader_failed"
+        private const val KEY_REFUSED_LOCATION_ID = "stripe_card_refused_location_id"
         private const val KEY_ENABLED = "stripe_card_enabled"
         private const val KEY_RESTRICTED_KEY = "stripe_card_restricted_key"
         private const val KEY_LOCATION_ID = "stripe_card_location_id"
