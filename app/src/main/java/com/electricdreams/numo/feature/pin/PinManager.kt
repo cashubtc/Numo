@@ -32,6 +32,7 @@ class PinManager private constructor(private val context: Context) {
         private const val KEY_LOCKOUT_UNTIL = "lockout_until"
         private const val KEY_LAST_ATTEMPT_TIME = "last_attempt_time"
         private const val KEY_PIN_ENABLED = "pin_enabled"
+        private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
 
         private const val KEYSTORE_ALIAS = "numo_pin_key"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
@@ -58,6 +59,17 @@ class PinManager private constructor(private val context: Context) {
     fun isPinEnabled(): Boolean {
         return prefs.getBoolean(KEY_PIN_ENABLED, false) && 
                prefs.getString(KEY_ENCRYPTED_PIN, null) != null
+    }
+
+    /**
+     * Whether a fingerprint may be used instead of typing the PIN. Only meaningful while a PIN
+     * is set; the PIN always remains available as the fallback.
+     */
+    fun isBiometricEnabled(): Boolean =
+        isPinEnabled() && prefs.getBoolean(KEY_BIOMETRIC_ENABLED, false)
+
+    fun setBiometricEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BIOMETRIC_ENABLED, enabled).apply()
     }
 
     /**
@@ -173,6 +185,7 @@ class PinManager private constructor(private val context: Context) {
             .remove(KEY_ENCRYPTED_PIN)
             .remove(KEY_PIN_IV)
             .putBoolean(KEY_PIN_ENABLED, false)
+            .putBoolean(KEY_BIOMETRIC_ENABLED, false)
             .putInt(KEY_FAILED_ATTEMPTS, 0)
             .putLong(KEY_LOCKOUT_UNTIL, 0)
             .apply()
