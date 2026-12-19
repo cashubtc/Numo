@@ -10,6 +10,7 @@ import com.electricdreams.numo.core.dev.WalletLogger
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
 import com.electricdreams.numo.feature.history.PaymentsHistoryActivity
+import com.electricdreams.numo.ndef.CashuPaymentHelper
 import com.electricdreams.numo.PaymentFailureActivity
 
 /**
@@ -93,14 +94,7 @@ class PaymentResultHandler(
         }
     }
 
-    /** Extract mint URL from token string */
-    private fun extractMintUrlFromToken(tokenString: String?): String? = try {
-        if (!tokenString.isNullOrEmpty()) {
-            org.cashudevkit.Token.decode(tokenString).mintUrl().url
-        } else {
-            null
-        }
-    } catch (_: Exception) { 
-        null 
-    }
+    /** Extract mint URL from a Cashu token or NUT-18 PaymentRequestPayload JSON */
+    private fun extractMintUrlFromToken(tokenString: String?): String? =
+        CashuPaymentHelper.extractMintUrl(tokenString)
 }

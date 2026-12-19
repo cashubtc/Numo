@@ -1,16 +1,17 @@
 # NFC NDEF Cashu Payment Protocol – Payer (Reader) Specification
 
-This document formalizes the **actual NFC/NDEF protocol implemented in this repo** under
+This document formalizes the **NFC/NDEF tap-to-pay protocol implemented in this repo** under
 `app/src/main/java/com/electricdreams/numo/ndef/`.
 
 It describes exactly what a **payer device** (NFC reader/writer) must do on the wire
 (APDUs, payloads, chunking) to:
 
-1. Read a **payment payload** (BIP21 URI, Cashu request, or Lightning invoice) from a PoS terminal that emulates a **Type 4 NDEF tag**.
-2. Write a **Cashu token** (or equivalent result) back to the PoS.
+1. Read a **payment payload** (BIP-321 URI, Cashu payment request, or Lightning invoice) from a PoS terminal that emulates a **Type 4 NDEF tag**.
+2. Write a **NUT-18 `PaymentRequestPayload`** JSON object back to the PoS to fulfill the payment request.
 
-There are **no recommendations** here – this is a description of the behavior
-implemented by the following classes:
+For backwards compatibility with older wallets, Numo also continues to accept **legacy naked Cashu tokens** (see Section 5.4 and Section 6.2.5), though new and updated payer implementations MUST respond with a NUT-18 `PaymentRequestPayload`.
+
+All protocol details below correspond directly to the behavior implemented by:
 
 - `NdefHostCardEmulationService`
 - `NdefProcessor`
@@ -21,8 +22,7 @@ implemented by the following classes:
 - `NdefMessageParser`
 - `NdefConstants`
 - `CashuPaymentHelper`
-
-All statements below are derived from that code.
+- `PaymentRequestActivity`
 
 ---
 
@@ -36,29 +36,24 @@ All statements below are derived from that code.
     - NDEF Tag Application AID: `D2 76 00 00 85 01 01`.
     - A **Capability Container (CC) file** (`E1 03`).
     - A **single NDEF file** (`E1 04`).
-  - When a payment is active, the NDEF file contains a **payment payload** (a BIP21 URI, a Cashu payment request, or a Lightning invoice) as a
-    single NDEF **Text** record.
-  - After the payer writes back an NDEF message, the PoS extracts a **Cashu token** from
-    the text/URI content and processes the payment.
+  - When a payment is active, the NDEF file contains a **payment payload** (a BIP-321 URI, a Cashu payment request, or a Lightning invoice) as a single NDEF **Text** record.
+  - After the payer writes back an NDEF message, the PoS extracts a **NUT-18 `PaymentRequestPayload`** JSON object (falling back to legacy naked Cashu token extraction for backwards compatibility) and processes the payment.
 
 - **Payer device**
   - Acts as **ISO‑DEP / NFC reader**.
   - Sends APDUs to the PoS tag.
   - Reads the payment request NDEF.
-  - Writes an NDEF message containing a **Cashu token** or URL from which the token
-    is extractable.
+  - Writes an NDEF message containing a JSON-serialized **NUT-18 `PaymentRequestPayload`** (in an NDEF **Text** record or `application/json` **MIME Media** record).
 
 ### 1.2 High‑Level Message Flow
 
 1. Payer establishes ISO‑DEP connection to the PoS HCE service.
 2. Payer **selects the NDEF Tag Application** via ISO 7816 AID SELECT.
 3. Payer may **select and read the CC file** to learn file IDs and (advertised) limits.
-4. Payer **selects the NDEF file** and **reads** the NDEF message containing the
-   payment payload.
-5. Payer processes the payload off‑tag (extracting the Cashu request or Lightning invoice as needed).
-6. Payer **writes a new NDEF message** (Text or URI record) containing a Cashu token
-   (or URL with token) via one or more UPDATE BINARY APDUs.
-7. PoS parses the written NDEF and, if a valid token is present, validates and redeems it.
+4. Payer **selects the NDEF file** and **reads** the NDEF message containing the payment payload.
+5. Payer processes the payload off‑tag (extracting the Cashu `PaymentRequest` or Lightning invoice as needed) and prepares proofs covering the requested amount, unit, and mint constraints.
+6. Payer **writes a new NDEF message** (Text record or `application/json` MIME record) containing a JSON-serialized **NUT-18 `PaymentRequestPayload`** via one or more UPDATE BINARY APDUs.
+7. PoS parses the written NDEF, validates the `PaymentRequestPayload` (unit, amount, allowed mints), and redeems the proofs (or swaps them into the merchant's Lightning mint when unknown-mint swapping is enabled).
 
 ---
 
@@ -82,11 +77,8 @@ Defined in `NdefConstants.NDEF_SELECT_AID` and `NdefHostCardEmulationService.AID
 
 **Tag behavior** (`NdefProcessor.processCommandApdu` and `NdefHostCardEmulationService.isAidSelectCommand`):
 
-- If the command matches `NDEF_SELECT_AID` **byte for byte**, `NdefProcessor` returns
-  `0x9000`.
-- If it does not match exactly but the first 13 bytes match the AID select APDU
-  (`AID_SELECT_APDU` in `NdefHostCardEmulationService`), the outer service still
-  returns `0x9000`.
+- If the command matches `NDEF_SELECT_AID` **byte for byte**, `NdefProcessor` returns `0x9000`.
+- If it does not match exactly but the first 13 bytes match `AID_SELECT_APDU` in `NdefHostCardEmulationService`, the outer service still returns `0x9000`.
 - No other internal state depends on this beyond allowing further APDUs.
 
 ### 2.2 Capability Container (CC) File
@@ -120,7 +112,7 @@ Byte 0-1 : NLEN (big‑endian 16‑bit length of NDEF message, not including NLE
 Byte 2.. : NDEF message bytes (one or more NDEF records)
 ```
 
-The PoS **only ever writes** this file from its own side when it wants to expose a
+The PoS **only ever populates** this file from its own side when it wants to expose a
 payment request. The payer can read it and later write a new NDEF message back.
 
 ---
@@ -188,21 +180,18 @@ A READ BINARY command is recognized when the first two bytes equal
 
 **Tag behavior** (`NdefApduHandler.handleReadBinary`):
 
-- If `selectedFile == null` or APDU length < 5:
+- If `selectedFile == null` or APDU length < 5 or `offset >= selectedFile.length`:
   - Response: `6A 82`.
 
 - Else:
-  - If `offset + length > selectedFile.length`:
-    - Response: `6A 82`.
-
-  - Otherwise:
-    - Return `selectedFile[offset .. offset+length-1]` followed by `90 00`.
+  - If `offset + length > selectedFile.length`, `length` is clamped to `selectedFile.length - offset`.
+  - Return `selectedFile[offset .. offset+length-1]` followed by `90 00`.
 
 **Important – enforcement of MLe:**
 
 - The CC file advertises `MLe = 0x003B = 59` bytes.
 - The implementation **does not enforce** this limit.
-- Any `Le` in the range 1..255 works as long as `offset + length <= selectedFile.length`.
+- Any `Le` in the range 1..255 (or 0 = 256) works as long as `offset < selectedFile.length`.
 
 ### 3.3 UPDATE BINARY
 
@@ -240,14 +229,14 @@ An UPDATE BINARY command is recognized when the first two bytes equal
 
 4. If `offset == 0 && Lc >= 2`, the first two bytes are treated as an NDEF
    **length header** (NLEN). In this case `handleLengthHeaderUpdate` is called
-   (see 5.2).
+   (see 5.1.1).
 
 5. Otherwise, `checkForCompleteMessage(offset, Lc)` is called to see whether a full
-   NDEF message has been received (see 5.3).
+   NDEF message has been received (see 5.1.1).
 
 6. The handler **always** returns `90 00` for a syntactically valid write that fits
    in the buffer, regardless of whether the NDEF message later validates or the
-   Cashu payment succeeds. All application‑level errors are handled above APDU layer.
+   Cashu payment succeeds. All application‑level errors are handled above the APDU layer.
 
 **Enforcement of MLc:**
 
@@ -327,13 +316,13 @@ Later, when the payer sends `SELECT FILE E1 04`, the tag builds an NDEF message 
 
 ### 4.2 Semantic Content of `messageToSend`
 
-`messageToSend` is the payload string. Its format depends on the active tab/mode on the PoS device. It is always encoded as UTF-8 text inside an NDEF Text record. It will be one of the following three formats:
+`messageToSend` is the payload string. Its format depends on the active mode on the PoS device. It is always encoded as UTF-8 text inside an NDEF Text record. It will be one of the following formats:
 
-1. **Unified (Default):** A BIP21 URI containing both a Bech32-encoded Cashu request and a Lightning invoice.  
-   Format: `bitcoin:?creq={cashu_bech32}&lightning={lnbc_invoice}` (Note: The Cashu request is usually Bech32-encoded, starting with `creq1...`, though a fallback to `creqA...` is possible).
-2. **Cashu:** A raw Nostr Cashu payment request.  
-   Format: `creqA...`
-3. **Lightning:** A standard Bolt11 Lightning invoice.  
+1. **Unified (Default):** A BIP-321 URI containing the available payment methods, such as a NUT-26 Bech32m-encoded Cashu payment request (`CREQ=CREQB1...`, with `creqA...` fallback), a BOLT11 Lightning invoice (`LIGHTNING=LNBC...`), and optionally an Arkoor address (`AMOUNT=...&ARK=ARK1...`).
+   Example: `BITCOIN:?LIGHTNING={lnbc_invoice}&CREQ={cashu_bech32}` (query parameter names and Bech32m values may be uppercase for QR density; decoders MUST handle them case-insensitively).
+2. **Cashu:** A raw NUT-18 Cashu payment request.
+   Format: `creqA...` (or `creqb1...`).
+3. **Lightning:** A standard BOLT11 Lightning invoice.
    Format: `lnbc...`
 
 From the payer’s point of view, the **payment request NDEF** is:
@@ -344,15 +333,41 @@ From the payer’s point of view, the **payment request NDEF** is:
     - language code `"en"`.
     - payload text equal to the ASCII/UTF‑8 encoded string of one of the above formats.
 
+### 4.3 Mint List Semantics in Payment Requests
+
+The encoded Cashu payment request string (whether represented as raw `creqA...` or NUT-26 Bech32m `creqb1...` within the BIP-321 URI) MAY contain a list of allowed mints (`m`) as part of its encoded payload. How this field is populated depends on the merchant’s settings in the Numo app:
+
+- **Setting: “Accept payments from unknown mints” ENABLED**
+  (internally: `MintManager.isSwapFromUnknownMintsEnabled() == true`)
+
+  - The PoS **omits** the `m` (`mints`) field entirely from the `PaymentRequest`.
+  - Rationale: some paying wallets interpret an explicit `mints` list as a **strict requirement**, not a hint. Omitting the field allows any wallet to pay with proofs from mints it chooses, including mints that are not yet configured on the merchant’s device.
+  - Enforcement still happens on the PoS side:
+    - The PoS checks that the received ecash covers the **expected amount** and **unit**.
+    - If the payment's mint is not in the merchant’s configured list, and the swap feature is enabled, the PoS will attempt to **swap** the incoming ecash into the merchant’s configured Lightning mint.
+
+- **Setting: “Accept payments from unknown mints” DISABLED**
+  (`MintManager.isSwapFromUnknownMintsEnabled() == false`)
+
+  - The PoS **includes** the configured **allowed mints** in the `PaymentRequest.m` field.
+  - From the paying wallet’s perspective this is treated as a strict allow‑list: only these mints should be used when constructing the payment.
+
+This behavior applies uniformly to:
+
+- NDEF/HCE payment requests created via `CashuPaymentHelper.createPaymentRequest(…)` (used by `PaymentMethodHandler` and `PaymentRequestActivity`).
+- Nostr‑transport payment requests created via `CashuPaymentHelper.createPaymentRequestWithNostr(…)` (used by `NostrPaymentHandler`).
+
+In all cases, **omitting** the mints field does *not* weaken the PoS’s validation logic; it only relaxes the constraint given to the paying wallet about which mints it may use.
+
 ---
 
-## 5. Incoming NDEF (Cashu Token) from Payer to PoS
+## 5. Incoming NDEF (`PaymentRequestPayload` & Legacy Tokens) from Payer to PoS
 
 Incoming NDEF messages are handled by:
 
 - `NdefUpdateBinaryHandler` (for aggregation and framing).
 - `NdefMessageParser` (for parsing NDEF records).
-- `CashuPaymentHelper` and `NdefHostCardEmulationService` (for Cashu‑specific logic).
+- `NdefHostCardEmulationService`, `CashuPaymentHelper`, and `PaymentRequestActivity` (for Cashu‑specific extraction, validation, and redemption).
 
 ### 5.1 Receive Buffer and Framing
 
@@ -374,78 +389,32 @@ A complete NDEF message is considered received and scheduled for processing when
 any of the following conditions are met (all derived from
 `NdefUpdateBinaryHandler.handleLengthHeaderUpdate` + `checkForCompleteMessage`):
 
-1. **Header written with non‑zero NLEN and data already present**:
+1. **Header + full body present in a single UPDATE**:
 
    - `offset == 0`, `Lc >= 2`,
    - `newLength = ((ndefData[0] & 0xFF) << 8) | (ndefData[1] & 0xFF)` is `> 0`,
-   - `hasNonZeroData(ndefData, newLength)` returns true (any non‑zero byte
-     between indices 2 and `newLength + 1`).
+   - and `offset + Lc >= newLength + 2` (i.e. this single UPDATE covers the entire `NLEN + body`).
    - Result: `processMessageAndReset(ndefData)` is called.
 
-### 4.3 Mint List Semantics in Payment Requests
+2. **Final 2‑byte NLEN header written after body is already present (Pattern B)**:
 
-The encoded Cashu payment request string (whether represented as raw `creqA...` or Bech32 `creq1...` within the URI) MAY contain a list of allowed mints
-as part of its encoded payload. How this field is populated depends on the
-merchant’s settings in the Numo app:
-
-- **Setting: “Accept payments from unknown mints” ENABLED**  
-  (internally: `MintManager.isSwapFromUnknownMintsEnabled() == true`)
-
-  - The PoS **omits** the `mints` field entirely from the `PaymentRequest`.
-  - Rationale: some paying wallets interpret an explicit `mints` list as a
-    **strict requirement**, not a hint. Omitting the field allows any wallet to
-    pay with tokens from mints it chooses, including mints that are not yet
-    configured on the merchant’s device.
-  - Enforcement still happens on the PoS side:
-    - The PoS checks that the received ecash covers the **expected amount**.
-    - If the token’s mint is not in the merchant’s configured list, and the
-      swap feature is enabled, the PoS will attempt to **swap** the incoming
-      ecash into the merchant’s configured Lightning mint.
-
-- **Setting: “Accept payments from unknown mints” DISABLED**  
-  (`MintManager.isSwapFromUnknownMintsEnabled() == false`)
-
-  - The PoS **includes** the configured **allowed mints** in the
-    `PaymentRequest.mints` field.
-  - From the paying wallet’s perspective this can be treated as a strict
-    allow‑list: only these mints are expected to be used when constructing the
-    payment.
-
-This behavior applies uniformly to:
-
-- NDEF/HCE payment requests created via
-  `CashuPaymentHelper.createPaymentRequest(…)` (used by
-  `PaymentMethodHandler` and `PaymentRequestActivity`).
-- Nostr‑transport payment requests created via
-  `CashuPaymentHelper.createPaymentRequestWithNostr(…)` (used by
-  `NostrPaymentHandler`).
-
-In all cases, **omitting** the mints field does *not* weaken the PoS’s
-validation logic; it only relaxes the *hint* given to the paying wallet about
-which mints it should prefer.
-
-
-2. **Header + full body present in a single UPDATE**:
-
-   - `offset == 0`, `Lc >= 2`,
-   - same `newLength > 0`,
-   - and `offset + Lc >= newLength + 2` (i.e. this single UPDATE covers
-     the entire `NLEN + body`).
+   - `offset == 0`, `Lc == 2`,
+   - `newLength > 0`,
+   - `hasNonZeroData(ndefData, newLength)` returns true (any non‑zero byte between indices `2` and `min(newLength + 1, ndefData.length - 1)`).
    - Result: `processMessageAndReset(ndefData)` is called.
 
-3. **Body written after header, using multiple UPDATEs**:
+3. **Body written after header (or after NLEN + first chunk), using multiple UPDATEs (Patterns A & C)**:
 
-   - `expectedNdefLength > 0` has already been set by a previous header write.
-   - A later UPDATE BINARY call with `(offset + Lc) >= expectedNdefLength + 2`.
+   - `expectedNdefLength > 0` has already been set by a previous header write (`offset == 0`, `Lc >= 2`).
+   - A later UPDATE BINARY call satisfies `(offset + Lc) >= expectedNdefLength + 2`.
    - Result: `processMessageAndReset(ndefData)` is called.
 
 4. **Timeout on partial message with data present**:
 
-   - `expectedNdefLength` may be ≥ 0.
-   - `hasNonZeroData(ndefData, expectedNdefLength)` returns true.
+   - `expectedNdefLength > 0`,
+   - `hasNonZeroData(ndefData, expectedNdefLength)` returns true,
    - No UPDATE BINARY is received for longer than `MESSAGE_TIMEOUT_MS = 3000 ms`.
-   - Result: timeout path in `handlePartialMessage` calls
-     `processMessageAndReset(ndefData)`.
+   - Result: timeout path in `handlePartialMessage` calls `processMessageAndReset(ndefData)`.
 
 If `newLength == 0` when header is written, this is treated as initialization;
 `expectedNdefLength` is set to 0 and no message is processed at that point.
@@ -493,96 +462,127 @@ Parsing is implemented in `NdefMessageParser`.
 
    - Reads one **single NDEF record** starting at `offset`.
    - Header byte: `header = ndefData[offset]`.
-   - `typeLength = ndefData[offset + 1] & 0xFF`; must be > 0.
-   - SR flag: `isShortRecord = (header & SHORT_RECORD_FLAG) != 0` where
-     `SHORT_RECORD_FLAG = 0x10`.
+   - `typeLength = ndefData[offset + 1] & 0xFF`; must be `> 0`.
+   - SR flag: `isShortRecord = (header & 0x10) != 0`.
+   - IL flag: `hasIdLength = (header & 0x08) != 0`.
+   - TNF: `tnf = header & 0x07`.
 
    - If `isShortRecord`:
-     - `payloadLength = ndefData[offset + 2] & 0xFF`.
-     - `typeFieldStart = offset + 3`.
+     - `payloadLength = ndefData[offset + 2] & 0xFF` (1 byte, max 255).
+     - `cursor = offset + 3`.
 
-   - Else (normal record):
-     - `payloadLength` is 4‑byte big‑endian at `offset + 2 .. 5`.
-     - `typeFieldStart = offset + 6`.
+   - Else (normal record — **required when payload > 255 bytes**, which is typical for JSON `PaymentRequestPayload` messages):
+     - `payloadLength` is 4‑byte big‑endian at `offset + 2 .. offset + 5`.
+     - `cursor = offset + 6`.
 
-   - `payloadLength` must be > 0.
-   - `typeFieldStart + typeLength` must be within `ndefData.length`.
-   - `typeField = ndefData[typeFieldStart .. typeFieldStart + typeLength - 1]`.
+   - If `hasIdLength`:
+     - `idLength = ndefData[cursor] & 0xFF`; `cursor++`.
+   - Else:
+     - `idLength = 0`.
 
-   - The implementation only accepts **two record types**:
-     - **Text** record: `typeLength == 1` and `typeField[0] == 0x54` ("T").
-     - **URI** record: `typeLength == 1` and `typeField[0] == 0x55` ("U").
+   - `typeFieldStart = cursor`.
+   - `payloadLength` must be `> 0`.
+   - `typeField = ndefData[typeFieldStart .. typeFieldStart + typeLength - 1]` (ASCII).
+   - `payloadStart = typeFieldStart + typeLength + idLength`.
 
-   - If neither condition matches, the message is logged and ignored, and
-     no callback is invoked.
+   - Accepted record types:
+
+     | Record Type | TNF | Type Field | Purpose |
+     | --- | --- | --- | --- |
+     | **Text** | `0x01` (Well-Known) | `"T"` (`0x54`) | **NUT-18 `PaymentRequestPayload` JSON** (also accepts legacy naked tokens / token URLs) |
+     | **JSON MIME** | `0x02` (MIME Media) | `"application/json"` (case-insensitive, optional parameters like `; charset=utf-8` ignored) | **NUT-18 `PaymentRequestPayload` JSON** |
+     | **URI** *(legacy)* | `0x01` (Well-Known) | `"U"` (`0x55`) | Legacy naked token URLs |
+     | **Binary Cashu MIME** *(legacy)* | `0x02` (MIME Media) | `"application/octet-stream"` (case-insensitive) | Legacy binary-encoded Cashu tokens (`Token.fromRawBytes`) |
+
+   - If none of these match, the message is logged and ignored, and no callback is invoked.
 
 3. **Text record decoding (`parseTextRecord`)**:
 
-   - Payload starts at `payloadStart = typeFieldStart + typeLength`.
-   - First byte is a **status** byte:
-     - Lower 6 bits: language code length.
-   - `languageCodeLength = status & 0x3F`.
+   - First payload byte is the **status** byte:
+     - Bit 7 (`0x80`): `0` = UTF-8, `1` = UTF-16.
+     - Lower 6 bits (`0x3F`): `languageCodeLength`.
    - `textStart = payloadStart + 1 + languageCodeLength`.
    - `textLength = payloadLength - 1 - languageCodeLength`.
-   - `textBytes = ndefData[textStart .. textStart + textLength - 1]`.
-   - `text = new String(textBytes, "UTF-8")`.
-   - If a callback is present, `callback.onNdefMessageReceived(text)` is invoked.
+   - Decodes `ndefData[textStart .. textStart + textLength - 1]` using UTF-8 (or UTF-16 if bit 7 is set) and invokes `callback.onNdefMessageReceived(text)`.
 
-4. **URI record decoding (`parseUriRecord`)**:
+4. **JSON MIME record decoding (`parseJsonMimeRecord`)**:
 
-   - Payload starts at `payloadStart = typeFieldStart + typeLength`.
-   - First byte is **URI identifier code** `uriIdentifierCode`.
-   - `uriStart = payloadStart + 1`.
-   - `uriLength = payloadLength - 1`.
-   - `uriBytes = ndefData[uriStart .. uriStart + uriLength - 1]`.
-   - `uri = new String(uriBytes, "UTF-8")`.
-   - A prefix is obtained from `NdefUriProcessor.getUriPrefix(uriIdentifierCode)`,
-     mapping codes 0x00–0x23 to strings like `"https://"`, `"http://www."`, etc.
-   - `fullUri = prefix + uri`.
-   - If a callback is present, `callback.onNdefMessageReceived(fullUri)` is invoked.
+   - Decodes `ndefData[payloadStart .. payloadStart + payloadLength - 1]` directly as UTF-8 JSON and invokes `callback.onNdefMessageReceived(jsonText)`.
 
-Thus, the **only NDEF messages that drive Cashu logic** are those where the first
-(record) is either a Text record or a URI record.
+5. **URI record decoding (`parseUriRecord`, legacy)**:
 
-### 5.3 Cashu Token Extraction Rules
+   - First payload byte is `uriIdentifierCode` (0x00–0x23 mapped to prefixes via `NdefUriProcessor.getUriPrefix`).
+   - Prepends prefix to the remaining UTF-8 bytes and invokes `callback.onNdefMessageReceived(fullUri)`.
 
-`NdefHostCardEmulationService.onNdefMessageReceived(String message)` receives the
-`text` or `fullUri` from the parser and passes it into
-`CashuPaymentHelper.extractCashuToken(String text)`.
+6. **Binary Cashu MIME record decoding (`parseCashuBinaryTokenRecord`, legacy)**:
 
-A string is treated as a **Cashu token** if any of the following holds
-(see `CashuPaymentHelper`):
+   - Decodes raw payload bytes via `org.cashudevkit.Token.fromRawBytes(payloadBytes)` and re-encodes via `encode()` (e.g. `crawB...`), invoking `callback.onNdefMessageReceived(encodedToken)`.
+
+### 5.3 NUT-18 `PaymentRequestPayload` Extraction & Validation (Primary Format)
+
+Per [NUT-18](https://github.com/cashubtc/nuts/blob/main/18.md), a payer fulfilling a Cashu `PaymentRequest` MUST respond with a JSON-serialized **`PaymentRequestPayload`** object:
+
+```json
+{
+  "id": "b7a90176",
+  "memo": "Coffee payment",
+  "mint": "https://mint.example.com",
+  "unit": "sat",
+  "proofs": [
+    {
+      "amount": 100,
+      "id": "009a1f293253e41e",
+      "secret": "...",
+      "C": "02..."
+    }
+  ]
+}
+```
+
+Field requirements:
+
+- `id` *(string, optional)*: Payment ID matching `i` from the PoS's `PaymentRequest`. Payers SHOULD omit `id` when absent rather than encoding JSON `null`; Numo treats `"id": null` as omitted per NUT-18.
+- `memo` *(string, optional)*: Optional memo string. Payers SHOULD omit `memo` when absent rather than encoding JSON `null`; Numo treats `"memo": null` as omitted per NUT-18.
+- `mint` *(string, required)*: URL of the Cashu mint that issued the proofs.
+- `unit` *(string, required)*: Currency unit matching the requested payment unit (e.g. `"sat"`, `"usd"`, `"eur"`).
+- `proofs` *(array of NUT-00 `Proof`, required)*: Cashu proofs covering the requested amount (plus any applicable mint input fees per NUT-18).
+
+**Detection and dispatch (`NdefHostCardEmulationService.handleReceivedNdefMessage` + `CashuPaymentHelper`):**
+
+1. `NdefHostCardEmulationService` checks `CashuPaymentHelper.extractPaymentRequestPayload(message)` **first**, before legacy token extraction.
+2. `extractPaymentRequestPayload` trims surrounding whitespace and recognizes any valid JSON object (`{...}`) containing a non-blank string `"mint"`, a non-blank string `"unit"`, and a JSON array `"proofs"`.
+3. Checking `PaymentRequestPayload` first ensures that even if optional fields like `memo` or proof `secret` happen to contain substrings such as `"cashuA"` or `"cashuB"`, the message is still parsed as a `PaymentRequestPayload`.
+4. The matched JSON string is forwarded to `paymentCallback.onPaymentRequestPayloadReceived(payloadJson)`.
+5. Before deserialization via `org.cashudevkit.PaymentRequestPayload.fromString(...)`, `CashuPaymentHelper.sanitizePaymentRequestPayloadJson` strips any `null` `id`/`memo` keys (per NUT-18) and coerces string-encoded numeric `amount` values to integers.
+6. The PoS validates the `unit`, total proof `amount` (`>= expectedAmount`), and `mint` against `allowedMints`:
+   - **Local wallet mode**: calls `CashuPaymentHelper.redeemFromPRPayloadWithSwap(...)`, redeeming directly into the local CDK wallet for allowed mints or running `SwapToLightningMintManager` for unknown mints (when enabled).
+   - **BTCPay mode**: calls `BTCPayPaymentService.redeemPaymentRequestPayload(...)`, POSTing the sanitized `PaymentRequestPayload` JSON to the payment request's HTTP POST endpoint (`/cashu/pay-invoice-pr`).
+
+### 5.4 Legacy Naked Cashu Token Extraction (Backwards Compatibility)
+
+> **Backwards compatibility note:** Earlier versions of this specification had payers write a naked Cashu token (`cashuA...` / `cashuB...` / `crawB...`) directly instead of a NUT-18 `PaymentRequestPayload`. Numo retains full support for receiving naked tokens so existing wallets continue to work, **but new and updated payer implementations MUST send a NUT-18 `PaymentRequestPayload` (Section 5.3).**
+
+If `CashuPaymentHelper.extractPaymentRequestPayload(message)` returns `null`, `NdefHostCardEmulationService` falls back to `CashuPaymentHelper.extractCashuToken(message)`.
+
+A string is treated as a legacy **Cashu token** if any of the following holds:
 
 1. The entire string is already a token:
-   - `text` starts with `"cashuA"` or `"cashuB"`.
+   - `text` starts with `"cashuA"`, `"cashuB"`, or `"crawB"`.
 
 2. URL fragment form:
    - `text` contains `"#token=cashu"`.
-   - `tokenStart = indexOf("#token=cashu")`.
-   - `cashuStart = tokenStart + 7` (this points to the `c` in `cashu` in this code).
-   - `cashuEnd = text.length()`.
-   - `token = text.substring(cashuStart, cashuEnd)`.
+   - `tokenStart = indexOf("#token=cashu")`, `cashuStart = tokenStart + 7`, `token = text.substring(cashuStart)`.
 
 3. URL parameter form:
    - `text` contains `"token=cashu"`.
-   - `tokenStart = indexOf("token=cashu")`.
-   - `cashuStart = tokenStart + 6`.
-   - `cashuEnd` is the first of `&` or `#` after `cashuStart` or end of string.
-   - `token = text.substring(cashuStart, cashuEnd)`.
+   - `tokenStart = indexOf("token=cashu")`, `cashuStart = tokenStart + 6`, ending at the first `&` or `#` after `cashuStart` (or end of string).
 
 4. Free‑text form:
-   - Search for substrings `"cashuA"` or `"cashuB"` anywhere in `text`.
-   - When found at `tokenIndex`, take the substring
+   - Substring `"cashuA"`, `"cashuB"`, or `"crawB"` anywhere in `text`, ending at the first whitespace or one of `"`, `'`, `<`, `>`, `&`, `#`, or end of string.
 
-     ```text
-     endIndex = first index ≥ tokenIndex where char is
-                whitespace or one of '"', '\'', '<', '>', '&', '#',
-                or end of string.
-     token = text.substring(tokenIndex, endIndex)
-     ```
+If a legacy token is extracted, it is forwarded to `paymentCallback.onCashuTokenReceived(cashuToken)` and redeemed via `CashuPaymentHelper.redeemTokenWithSwap(...)` (local mode) or `BTCPayPaymentService.redeemToken(...)` (BTCPay mode).
 
-If none of these cases match, no token is extracted and the payment is not
-processed.
+If neither a `PaymentRequestPayload` nor a legacy Cashu token is found, the message is ignored and no payment is processed.
 
 ---
 
@@ -616,7 +616,7 @@ thus prepared an outgoing NDEF message.
    From this, confirm:
    - CC length 15
    - NDEF File ID `E1 04`
-   - Max NDEF size `0x70FF`
+   - Max NDEF size `0x70FF` (28,671 bytes)
 
 3. **SELECT NDEF File**
 
@@ -639,7 +639,7 @@ thus prepared an outgoing NDEF message.
    → [NLEN high][NLEN low] 90 00
    ```
 
-   Example: if NLEN = 0x0030 (48 bytes), response is:
+   Example: if NLEN = `0x0030` (48 bytes), response is:
 
    ```text
    00 30 90 00
@@ -648,9 +648,9 @@ thus prepared an outgoing NDEF message.
 5. **READ NDEF Body (one or more chunks)**
 
    - Total file length to read = `NLEN` bytes at offset 2.
-   - Any `Le` from 1..255 is accepted as long as `offset + Le <= selectedFile.length`.
+   - Any `Le` from `1..255` (or `0` = 256) is accepted.
 
-   Example for NLEN = 0x0030 (48 bytes):
+   Example for NLEN = `0x0030` (48 bytes):
 
    ```text
    00 B0 00 02 30
@@ -660,122 +660,152 @@ thus prepared an outgoing NDEF message.
 The payer then parses the NDEF message:
 
 - NDEF file framing: Type 4 header (already known from NLEN).
-- Single Text record with language `"en"` and text = the payment payload string 
-  (e.g., `"bitcoin:?creq=...&lightning=..."` or `"creqA..."` or `"lnbc..."`).
+- Single Text record with language `"en"` and text = the payment payload string
+  (e.g., `"BITCOIN:?LIGHTNING=...&CREQ=CREQB1..."`, `"creqA..."`, or `"lnbc..."`).
 
-### 6.2 Writing a Cashu Token Back to the PoS
+### 6.2 Writing a `PaymentRequestPayload` Back to the PoS
 
-To send back a token, the payer must write a **new NDEF file** into the PoS’
-receive buffer via UPDATE BINARY.
+To fulfill a Cashu payment request over NFC, the payer constructs a **NUT-18 `PaymentRequestPayload`** JSON object and writes a **new Type 4 NDEF file** into the PoS’ receive buffer via UPDATE BINARY.
 
 **Precondition:** `setPaymentRequest(...)` has enabled `processIncomingMessages`.
 
-1. **Ensure NDEF File is Selected**
+#### 6.2.1 Ensure NDEF File is Selected
 
-   The PoS only allows UPDATE BINARY if `selectedFile != null` and is not equal to
-   the CC file. This is normally satisfied by performing:
+The PoS only allows UPDATE BINARY if `selectedFile != null` and is not equal to
+the CC file. If the NDEF file is not already selected in the current ISO-DEP session:
+
+```text
+00 A4 04 00 07 D2 76 00 00 85 01 01 00   (SELECT AID)
+→ 90 00
+
+00 A4 00 0C 02 E1 04                     (SELECT NDEF file)
+→ 90 00
+```
+
+#### 6.2.2 Construct the NDEF Message Containing the `PaymentRequestPayload`
+
+Serialize the NUT-18 `PaymentRequestPayload` as UTF-8 JSON (omitting `id`/`memo` when unset):
+
+```json
+{"id":"b7a90176","mint":"https://mint.example.com","unit":"sat","proofs":[{"amount":100,"id":"009a1f293253e41e","secret":"...","C":"02..."}]}
+```
+
+Wrap the UTF-8 JSON bytes in a **single NDEF record** using **either**:
+
+1. **NDEF Text record (`TNF = 0x01`, type `"T"` / `0x54`)**:
+   - Payload = `[statusByte = 0x02][ 'e' ][ 'n' ][ UTF-8 JSON bytes... ]`.
+   - Record header:
+     - If `payload.length <= 255`: Short Record (`header = 0xD1`, 1-byte `payload.length`).
+     - If `payload.length > 255` *(typical for `PaymentRequestPayload`)*: Normal Record (`header = 0xC1`, 4-byte big-endian `payload.length`).
 
    ```text
-   00 A4 04 00 07 D2 76 00 00 85 01 01 00   (SELECT AID)
-   → 90 00
+   // Normal Text record (payload.length > 255):
+   [0xC1][0x01][PL3][PL2][PL1][PL0][0x54][0x02]['e']['n'][UTF-8 JSON bytes...]
+   ```
 
-   00 A4 00 0C 02 E1 04                     (SELECT NDEF file)
+2. **NDEF MIME Media record (`TNF = 0x02`, type `"application/json"`)**:
+   - Type = ASCII `"application/json"` (`typeLength = 0x10` = 16 bytes).
+   - Payload = `[ UTF-8 JSON bytes... ]` (no status byte or language code).
+   - Record header:
+     - If `payload.length <= 255`: Short Record (`header = 0xD2`, 1-byte `payload.length`).
+     - If `payload.length > 255` *(typical for `PaymentRequestPayload`)*: Normal Record (`header = 0xC2`, 4-byte big-endian `payload.length`).
+
+   ```text
+   // Normal MIME record (payload.length > 255):
+   [0xC2][0x10][PL3][PL2][PL1][PL0]["application/json"][UTF-8 JSON bytes...]
+   ```
+
+Wrap the resulting NDEF record in Type 4 NDEF file framing:
+
+```text
+full[0] = (NLEN >> 8) & 0xFF
+full[1] = NLEN & 0xFF
+full[2..] = NDEF record bytes
+```
+
+#### 6.2.3 Write NLEN and Body – Valid APDU Patterns
+
+The implementation accepts **three patterns** for writing a complete NDEF message into `ndefData`:
+
+##### Pattern A: Header (NLEN) first, then body in one or more chunks
+
+1. Write NLEN at offset 0:
+
+   ```text
+   00 D6 00 00 02 [NLEN high][NLEN low]
    → 90 00
    ```
 
-2. **Construct an NDEF message containing the token**
+2. Write body bytes starting at offset 2 using as many UPDATE BINARY APDUs as
+   desired, provided `offset + Lc <= 65536` each time.
 
-   The PoS will only process:
-
-   - A single NDEF **Text** record, or
-   - A single NDEF **URI** record
-
-   whose decoded content (string) contains a Cashu token according to the
-   extraction rules in 5.3.
-
-   **Examples that will be accepted:**
-
-   - Text record with `payload = "cashuB..."`.
-   - Text record with `payload = "https://cashu.me/#token=cashuB..."`.
-   - URI record with `identifierCode = 0x04` ("https://") and `uri =
-     "cashu.me/#token=cashuB..."` so that `fullUri` becomes
-     `"https://cashu.me/#token=cashuB..."`.
-
-   The NDEF record must then be wrapped in Type 4 framing:
+   For example, if NLEN = `0x012C` (300 bytes) written in 52-byte chunks:
 
    ```text
-   full[0] = (NLEN >> 8) & 0xFF
-   full[1] = NLEN & 0xFF
-   full[2..] = one NDEF record (Text or URI)
+   00 D6 00 02 34 [bytes 0..51]
+   → 90 00
+   ...
+   00 D6 01 06 28 [bytes 260..299]
+   → 90 00
    ```
 
-3. **Write NLEN and Body** – valid patterns
+   Once the last UPDATE satisfies `(offset + Lc) >= (NLEN + 2)`,
+   `processMessageAndReset` is triggered.
 
-   The implementation accepts **two main patterns** for writing a complete NDEF
-   message into `ndefData`:
+##### Pattern B: “Set NLEN=0, then body, then final NLEN” (NFC Forum standard)
 
-   #### Pattern A: Header (NLEN) first, then body in one or more chunks
+1. Set NLEN to 0 at offset 0:
 
-   1. Write NLEN at offset 0:
+   ```text
+   00 D6 00 00 02 00 00
+   → 90 00
+   ```
 
-      ```text
-      00 D6 00 00 02 [NLEN high][NLEN low]
-      → 90 00
-      ```
+2. Write the body starting at offset 2 in one or more chunks as in Pattern A.
 
-   2. Write body bytes starting at offset 2 using as many UPDATE BINARY APDUs as
-      desired, provided `offset + Lc <= 65536` each time.
+3. Finally write the **real NLEN** at offset 0:
 
-      For example, if NLEN = 0x0064 (100 bytes):
+   ```text
+   00 D6 00 00 02 [NLEN high][NLEN low]
+   → 90 00
+   ```
 
-      ```text
-      00 D6 00 02 34 [first 52 bytes]
-      → 90 00
+   At this point:
+   - `Lc == 2` and `newLength > 0`.
+   - The body region `[2 .. NLEN+1]` contains non‑zero data.
+   - `hasNonZeroData` returns true.
+   - `processMessageAndReset` is invoked and the NDEF is parsed.
 
-      00 D6 00 36 34 [next 52 bytes]
-      → 90 00
-      ```
+##### Pattern C: NLEN + body together starting at offset 0 (single-shot or multi-chunk)
 
-      Once the last UPDATE satisfies `(offset + Lc) >= (NLEN + 2)`,
-      `processMessageAndReset` is triggered.
+1. Write `[NLEN high][NLEN low]` plus the first bytes of the NDEF record starting at offset 0:
 
-   #### Pattern B: “Set NLEN=0, then body, then final NLEN”
+   ```text
+   00 D6 00 00 Lc [NLEN high][NLEN low][first (Lc - 2) bytes of NDEF record]
+   → 90 00
+   ```
 
-   1. Set NLEN to 0 at offset 0:
+2. If the entire message fit in that single APDU (`Lc >= NLEN + 2`), processing triggers immediately.
+3. Otherwise, write remaining chunks at subsequent offsets (`Lc`, `2*Lc`, ...) until `(offset + Lc) >= (NLEN + 2)`, at which point `processMessageAndReset` is triggered.
 
-      ```text
-      00 D6 00 00 02 00 00
-      → 90 00
-      ```
+#### 6.2.4 Resulting Processing on PoS
 
-   2. Write the body starting at offset 2 as in Pattern A.
+- The parsed payload string is delivered to `NdefHostCardEmulationService.handleReceivedNdefMessage`.
+- `CashuPaymentHelper.extractPaymentRequestPayload` matches the NUT-18 `PaymentRequestPayload` JSON and invokes `paymentCallback.onPaymentRequestPayloadReceived(payloadJson)`.
+- `PaymentRequestActivity` immediately clears the active HCE payment request (`clearPaymentRequest()`, disabling further incoming NDEF messages for this checkout), transitions the UI to the processing state, and redeems the proofs via:
+  - `CashuPaymentHelper.redeemFromPRPayloadWithSwap(...)` (local CDK wallet, with optional swap-to-Lightning-mint for unknown mints), or
+  - `BTCPayPaymentService.redeemPaymentRequestPayload(...)` (BTCPay / BTCNutServer `/cashu/pay-invoice-pr`).
+- On failure, the PoS displays the payment error state to the merchant.
 
-   3. Finally write the **real NLEN** at offset 0:
+#### 6.2.5 Legacy Naked Token Compatibility (Deprecated)
 
-      ```text
-      00 D6 00 00 02 [NLEN high][NLEN low]
-      → 90 00
-      ```
+For retrocompatibility with older wallets that have not yet migrated to NUT-18 `PaymentRequestPayload`, Numo continues to accept NDEF messages whose first record is:
 
-      At this point:
+- A Text record (`"T"`) containing a naked Cashu token (`"cashuA..."`, `"cashuB..."`, `"crawB..."`) or a URL containing `#token=cashu...` / `token=cashu...`.
+- A URI record (`"U"`) whose decoded URI contains `#token=cashu...` or `token=cashu...`.
+- A MIME Media record (`TNF = 0x02`, type `"application/octet-stream"`) containing raw binary Cashu token bytes (`Token.fromRawBytes`).
 
-      - `newLength > 0`.
-      - The body region `[2 .. NLEN+1]` contains non‑zero data.
-      - `hasNonZeroData` returns true.
-      - `processMessageAndReset` is invoked and the NDEF is parsed.
-
-4. **Resulting Processing on PoS**
-
-- The parsed Text/URI content string is passed to
-  `CashuPaymentHelper.extractCashuToken`.
-- If a token is found and validated, `redeemToken` is called, and on success the
-  PoS invokes `paymentCallback.onCashuTokenReceived(redeemedToken)`.
-- On validation or redemption failure, `paymentCallback.onCashuPaymentError(...)`
-  is invoked and the internal state is cleared via `clearPaymentRequest()`.
-
-After a successful token processing, `NdefHostCardEmulationService` calls
-`ndefProcessor.setProcessIncomingMessages(false)`, so further incoming NDEF
-messages will be ignored until a new payment request is started.
+When such a legacy record is received, `NdefHostCardEmulationService` extracts the token via `CashuPaymentHelper.extractCashuToken` and invokes `paymentCallback.onCashuTokenReceived(cashuToken)`, which redeems it via `CashuPaymentHelper.redeemTokenWithSwap(...)` (local mode) or `BTCPayPaymentService.redeemToken(...)` (BTCPay mode).
 
 ---
 
@@ -789,16 +819,20 @@ this implementation is:
 2. Optionally **read the CC file** at file ID `E1 03` to discover that the NDEF
    file ID is `E1 04` and the advertised size and MLe/MLc.
 3. **Select the NDEF file** (`00 A4 00 0C 02 E1 04`) and **READ BINARY** to obtain
-   the payment request NDEF (Text record with `"en"` + the payment payload string 
-   like `"bitcoin:?..."`, `"creqA..."`, or `"lnbc..."`).
-4. Parse the payload off-tag to identify whether it is a Unified BIP21 URI, a Cashu payment request, or a Lightning invoice, and complete the payment.
+   the payment request NDEF (Text record with `"en"` + the payment payload string
+   like `"BITCOIN:?..."`, `"creqA..."`, or `"lnbc..."`).
+4. Parse the payload off-tag to identify whether it is a Unified BIP-321 URI, a
+   Cashu payment request, or a Lightning invoice, and construct a NUT-18
+   `PaymentRequestPayload` JSON object (`{"id":...,"mint":...,"unit":...,"proofs":[...]}`).
 5. **Select the NDEF file again (if needed)** and **UPDATE BINARY** to write a
-   complete Type 4 NDEF file containing a single Text or URI record from which a
-   Cashu token can be extracted, using either:
-   - NLEN first then body, or
-   - NLEN=0, then body, then final NLEN.
+   complete Type 4 NDEF file containing a single **Text** (`"T"`) or **JSON MIME**
+   (`"application/json"`) record carrying the UTF-8 `PaymentRequestPayload` JSON
+   (using Normal Record framing `SR = 0` whenever payload length exceeds 255 bytes),
+   using Pattern A (NLEN then body), Pattern B (NLEN=0, body, final NLEN), or
+   Pattern C (NLEN + body chunks from offset 0).
+   *(Legacy naked Cashu tokens in Text, URI, or `application/octet-stream` MIME records remain accepted for backwards compatibility.)*
 6. The PoS processes this message asynchronously and responds to all valid UPDATE
    BINARY APDUs with `90 00` regardless of payment outcome.
 
 This document is a direct formalization of the current implementation and avoids
-any speculative or“recommended” behavior beyond what the code actually does.
+any speculative behavior beyond what the code actually does.

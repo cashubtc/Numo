@@ -322,6 +322,121 @@ object CashuPaymentHelper {
     fun isCashuPaymentRequest(text: String?): Boolean =
         text != null && (text.startsWith("creqA") || text.lowercase().startsWith("creqb"))
 
+    /**
+     * Extract a NUT-18 PaymentRequestPayload JSON object from [text] if present.
+     *
+     * Per NUT-18, a PaymentRequestPayload is a JSON object containing at minimum
+     * `mint` (string), `unit` (string), and `proofs` (array), with optional `id`
+     * and `memo` fields.
+     *
+     * @return The trimmed JSON string if [text] is a PaymentRequestPayload, or null otherwise.
+     */
+    @JvmStatic
+    fun extractPaymentRequestPayload(text: String?): String? {
+        if (text.isNullOrBlank()) {
+            return null
+        }
+
+        val trimmed = text.trim()
+        if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
+            return null
+        }
+
+        return try {
+            val json = JSONObject(trimmed)
+            val hasMint = json.has("mint") && !json.isNull("mint") &&
+                json.opt("mint") is String && json.getString("mint").isNotBlank()
+            val hasUnit = json.has("unit") && !json.isNull("unit") &&
+                json.opt("unit") is String && json.getString("unit").isNotBlank()
+            val hasProofs = json.has("proofs") && !json.isNull("proofs") &&
+                json.opt("proofs") is org.json.JSONArray
+            if (hasMint && hasUnit && hasProofs) {
+                trimmed
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    @JvmStatic
+    fun isPaymentRequestPayload(text: String?): Boolean =
+        extractPaymentRequestPayload(text) != null
+
+    /**
+     * Normalize a NUT-18 PaymentRequestPayload JSON string prior to CDK parsing or forwarding:
+     * - Removes JSON `null` values for optional `id` and `memo` fields (NUT-18 requires
+     *   receivers to treat `null` `id` or `memo` as if omitted).
+     * - Coerces string-encoded numeric `amount` values to integer longs.
+     */
+    @JvmStatic
+    fun sanitizePaymentRequestPayloadJson(payloadJson: String): String {
+        val json = JSONObject(payloadJson.trim())
+
+        if (json.isNull("id")) {
+            json.remove("id")
+        }
+        if (json.isNull("memo")) {
+            json.remove("memo")
+        }
+
+        fun sanitizeAmount(obj: Any?) {
+            if (obj is JSONObject) {
+                if (obj.has("amount") && obj.opt("amount") is String) {
+                    try {
+                        obj.put("amount", obj.getString("amount").toLong())
+                        Log.d(TAG, "Fixed string amount to long in object")
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to fix amount: ${e.message}")
+                    }
+                }
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    sanitizeAmount(obj.opt(key))
+                }
+            } else if (obj is org.json.JSONArray) {
+                for (i in 0 until obj.length()) {
+                    sanitizeAmount(obj.opt(i))
+                }
+            }
+        }
+
+        sanitizeAmount(json)
+        return json.toString()
+    }
+
+    /**
+     * Extract the mint URL from either a NUT-18 PaymentRequestPayload JSON string
+     * or an encoded Cashu token (`cashuA` / `cashuB` / `crawB`).
+     */
+    @JvmStatic
+    fun extractMintUrl(tokenOrPayload: String?): String? {
+        if (tokenOrPayload.isNullOrBlank()) {
+            return null
+        }
+
+        val payloadJson = extractPaymentRequestPayload(tokenOrPayload)
+        if (payloadJson != null) {
+            return try {
+                JSONObject(payloadJson).optString("mint").takeIf { it.isNotBlank() }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        if (!isCashuToken(tokenOrPayload)) {
+            return null
+        }
+
+        return try {
+            CdkToken.decode(tokenOrPayload).mintUrl().url
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     // === Validation using CDK Token ========================================
 
     /**
@@ -737,33 +852,7 @@ object CashuPaymentHelper {
         }
         try {
             Log.d(TAG, "payloadJson: $payloadJson")
-            val json = JSONObject(payloadJson)
-            
-            // Helper to sanitize amount fields recursively
-            fun sanitizeAmount(obj: Any) {
-                if (obj is JSONObject) {
-                    if (obj.has("amount") && obj.get("amount") is String) {
-                        try {
-                            obj.put("amount", obj.getString("amount").toLong())
-                            Log.d(TAG, "Fixed string amount to long in object")
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Failed to fix amount: ${e.message}")
-                        }
-                    }
-                    val keys = obj.keys()
-                    while (keys.hasNext()) {
-                        val key = keys.next()
-                        sanitizeAmount(obj.get(key))
-                    }
-                } else if (obj is org.json.JSONArray) {
-                    for (i in 0 until obj.length()) {
-                        sanitizeAmount(obj.get(i))
-                    }
-                }
-            }
-            
-            sanitizeAmount(json)
-            val correctedJson = json.toString()
+            val correctedJson = sanitizePaymentRequestPayloadJson(payloadJson)
             Log.d(TAG, "Corrected payload: $correctedJson")
             val payload = org.cashudevkit.PaymentRequestPayload.fromString(correctedJson)
 

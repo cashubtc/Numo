@@ -9,6 +9,7 @@ import com.electricdreams.numo.core.payment.RedeemResult
 import com.electricdreams.numo.core.wallet.Satoshis
 import com.electricdreams.numo.core.wallet.WalletError
 import com.electricdreams.numo.core.wallet.WalletResult
+import com.electricdreams.numo.ndef.CashuPaymentHelper
 
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -152,6 +153,39 @@ class BTCPayPaymentService(
                 .build()
 
             executeForBody(request)
+
+            RedeemResult(amount = Satoshis(0), proofsCount = 0)
+        }
+    }
+
+    /**
+     * Submit a NUT-18 PaymentRequestPayload JSON directly to BTCNutServer's
+     * payment request endpoint (`/cashu/pay-invoice-pr` or the POST transport URL
+     * from the invoice's Cashu payment request).
+     */
+    suspend fun redeemPaymentRequestPayload(
+        payloadJson: String,
+        postUrl: String? = null,
+        requestId: String? = null,
+    ): WalletResult<RedeemResult> = withContext(Dispatchers.IO) {
+        WalletResult.runCatching {
+            val sanitized = CashuPaymentHelper.sanitizePaymentRequestPayloadJson(payloadJson)
+            val jsonObject = org.json.JSONObject(sanitized)
+            if (!requestId.isNullOrBlank() && jsonObject.optString("id").isBlank()) {
+                jsonObject.put("id", requestId)
+            }
+
+            val targetUrl = postUrl?.takeIf { it.isNotBlank() }
+                ?: "${baseUrl()}/cashu/pay-invoice-pr"
+
+            val request = Request.Builder()
+                .url(targetUrl)
+                .post(jsonObject.toString().toRequestBody(jsonMediaType))
+                .addHeader("Authorization", "token ${config.apiKey}")
+                .build()
+
+            val body = executeForBody(request)
+            Log.d(TAG, "redeemPaymentRequestPayload response: ${body.take(200)}")
 
             RedeemResult(amount = Satoshis(0), proofsCount = 0)
         }

@@ -1,6 +1,6 @@
 package com.electricdreams.numo.core.data.model
 
-import org.cashudevkit.Token
+import com.electricdreams.numo.ndef.CashuPaymentHelper
 import com.google.gson.annotations.SerializedName
 import java.util.Date
 import java.util.UUID
@@ -285,22 +285,11 @@ data class PaymentHistoryEntry(
         )
 
         /**
-         * Extract mint URL from a cashu token.
+         * Extract mint URL from a Cashu token or NUT-18 PaymentRequestPayload JSON.
          */
         @JvmStatic
-        private fun extractMintFromToken(tokenString: String?): String? {
-            return try {
-                if (!tokenString.isNullOrEmpty()) {
-                    val token = Token.decode(tokenString)
-                    token.mintUrl().url
-                } else {
-                    null
-                }
-            } catch (e: Exception) {
-                // If we can't decode, return null
-                null
-            }
-        }
+        private fun extractMintFromToken(tokenString: String?): String? =
+            CashuPaymentHelper.extractMintUrl(tokenString)
 
         /**
          * Create a pending payment entry when payment request is initiated.
