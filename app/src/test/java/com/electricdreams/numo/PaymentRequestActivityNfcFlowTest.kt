@@ -208,8 +208,8 @@ class PaymentRequestActivityNfcFlowTest {
     @Test
     fun `BTCPay NFC handler routes PaymentRequestPayload to redeemPaymentRequestPayload`(): Unit = runBlocking {
         val btcPay = mock<BTCPayPaymentService>()
-        val payloadJson = """{"id":"req-99","mint":"https://mint.example.com","unit":"sat","proofs":[]}"""
-        whenever(btcPay.redeemPaymentRequestPayload(eq(payloadJson), anyOrNull(), anyOrNull()))
+        val payloadJson = """{"id":"req-99","token":"cashuBo2F0gaJhaUg0"}"""
+        whenever(btcPay.redeemPaymentRequestPayload(eq(payloadJson), anyOrNull(), anyOrNull(), eq("inv-99")))
             .thenReturn(WalletResult.Success(RedeemResult(Satoshis(0), 0)))
         ReflectionHelpers.setField(activity, "paymentService", btcPay)
         ReflectionHelpers.setField(activity, "btcPayPaymentId", "inv-99")
@@ -223,7 +223,7 @@ class PaymentRequestActivityNfcFlowTest {
                 Boolean::class.javaPrimitiveType,
             ).apply { isAccessible = true }.invoke(activity, payloadJson, true)
 
-            verify(btcPay).redeemPaymentRequestPayload(eq(payloadJson), anyOrNull(), anyOrNull())
+            verify(btcPay).redeemPaymentRequestPayload(eq(payloadJson), anyOrNull(), anyOrNull(), eq("inv-99"))
             verify(btcPay, never()).redeemToken(any(), anyOrNull())
         } finally {
             Dispatchers.resetMain()
@@ -250,7 +250,7 @@ class PaymentRequestActivityNfcFlowTest {
             ).apply { isAccessible = true }.invoke(activity, legacyToken, false)
 
             verify(btcPay).redeemToken(eq(legacyToken), eq("inv-100"))
-            verify(btcPay, never()).redeemPaymentRequestPayload(any(), anyOrNull(), anyOrNull())
+            verify(btcPay, never()).redeemPaymentRequestPayload(any(), anyOrNull(), anyOrNull(), anyOrNull())
         } finally {
             Dispatchers.resetMain()
         }

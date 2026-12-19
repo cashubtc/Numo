@@ -454,8 +454,9 @@ public class NdefHostCardEmulationService extends HostApduService {
 
     /**
      * Dispatch a decoded incoming NDEF payload to the active payment callback.
-     * Checks for a NUT-18 PaymentRequestPayload JSON first, then falls back to
-     * legacy naked Cashu token extraction for backwards compatibility.
+     * Checks for a NUT-18 PaymentRequestPayload JSON first (rejecting spec-violating
+     * payloads such as mixed token + legacy fields without falling back), then falls back
+     * to legacy naked Cashu token extraction for backwards compatibility.
      */
     void handleReceivedNdefMessage(String message) {
         try {
@@ -466,13 +467,25 @@ public class NdefHostCardEmulationService extends HostApduService {
             // Stop NFC reading indicator since we received the complete message
             stopNfcReading(true);
 
-            // 1. Primary (NUT-18 spec-compliant): check for a PaymentRequestPayload JSON
-            String paymentRequestPayload = CashuPaymentHelper.extractPaymentRequestPayload(message);
-            if (paymentRequestPayload != null) {
+            // 1. Primary (NUT-18 spec-compliant): parse PaymentRequestPayload JSON
+            CashuPaymentHelper.ParsedPaymentRequestPayload parsedPayload =
+                    CashuPaymentHelper.parsePaymentRequestPayload(message);
+            if (parsedPayload instanceof CashuPaymentHelper.ParsedPaymentRequestPayload.Invalid) {
+                String reason = ((CashuPaymentHelper.ParsedPaymentRequestPayload.Invalid) parsedPayload).getReason();
+                Log.w(TAG, "Rejecting invalid NUT-18 PaymentRequestPayload: " + reason);
+                if (paymentCallback != null) {
+                    paymentCallback.onCashuPaymentError(reason);
+                } else {
+                    Log.e(TAG, "Payment callback is null, can't report invalid PaymentRequestPayload");
+                }
+                return;
+            }
+            if (parsedPayload != null) {
+                String normalizedPayload = message.trim();
                 Log.i(TAG, "Extracted NUT-18 PaymentRequestPayload from NDEF message");
                 if (paymentCallback != null) {
                     Log.i(TAG, "Forwarding PaymentRequestPayload to payment callback");
-                    paymentCallback.onPaymentRequestPayloadReceived(paymentRequestPayload);
+                    paymentCallback.onPaymentRequestPayloadReceived(normalizedPayload);
                 } else {
                     Log.e(TAG, "Payment callback is null, can't deliver PaymentRequestPayload");
                 }

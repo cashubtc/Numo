@@ -159,16 +159,32 @@ class BTCPayPaymentService(
     }
 
     /**
-     * Submit a NUT-18 PaymentRequestPayload JSON directly to BTCNutServer's
+     * Submit a NUT-18 PaymentRequestPayload JSON (modern `{"id"?, "token"}` or legacy
+     * `{"id"?, "memo"?, "mint", "unit", "proofs"}`) directly to BTCNutServer's
      * payment request endpoint (`/cashu/pay-invoice-pr` or the POST transport URL
      * from the invoice's Cashu payment request).
+     *
+     * For the modern token payload format, if the server rejects `/cashu/pay-invoice-pr`
+     * (e.g., an older BTCNutServer version) and [invoiceId] is provided, falls back to
+     * `/cashu/pay-invoice` using the unwrapped serialized token.
      */
     suspend fun redeemPaymentRequestPayload(
         payloadJson: String,
         postUrl: String? = null,
         requestId: String? = null,
+        invoiceId: String? = null,
     ): WalletResult<RedeemResult> = withContext(Dispatchers.IO) {
-        WalletResult.runCatching {
+        val parsed = CashuPaymentHelper.parsePaymentRequestPayload(payloadJson)
+        if (parsed is CashuPaymentHelper.ParsedPaymentRequestPayload.Invalid) {
+            return@withContext WalletResult.Failure(WalletError.Unknown(parsed.reason))
+        }
+        if (parsed == null) {
+            return@withContext WalletResult.Failure(
+                WalletError.Unknown("Invalid PaymentRequestPayload JSON format"),
+            )
+        }
+
+        val postResult = WalletResult.runCatching {
             val sanitized = CashuPaymentHelper.sanitizePaymentRequestPayloadJson(payloadJson)
             val jsonObject = org.json.JSONObject(sanitized)
             if (!requestId.isNullOrBlank() && jsonObject.optString("id").isBlank()) {
@@ -189,6 +205,19 @@ class BTCPayPaymentService(
 
             RedeemResult(amount = Satoshis(0), proofsCount = 0)
         }
+
+        if (postResult is WalletResult.Failure &&
+            parsed is CashuPaymentHelper.ParsedPaymentRequestPayload.TokenPayload &&
+            !invoiceId.isNullOrBlank()
+        ) {
+            Log.w(
+                TAG,
+                "BTCPay /cashu/pay-invoice-pr rejected token PaymentRequestPayload; falling back to /cashu/pay-invoice",
+            )
+            return@withContext redeemToken(parsed.token, invoiceId)
+        }
+
+        postResult
     }
 
     /**

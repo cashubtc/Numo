@@ -130,7 +130,86 @@ class CashuPaymentHelperTest {
     }
 
     @Test
-    fun `extractPaymentRequestPayload recognizes valid NUT-18 payload JSON`() {
+    fun `parsePaymentRequestPayload recognizes NUT-18 PR 506 token payload`() {
+        val sampleToken =
+            "cashuBo2FtcWh0dHBzOi8vbWludC50ZXN0YXVjc2F0YXSBomFpSAIlRqsKLe6fYXCBpGFhCGFzeEIwMjQwYzE4NmYzZTE5ZjZmOGNkMDBkYjgxYzUyNjZkNWM3NGRkY2E0OGZmODQ4ZWZkMGUzZTEyNWIyODQ2ZjMwZDlhY1gwoz3U3ibqlQBgrlxFvcQI1yqvUbqfTM3u5KBA3wZ8qHx5mkBv7IjCoyi3WykOJ_e2YnNpoWFrWCCTDIitnchTHBR4YtTvnAmBIA_x9RDAqeHAJNtyWh1Wxg"
+        val payload = """{"id":"a1b2c3d4","token":"$sampleToken"}"""
+
+        val parsed = CashuPaymentHelper.parsePaymentRequestPayload("  $payload\n")
+
+        assertTrue(parsed is CashuPaymentHelper.ParsedPaymentRequestPayload.TokenPayload)
+        val tokenPayload = parsed as CashuPaymentHelper.ParsedPaymentRequestPayload.TokenPayload
+        assertEquals("a1b2c3d4", tokenPayload.id)
+        assertEquals(sampleToken, tokenPayload.token)
+        assertEquals(payload, CashuPaymentHelper.extractPaymentRequestPayload(payload))
+        assertTrue(CashuPaymentHelper.isPaymentRequestPayload(payload))
+    }
+
+    @Test
+    fun `parsePaymentRequestPayload treats omitted or null id as omitted and allows future V5+ token versions`() {
+        val omittedId = """{"token":"cashuBo2F0gaJhaUg0"}"""
+        val nullId = """{"id":null,"token":"cashuBo2F0gaJhaUg0"}"""
+        val futureVersion = """{"id":"v5","token":"cashuCfuturetokenpayload"}"""
+
+        val parsedOmitted = CashuPaymentHelper.parsePaymentRequestPayload(omittedId)
+            as CashuPaymentHelper.ParsedPaymentRequestPayload.TokenPayload
+        assertNull(parsedOmitted.id)
+        assertEquals("cashuBo2F0gaJhaUg0", parsedOmitted.token)
+
+        val parsedNull = CashuPaymentHelper.parsePaymentRequestPayload(nullId)
+            as CashuPaymentHelper.ParsedPaymentRequestPayload.TokenPayload
+        assertNull(parsedNull.id)
+        assertEquals("cashuBo2F0gaJhaUg0", parsedNull.token)
+
+        val parsedFuture = CashuPaymentHelper.parsePaymentRequestPayload(futureVersion)
+            as CashuPaymentHelper.ParsedPaymentRequestPayload.TokenPayload
+        assertEquals("v5", parsedFuture.id)
+        assertEquals("cashuCfuturetokenpayload", parsedFuture.token)
+    }
+
+    @Test
+    fun `parsePaymentRequestPayload rejects mixing token with any legacy payload field`() {
+        val mixedPayloads = listOf(
+            """{"token":"cashuBo2F0gaJhaUg0","mint":"https://mint.example.com"}""",
+            """{"token":"cashuBo2F0gaJhaUg0","unit":"sat"}""",
+            """{"token":"cashuBo2F0gaJhaUg0","proofs":[]}""",
+            """{"token":"cashuBo2F0gaJhaUg0","memo":"Coffee"}""",
+            """{"token":"cashuBo2F0gaJhaUg0","memo":null}""",
+            """{"id":"a1","token":"cashuBo2F0gaJhaUg0","mint":"https://mint.example.com","unit":"sat","proofs":[]}""",
+        )
+
+        mixedPayloads.forEach { input ->
+            val parsed = CashuPaymentHelper.parsePaymentRequestPayload(input)
+            assertTrue("Expected Invalid for mixed payload: $input", parsed is CashuPaymentHelper.ParsedPaymentRequestPayload.Invalid)
+            assertNull(CashuPaymentHelper.extractPaymentRequestPayload(input))
+            assertFalse(CashuPaymentHelper.isPaymentRequestPayload(input))
+        }
+    }
+
+    @Test
+    fun `parsePaymentRequestPayload rejects cashu URI prefix and V3 cashuA in token field`() {
+        val invalidTokenPayloads = listOf(
+            """{"token":"cashu:cashuBo2F0gaJhaUg0"}""",
+            """{"token":"CASHU:cashuBo2F0gaJhaUg0"}""",
+            """{"token":"cashuAeyJ0b2tlbiI6W119"}""",
+            """{"token":"crawB12345"}""",
+            """{"token":""}""",
+            """{"token":null}""",
+            """{"token":123}""",
+            """{"token":"cashuB"}""",
+            """{"token":"cashuBo2F0 with space"}""",
+            """{"id":123,"token":"cashuBo2F0gaJhaUg0"}""",
+        )
+
+        invalidTokenPayloads.forEach { input ->
+            val parsed = CashuPaymentHelper.parsePaymentRequestPayload(input)
+            assertTrue("Expected Invalid for: $input", parsed is CashuPaymentHelper.ParsedPaymentRequestPayload.Invalid)
+            assertNull(CashuPaymentHelper.extractPaymentRequestPayload(input))
+        }
+    }
+
+    @Test
+    fun `extractPaymentRequestPayload recognizes legacy NUT-18 proofs payload JSON`() {
         val payload = """
             {
               "id": "b7a90176",
@@ -146,11 +225,12 @@ class CashuPaymentHelperTest {
         val extracted = CashuPaymentHelper.extractPaymentRequestPayload("  $payload\n")
 
         assertEquals(payload, extracted)
+        assertTrue(CashuPaymentHelper.parsePaymentRequestPayload(payload) is CashuPaymentHelper.ParsedPaymentRequestPayload.LegacyProofsPayload)
         assertTrue(CashuPaymentHelper.isPaymentRequestPayload(payload))
     }
 
     @Test
-    fun `extractPaymentRequestPayload accepts payload with omitted or null optional fields`() {
+    fun `extractPaymentRequestPayload accepts legacy payload with omitted or null optional fields`() {
         val minimal = """{"mint":"https://mint.example.com","unit":"sat","proofs":[]}"""
         val withNulls = """{"id":null,"memo":null,"mint":"https://mint.example.com","unit":"sat","proofs":[]}"""
 
@@ -167,7 +247,7 @@ class CashuPaymentHelperTest {
             "cashuBo2F0",
             "crawB12345",
             "https://cashu.me/#token=cashuB12345",
-            """{"token":"cashuAabc123"}""",
+            """{"foo":"bar"}""",
             """{"mint":"https://mint.example.com","unit":"sat"}""",
             """{"mint":"","unit":"sat","proofs":[]}""",
             """{"mint":"https://mint.example.com","proofs":[]}""",
@@ -179,6 +259,50 @@ class CashuPaymentHelperTest {
             assertNull("Expected null for: $input", CashuPaymentHelper.extractPaymentRequestPayload(input))
             assertFalse("Expected false for: $input", CashuPaymentHelper.isPaymentRequestPayload(input))
         }
+    }
+
+    @Test
+    fun `sanitizePaymentRequestPayloadJson strips null id on token payload and preserves non-null id`() {
+        val withNullId = """{"id":null,"token":"cashuBo2F0gaJhaUg0"}"""
+        val sanitizedNull = org.json.JSONObject(CashuPaymentHelper.sanitizePaymentRequestPayloadJson(withNullId))
+        assertFalse(sanitizedNull.has("id"))
+        assertEquals("cashuBo2F0gaJhaUg0", sanitizedNull.getString("token"))
+
+        val withId = """{"id":"a1b2c3d4","token":"cashuBo2F0gaJhaUg0"}"""
+        val sanitizedWithId = org.json.JSONObject(CashuPaymentHelper.sanitizePaymentRequestPayloadJson(withId))
+        assertEquals("a1b2c3d4", sanitizedWithId.getString("id"))
+        assertEquals("cashuBo2F0gaJhaUg0", sanitizedWithId.getString("token"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `sanitizePaymentRequestPayloadJson rejects mixed token and legacy fields`() {
+        CashuPaymentHelper.sanitizePaymentRequestPayloadJson(
+            """{"token":"cashuBo2F0gaJhaUg0","mint":"https://mint.example.com"}""",
+        )
+    }
+
+    @Test(expected = CashuPaymentHelper.RedemptionException::class)
+    fun `redeemFromPRPayloadWithSwap rejects mixed token and legacy fields`(): Unit = runBlocking {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        CashuPaymentHelper.redeemFromPRPayloadWithSwap(
+            appContext = context,
+            payloadJson = """{"id":"a1","token":"cashuBo2F0gaJhaUg0","mint":"https://mint.example.com"}""",
+            expectedAmount = 100L,
+            allowedMints = null,
+            paymentContext = SwapToLightningMintManager.PaymentContext("p1", 100L, unit = "sat"),
+        )
+    }
+
+    @Test(expected = CashuPaymentHelper.RedemptionException::class)
+    fun `redeemFromPRPayloadWithSwap rejects cashu URI prefix inside token payload`(): Unit = runBlocking {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        CashuPaymentHelper.redeemFromPRPayloadWithSwap(
+            appContext = context,
+            payloadJson = """{"id":"a1","token":"cashu:cashuBo2F0gaJhaUg0"}""",
+            expectedAmount = 100L,
+            allowedMints = null,
+            paymentContext = SwapToLightningMintManager.PaymentContext("p1", 100L, unit = "sat"),
+        )
     }
 
     @Test

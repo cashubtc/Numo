@@ -139,36 +139,42 @@ class PaymentReceivedActivity : AppCompatActivity() {
     }
     
     private fun parseToken(token: String) {
-        if (CashuPaymentHelper.isPaymentRequestPayload(token)) {
-            try {
-                val json = JSONObject(token.trim())
-                unit = json.optString("unit", "").ifBlank {
-                    com.electricdreams.numo.core.util.MintManager.getInstance(this).getPreferredUnit()
-                }
-                val proofs = json.optJSONArray("proofs")
-                if (proofs != null) {
-                    var total = 0L
-                    for (i in 0 until proofs.length()) {
-                        val proof = proofs.optJSONObject(i) ?: continue
-                        val rawAmount = proof.opt("amount")
-                        total += when (rawAmount) {
-                            is Number -> rawAmount.toLong()
-                            is String -> rawAmount.toLongOrNull() ?: 0L
-                            else -> 0L
+        val tokenToDecode = when (val parsed = CashuPaymentHelper.parsePaymentRequestPayload(token)) {
+            is CashuPaymentHelper.ParsedPaymentRequestPayload.TokenPayload -> parsed.token
+            is CashuPaymentHelper.ParsedPaymentRequestPayload.LegacyProofsPayload -> {
+                try {
+                    val json = JSONObject(parsed.rawJson)
+                    unit = json.optString("unit", "").ifBlank {
+                        com.electricdreams.numo.core.util.MintManager.getInstance(this).getPreferredUnit()
+                    }
+                    val proofs = json.optJSONArray("proofs")
+                    if (proofs != null) {
+                        var total = 0L
+                        for (i in 0 until proofs.length()) {
+                            val proof = proofs.optJSONObject(i) ?: continue
+                            val rawAmount = proof.opt("amount")
+                            total += when (rawAmount) {
+                                is Number -> rawAmount.toLong()
+                                is String -> rawAmount.toLongOrNull() ?: 0L
+                                else -> 0L
+                            }
+                        }
+                        if (total > 0) {
+                            amount = total
                         }
                     }
-                    if (total > 0) {
-                        amount = total
-                    }
+                    Log.d(TAG, "Parsed legacy PaymentRequestPayload: amount=$amount, unit=$unit")
+                    return
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error parsing legacy PaymentRequestPayload: ${e.message}", e)
+                    return
                 }
-                Log.d(TAG, "Parsed PaymentRequestPayload: amount=$amount, unit=$unit")
-                return
-            } catch (e: Exception) {
-                Log.e(TAG, "Error parsing PaymentRequestPayload: ${e.message}", e)
             }
+            is CashuPaymentHelper.ParsedPaymentRequestPayload.Invalid -> return
+            null -> token
         }
         try {
-            val decodedToken = Token.decode(token)
+            val decodedToken = Token.decode(tokenToDecode)
             
             // Extract unit
             unit = when (val tokenUnit = decodedToken.unit()) {
@@ -291,7 +297,8 @@ class PaymentReceivedActivity : AppCompatActivity() {
             return
         }
 
-        if (CashuPaymentHelper.isPaymentRequestPayload(currentToken)) {
+        val parsedPayload = CashuPaymentHelper.parsePaymentRequestPayload(currentToken)
+        if (parsedPayload is CashuPaymentHelper.ParsedPaymentRequestPayload.LegacyProofsPayload) {
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "application/json"
                 putExtra(Intent.EXTRA_TEXT, currentToken)
@@ -304,8 +311,14 @@ class PaymentReceivedActivity : AppCompatActivity() {
             return
         }
 
+        val shareableToken = if (parsedPayload is CashuPaymentHelper.ParsedPaymentRequestPayload.TokenPayload) {
+            parsedPayload.token
+        } else {
+            currentToken
+        }
+
         // Create intent to share/export the token
-        val cashuUri = "cashu:$currentToken"
+        val cashuUri = "cashu:$shareableToken"
         
         // Create intent for viewing the URI
         val uriIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(cashuUri)).apply {
