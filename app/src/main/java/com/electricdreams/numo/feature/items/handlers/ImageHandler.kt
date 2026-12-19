@@ -1,26 +1,30 @@
 package com.electricdreams.numo.feature.items.handlers
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.Matrix
 import android.net.Uri
 import android.os.Environment
-import android.provider.MediaStore
+import android.util.Log
 import android.view.View
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.exifinterface.media.ExifInterface
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.model.Item
 import com.electricdreams.numo.core.util.ItemManager
+import com.electricdreams.numo.util.getBitmapCompat
 import java.io.File
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -42,9 +46,11 @@ class ImageHandler(
     private val removeImageButton: Button,
     private val itemManager: ItemManager,
     private val selectGalleryLauncher: ActivityResultLauncher<String>,
-    private val takePictureLauncher: ActivityResultLauncher<Uri>
+    private val takePictureLauncher: ActivityResultLauncher<Uri>,
+    private val bitmapDecoder: (ContentResolver, Uri) -> Bitmap = ::getBitmapCompat,
 ) {
     companion object {
+        private const val TAG = "ImageHandler"
         const val REQUEST_IMAGE_CAPTURE = 1001
     }
 
@@ -111,7 +117,7 @@ class ImageHandler(
      */
     fun handleCameraResult(success: Boolean) {
         if (success && selectedImageUri != null) {
-            updateImagePreview(fromCamera = true)
+            updateImagePreview()
         }
     }
 
@@ -157,6 +163,7 @@ class ImageHandler(
      */
     fun removeImage() {
         selectedImageUri = null
+        correctedBitmap = null
         itemImageView.setImageBitmap(null)
         itemImageView.visibility = View.VISIBLE
         imagePlaceholder.visibility = View.VISIBLE
@@ -202,59 +209,41 @@ class ImageHandler(
         return image
     }
 
-    private fun updateImagePreview(fromCamera: Boolean = false) {
+    private fun updateImagePreview() {
         selectedImageUri?.let { uri ->
             try {
-                val bitmap = com.electricdreams.numo.util.getBitmapCompat(activity.contentResolver, uri)
-                correctedBitmap = correctImageRotation(uri, bitmap, fromCamera)
+                // getBitmapCompat already returns an upright bitmap across all API levels
+                // (ImageDecoder applies EXIF on API 28+, and pre-P applies EXIF once).
+                correctedBitmap = bitmapDecoder(activity.contentResolver, uri)
                 itemImageView.setImageBitmap(correctedBitmap)
                 itemImageView.visibility = View.VISIBLE
                 imagePlaceholder.visibility = View.GONE
                 updatePhotoButtonText()
             } catch (e: Exception) {
+                Log.e(TAG, "Failed to load image preview for $uri", e)
                 Toast.makeText(activity, R.string.item_list_toast_failed_load_image, Toast.LENGTH_SHORT).show()
             }
-        }
-    }
-
-    /**
-     * Corrects image rotation based on EXIF orientation data.
-     * Camera images often have EXIF metadata indicating rotation that needs to be applied.
-     */
-    private fun correctImageRotation(uri: Uri, bitmap: Bitmap, fromCamera: Boolean): Bitmap {
-        return try {
-            val inputStream = activity.contentResolver.openInputStream(uri) ?: return bitmap
-            val exif = ExifInterface(inputStream)
-            inputStream.close()
-
-            val orientation = exif.getAttributeInt(
-                ExifInterface.TAG_ORIENTATION,
-                ExifInterface.ORIENTATION_NORMAL
-            )
-
-            // For camera images, apply rotation based on EXIF. 
-            // EXIF ORIENTATION_ROTATE_X means the image needs X degrees clockwise rotation to display correctly.
-            val rotationDegrees = when (orientation) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                ExifInterface.ORIENTATION_NORMAL -> 0f
-                else -> 0f
-            }
-
-            if (rotationDegrees == 0f) {
-                bitmap
-            } else {
-                val matrix = Matrix().apply { postRotate(rotationDegrees) }
-                Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-            }
-        } catch (e: Exception) {
-            bitmap // Return original bitmap if rotation correction fails
         }
     }
 
     private fun updatePhotoButtonText() {
         val hasImage = hasImage()
         addImageButton.text = if (hasImage) "Edit Photo" else "Add Photo"
+    }
+}
+
+/**
+ * [ActivityResultContracts.TakePicture] subclass that explicitly grants read/write URI
+ * permissions on the output URI, as Android 18+ discontinues implicit grants for image capture.
+ */
+internal class TakePictureWithUriGrants : ActivityResultContracts.TakePicture() {
+    override fun createIntent(context: Context, input: Uri): Intent {
+        return super.createIntent(context, input).apply {
+            clipData = ClipData.newRawUri(null, input)
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
     }
 }
