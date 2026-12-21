@@ -237,6 +237,34 @@ class NdefPaymentRequestPayloadTest {
     }
 
     @Test
+    fun `HCE service rejects malformed or incomplete JSON objects without falling back to raw token search`() {
+        val service = Robolectric.setupService(NdefHostCardEmulationService::class.java)
+        try {
+            val callback = mock<NdefHostCardEmulationService.CashuPaymentCallback>()
+            service.paymentCallback = callback
+
+            val malformedAndIncompleteJsonObjects = listOf(
+                """{"id":"a1","token":"cashuBo2F0gaJhaUg0"""",
+                """{"token":"cashuBo2F0gaJhaUg0",}""",
+                """{"foo":"cashuBo2F0gaJhaUg0"}""",
+                """{"id":"a1","memo":"cashuBo2F0gaJhaUg0","mint":"https://mint.example.com"}""",
+                """{"a":1}{"token":"cashuBo2F0gaJhaUg0"}""",
+            )
+
+            malformedAndIncompleteJsonObjects.forEach { message ->
+                service.handleReceivedNdefMessage(message)
+            }
+
+            verify(callback, org.mockito.kotlin.times(malformedAndIncompleteJsonObjects.size))
+                .onCashuPaymentError(org.mockito.kotlin.any())
+            verify(callback, never()).onPaymentRequestPayloadReceived(org.mockito.kotlin.any())
+            verify(callback, never()).onCashuTokenReceived(org.mockito.kotlin.any())
+        } finally {
+            service.onDestroy()
+        }
+    }
+
+    @Test
     fun `HCE service routes PaymentRequestPayload to onPaymentRequestPayloadReceived`() {
         val service = Robolectric.setupService(NdefHostCardEmulationService::class.java)
         try {

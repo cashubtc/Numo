@@ -262,6 +262,139 @@ class CashuPaymentHelperTest {
     }
 
     @Test
+    fun `parsePaymentRequestPayload returns Invalid for malformed or incomplete JSON objects and null for unstructured legacy input`() {
+        val invalidJsonObjects = listOf(
+            """{"token":"cashuBo2F0gaJhaUg0"""",
+            """{"token":"cashuBo2F0gaJhaUg0",}""",
+            """{token:"cashuBo2F0gaJhaUg0"}""",
+            """{"token":"cashuBo2F0gaJhaUg0"} trailing""",
+            """{"a":1}{"token":"cashuBo2F0gaJhaUg0"}""",
+            """{"foo":"bar"}""",
+            """{"foo":"cashuBo2F0gaJhaUg0"}""",
+            """{"id":"a1","memo":"cashuBo2F0gaJhaUg0"}""",
+            """{"mint":"https://mint.example.com","unit":"sat"}""",
+            """{"mint":"","unit":"sat","proofs":[]}""",
+            """{"mint":"https://mint.example.com","proofs":[]}""",
+            """{"mint":"https://mint.example.com","unit":"sat","proofs":"not-an-array"}""",
+            """{"mint":"https://mint.example.com","unit":"sat","proofs":[""",
+        )
+
+        invalidJsonObjects.forEach { input ->
+            val parsed = CashuPaymentHelper.parsePaymentRequestPayload(input)
+            assertTrue(
+                "Expected Invalid for malformed/incomplete JSON object: $input",
+                parsed is CashuPaymentHelper.ParsedPaymentRequestPayload.Invalid,
+            )
+            assertNull(CashuPaymentHelper.extractPaymentRequestPayload(input))
+        }
+
+        val unstructuredLegacyInputs = listOf(
+            null,
+            "",
+            "   ",
+            "cashuAeyJ0b2tlbiI6W119",
+            "cashuBo2F0gaJhaUg0",
+            "crawB12345",
+            "https://cashu.me/#token=cashuB12345",
+            "pay cashuBo2F0gaJhaUg0",
+        )
+
+        unstructuredLegacyInputs.forEach { input ->
+            assertNull(
+                "Expected null for unstructured legacy input: $input",
+                CashuPaymentHelper.parsePaymentRequestPayload(input),
+            )
+        }
+    }
+
+    @Test
+    fun `validatePaymentRequestId rejects conflicting IDs and accepts matching or omitted IDs`() {
+        assertNull(CashuPaymentHelper.validatePaymentRequestId("req-1", "req-1"))
+        assertNull(CashuPaymentHelper.validatePaymentRequestId(null, "req-1"))
+        assertNull(CashuPaymentHelper.validatePaymentRequestId("req-1", null))
+        assertNull(CashuPaymentHelper.validatePaymentRequestId("req-1", ""))
+        assertTrue(CashuPaymentHelper.validatePaymentRequestId("other-id", "req-1") != null)
+        assertTrue(CashuPaymentHelper.validatePaymentRequestId("", "req-1") != null)
+    }
+
+    @Test
+    fun `redeemFromPRPayloadWithSwap rejects conflicting id before local redemption`(): Unit = runBlocking {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val tokenPayload = """{"id":"wrong-id","token":"cashuBo2F0gaJhaUg0"}"""
+        val legacyPayload =
+            """{"id":"wrong-id","mint":"https://mint.example.com","unit":"sat","proofs":[{"amount":100,"id":"009a1f293253e41e","secret":"s","C":"02aa"}]}"""
+
+        listOf(tokenPayload, legacyPayload).forEach { payload ->
+            var thrown: CashuPaymentHelper.RedemptionException? = null
+            try {
+                CashuPaymentHelper.redeemFromPRPayloadWithSwap(
+                    appContext = context,
+                    payloadJson = payload,
+                    expectedAmount = 100L,
+                    allowedMints = null,
+                    paymentContext = SwapToLightningMintManager.PaymentContext("p1", 100L, unit = "sat"),
+                    expectedRequestId = "expected-id",
+                )
+            } catch (e: CashuPaymentHelper.RedemptionException) {
+                thrown = e
+            }
+            assertTrue("Expected RedemptionException for conflicting id", thrown != null)
+            assertTrue(
+                "Expected mismatch error message, got: ${thrown?.message}",
+                thrown?.message?.contains("does not match active request id") == true,
+            )
+        }
+    }
+
+    @Test
+    fun `redeemFromPRPayloadWithSwap accepts omitted and matching ids when active request has an id`(): Unit = runBlocking {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val acceptedPayloads = listOf(
+            """{"token":"cashuBo2F0gaJhaUg0"}""",
+            """{"id":null,"token":"cashuBo2F0gaJhaUg0"}""",
+            """{"id":"expected-id","token":"cashuBo2F0gaJhaUg0"}""",
+        )
+
+        acceptedPayloads.forEach { payload ->
+            var thrown: Throwable? = null
+            try {
+                CashuPaymentHelper.redeemFromPRPayloadWithSwap(
+                    appContext = context,
+                    payloadJson = payload,
+                    expectedAmount = 100L,
+                    allowedMints = null,
+                    paymentContext = SwapToLightningMintManager.PaymentContext("p1", 100L, unit = "sat"),
+                    expectedRequestId = "expected-id",
+                )
+            } catch (t: Throwable) {
+                thrown = t
+            }
+            // Must pass ID validation and proceed into token decoding (which fails on JVM without native CDK / stub token)
+            assertTrue("Expected downstream decode error after passing ID validation for $payload", thrown != null)
+            assertFalse(
+                "Omitted or matching id must not fail ID validation: ${thrown?.message}",
+                thrown?.message?.contains("does not match active request id") == true,
+            )
+        }
+    }
+
+    @Test
+    fun `getId extracts explicit request id from creqA CBOR payment request`() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        AppGlobals.init(context)
+        val generated = CashuPaymentHelper.createPaymentRequest(
+            amount = 100L,
+            description = "Coffee",
+            allowedMints = null,
+            paymentUnit = "sat",
+            requestId = "deadbeef",
+        )
+        assertTrue(generated != null)
+        assertEquals("deadbeef", generated?.id)
+        assertEquals("deadbeef", CashuPaymentHelper.getId(requireNotNull(generated?.original)))
+    }
+
+    @Test
     fun `sanitizePaymentRequestPayloadJson strips null id on token payload and preserves non-null id`() {
         val withNullId = """{"id":null,"token":"cashuBo2F0gaJhaUg0"}"""
         val sanitizedNull = org.json.JSONObject(CashuPaymentHelper.sanitizePaymentRequestPayloadJson(withNullId))

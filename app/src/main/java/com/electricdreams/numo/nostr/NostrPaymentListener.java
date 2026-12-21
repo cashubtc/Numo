@@ -32,6 +32,7 @@ public final class NostrPaymentListener {
     private final String pubkeyHex;
     private final long expectedAmount;
     private final String paymentUnit;
+    private final String expectedRequestId;
     private final List<String> allowedMints;
     private final List<String> relays;
     private final SuccessHandler successHandler;
@@ -60,6 +61,28 @@ public final class NostrPaymentListener {
                                 SuccessHandler successHandler,
                                 ErrorHandler errorHandler,
                                 String paymentUnit) {
+        this(
+                secretKey32,
+                pubkeyHex,
+                expectedAmount,
+                allowedMints,
+                relays,
+                successHandler,
+                errorHandler,
+                paymentUnit,
+                null
+        );
+    }
+
+    public NostrPaymentListener(byte[] secretKey32,
+                                String pubkeyHex,
+                                long expectedAmount,
+                                List<String> allowedMints,
+                                List<String> relays,
+                                SuccessHandler successHandler,
+                                ErrorHandler errorHandler,
+                                String paymentUnit,
+                                String expectedRequestId) {
         if (secretKey32 == null || secretKey32.length != 32) {
             throw new IllegalArgumentException("secretKey32 must be 32 bytes");
         }
@@ -67,6 +90,7 @@ public final class NostrPaymentListener {
         this.pubkeyHex = pubkeyHex;
         this.expectedAmount = expectedAmount;
         this.paymentUnit = paymentUnit;
+        this.expectedRequestId = expectedRequestId;
         this.allowedMints = allowedMints;
         this.relays = relays;
         this.successHandler = successHandler;
@@ -159,6 +183,7 @@ public final class NostrPaymentListener {
                                     expectedAmount,
                                     allowedMints,
                                     paymentContext,
+                                    expectedRequestId,
                                     continuation
                             );
                         } catch (CashuPaymentHelper.RedemptionException e) {

@@ -562,18 +562,21 @@ For backwards compatibility with wallets implementing legacy NUT-18 (pre-v3 proo
 **Detection and dispatch (`NdefHostCardEmulationService.handleReceivedNdefMessage` + `CashuPaymentHelper`):**
 
 1. `NdefHostCardEmulationService` calls `CashuPaymentHelper.parsePaymentRequestPayload(message)` **first**, before legacy naked-token extraction.
-2. `parsePaymentRequestPayload` trims surrounding whitespace and classifies JSON objects (`{...}`):
+2. `parsePaymentRequestPayload` trims surrounding whitespace and classifies any JSON-object input (starting with `{`):
    - **`TokenPayload`**: has `"token"` (a V4 `cashuB` or newer NUT-00 token without a `cashu:` prefix), no legacy fields (`mint`, `unit`, `proofs`, `memo`), and optional string/`null` `"id"`.
    - **`LegacyProofsPayload`**: has no `"token"` key and contains non-blank strings `"mint"` and `"unit"`, a JSON array `"proofs"`, and optional string/`null` `"id"` and `"memo"`.
-   - **`Invalid`**: violates NUT-18 payload rules (e.g., mixes `"token"` with any of `mint`/`unit`/`proofs`/`memo`, includes a `cashu:` URI prefix, uses a V3 `cashuA` token in `"token"`, or supplies a non-string `id`/`memo`). `NdefHostCardEmulationService` rejects these immediately via `paymentCallback.onCashuPaymentError(...)` and **does not** fall back to naked-token extraction.
+   - **`Invalid`**: malformed or truncated JSON objects, incomplete JSON objects missing required payload fields, or payloads violating NUT-18 rules (e.g., mixing `"token"` with any of `mint`/`unit`/`proofs`/`memo`, including a `cashu:` URI prefix, using a V3 `cashuA` token in `"token"`, or supplying a non-string `id`/`memo`). `NdefHostCardEmulationService` rejects these immediately via `paymentCallback.onCashuPaymentError(...)` and **does not** fall back to naked-token extraction.
+   - **`null`**: reserved for unstructured legacy input (not starting with `{`), which may fall back to legacy naked-token extraction.
 3. Valid `TokenPayload` and `LegacyProofsPayload` JSON strings are forwarded to `paymentCallback.onPaymentRequestPayloadReceived(payloadJson)`.
-4. Redemption:
+4. Request ID (`id` vs `i`) validation & redemption:
+   - Before local redemption or BTCPay forwarding, if both the payload's `id` and the active NUT-18 request's `i` are present and differ, Numo rejects the payload. Omitted (or JSON `null`) `id` values remain accepted for backwards compatibility with older wallets.
    - **Local wallet mode** (`CashuPaymentHelper.redeemFromPRPayloadWithSwap`):
      - For `TokenPayload`: unwraps `token` and delegates to `redeemTokenWithSwap(...)`, validating unit, amount (`>= expectedAmount`), and mint, resolving short keyset IDs against the mint's keysets (both for known mints via CDK `Wallet.receive` and for unknown mints via temporary-wallet keyset refresh before `SwapToLightningMintManager`).
      - For `LegacyProofsPayload`: strips `null` `id`/`memo` (per NUT-18), coerces string-encoded numeric amounts, deserializes via `org.cashudevkit.PaymentRequestPayload.fromString(...)`, and redeems via `redeemProofsWithSwap(...)`.
    - **BTCPay mode** (`BTCPayPaymentService.redeemPaymentRequestPayload`):
-     - Rejects `Invalid` payloads immediately without sending an HTTP request.
-     - Strips `null` `id` (injecting the invoice's payment request `id` if omitted) and POSTs the JSON to the payment request's HTTP POST endpoint (`/cashu/pay-invoice-pr`), falling back to `/cashu/pay-invoice` with the unwrapped `token` for older BTCNutServer deployments if needed.
+     - Rejects `Invalid` payloads and conflicting `id` values immediately without sending an HTTP request.
+     - Strips `null` `id` (injecting the invoice's payment request `id` if omitted) and POSTs the JSON to the payment request's HTTP POST endpoint (`/cashu/pay-invoice-pr`).
+     - Falls back to `/cashu/pay-invoice` with the unwrapped `token` **only** when the server explicitly rejects the new format (e.g., 400/422 missing legacy fields / unsupported payload format, or 404/405/415 endpoint rejection). On timeouts or 5xx responses, checks invoice status first and leaves uncertain payments pending without triggering a second submission.
 
 ### 5.4 Legacy Naked Cashu Token Extraction (Backwards Compatibility)
 

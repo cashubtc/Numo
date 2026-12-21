@@ -937,6 +937,11 @@ class PaymentRequestActivity : AppCompatActivity() {
         startLightningMintFlow()
         startArkoorPaymentFlow()
 
+        // Initialize Nostr handler and start payment flow first so HCE and Nostr share the same
+        // NUT-18 payment request ID (`i`) across Unified, Cashu, and Nostr transports.
+        nostrHandler = NostrPaymentHandler(this, allowedMints, paymentUnit = activeUnit)
+        startNostrPaymentFlow()
+
         // Check if NDEF is available
         val ndefAvailable = NdefHostCardEmulationService.isHceAvailable(this)
 
@@ -956,6 +961,7 @@ class PaymentRequestActivity : AppCompatActivity() {
                 getString(R.string.payment_request_default_description, paymentAmount),
                 mintsForPaymentRequest,
                 paymentUnit = activeUnit,
+                requestId = nostrHandler?.paymentRequestId,
             )
             hcePaymentRequest = generatedHce?.original
             hcePaymentRequestBech32 = generatedHce?.bech32
@@ -968,10 +974,6 @@ class PaymentRequestActivity : AppCompatActivity() {
                 // HCE service will be started and configured in onResume()
             }
         }
-
-        // Initialize Nostr handler and start payment flow
-        nostrHandler = NostrPaymentHandler(this, allowedMints, paymentUnit = activeUnit)
-        startNostrPaymentFlow()
 
     }
 
@@ -1636,20 +1638,38 @@ class PaymentRequestActivity : AppCompatActivity() {
                     if (invoiceId != null) {
                         val result = if (isPaymentRequestPayload) {
                             val postUrl = btcPayCashuPR?.let { CashuPaymentHelper.getPostUrl(it) }
-                            val requestId = btcPayCashuPR?.let { CashuPaymentHelper.getId(it) }
+                            val requestId = (btcPayCashuPR ?: hcePaymentRequest)?.let {
+                                CashuPaymentHelper.getId(it)
+                            }
                             Log.d(TAG, "Redeeming NFC PaymentRequestPayload via BTCPay /cashu/pay-invoice-pr")
                             btcPayService.redeemPaymentRequestPayload(payload, postUrl, requestId, invoiceId)
                         } else {
                             Log.d(TAG, "Redeeming legacy NFC token via BTCPay /cashu/pay-invoice")
                             btcPayService.redeemToken(payload, invoiceId)
                         }
-                        result.onSuccess {
-                            // BTCPay returns 200 when the payment is accepted for processing,
-                            // not when the invoice is settled. Settlement is confirmed by the
-                            // polling loop (startBtcPayPolling) which calls
-                            // handleLightningPaymentSuccess on PAID.
-                            Log.d(TAG, "BTCPay NFC payment submitted — waiting for invoice settlement via polling")
+                        result.onSuccess { redeemResult ->
+                            if (redeemResult.paymentState == PaymentState.PAID) {
+                                withContext(Dispatchers.Main) {
+                                    handleLightningPaymentSuccess(
+                                        PaymentHistoryEntry.TYPE_CASHU,
+                                        btcPayInvoiceId = invoiceId,
+                                    )
+                                }
+                            } else {
+                                // BTCPay returns 200 when the payment is accepted for processing,
+                                // or leaves an uncertain network/5xx submission pending. Settlement
+                                // is confirmed by startBtcPayPolling.
+                                Log.d(TAG, "BTCPay NFC payment pending — waiting for invoice settlement via polling")
+                            }
                         }.onFailure { e ->
+                            if (e is WalletError.InvalidToken) {
+                                // Local pre-flight validation rejected the payload before sending
+                                // anything to BTCPay.
+                                withContext(Dispatchers.Main) {
+                                    handlePaymentError(e.message)
+                                }
+                                return@launchPaymentOperation
+                            }
                             // Redemption failed — check BTCPay invoice status to see
                             // if it settled anyway (e.g. race condition).
                             Log.w(TAG, "BTCPay NFC redemption failed: ${e.message} — checking invoice status")
@@ -1657,7 +1677,10 @@ class PaymentRequestActivity : AppCompatActivity() {
                             statusResult.onSuccess { state ->
                                 when (state) {
                                     PaymentState.PAID -> withContext(Dispatchers.Main) {
-                                        handleLightningPaymentSuccess(PaymentHistoryEntry.TYPE_CASHU)
+                                        handleLightningPaymentSuccess(
+                                            PaymentHistoryEntry.TYPE_CASHU,
+                                            btcPayInvoiceId = invoiceId,
+                                        )
                                     }
                                     PaymentState.PENDING -> withContext(Dispatchers.Main) {
                                         handlePaymentError(e.message ?: "NFC payment failed")
@@ -1686,6 +1709,7 @@ class PaymentRequestActivity : AppCompatActivity() {
                 val allowedMints = mintManager.getAllowedMints().filter { mintManager.mintSupportsUnit(it, activeUnit) }
 
                 val redeemed = if (isPaymentRequestPayload) {
+                    val expectedRequestId = activeNfcPaymentRequestId()
                     withContext(Dispatchers.IO) {
                         CashuPaymentHelper.redeemFromPRPayloadWithSwap(
                             appContext = this@PaymentRequestActivity,
@@ -1693,6 +1717,7 @@ class PaymentRequestActivity : AppCompatActivity() {
                             expectedAmount = paymentAmount,
                             allowedMints = allowedMints,
                             paymentContext = paymentContext,
+                            expectedRequestId = expectedRequestId,
                         )
                     }
                 } else {
@@ -1727,6 +1752,23 @@ class PaymentRequestActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Returns the NUT-18 request ID (`i`) for the active Cashu PaymentRequest currently offered
+     * over NFC/HCE, or `null` if unavailable.
+     */
+    private fun activeNfcPaymentRequestId(): String? {
+        val activeRequest = when (currentHceMode) {
+            HceMode.UNIFIED -> nostrHandler?.paymentRequest
+                ?: nostrHandler?.paymentRequestBech32
+                ?: hcePaymentRequest
+                ?: hcePaymentRequestBech32
+            HceMode.CASHU -> hcePaymentRequest ?: hcePaymentRequestBech32
+            HceMode.LIGHTNING -> hcePaymentRequest ?: nostrHandler?.paymentRequest
+        }
+        return activeRequest?.let { CashuPaymentHelper.getId(it) }
+            ?: nostrHandler?.paymentRequestId
     }
 
     /** Handles an NFC link drop or timeout without ever exposing QR during active processing. */
