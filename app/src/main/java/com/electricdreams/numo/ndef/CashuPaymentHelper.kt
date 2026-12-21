@@ -35,9 +35,10 @@ object CashuPaymentHelper {
      * Structured result of validating a Cashu token against an expected
      * amount and the merchant's allowed mint list.
      */
-        data class GeneratedPaymentRequest(
+    data class GeneratedPaymentRequest(
         val original: String,
-        val bech32: String
+        val bech32: String,
+        val id: String? = null,
     )
 
     private val LEGACY_PAYLOAD_FIELDS = listOf("mint", "unit", "proofs", "memo")
@@ -104,17 +105,21 @@ object CashuPaymentHelper {
     // === Payment request creation (cashu-jdk) ===============================
 
     @JvmStatic
+    @JvmOverloads
     fun createPaymentRequest(
         amount: Long,
         description: String?,
         allowedMints: List<String>?,
         paymentUnit: String? = null,
+        requestId: String? = null,
     ): GeneratedPaymentRequest? {
         return try {
             val unitStr = paymentUnit ?: MintManager.getInstance(CashuWalletManager.appContext).getPreferredUnit()
             val descUnit = if (unitStr == "sat") "sats" else unitStr
+            val resolvedId = requestId?.takeIf { it.isNotBlank() }
+                ?: java.util.UUID.randomUUID().toString().substring(0, 8)
             val map = com.upokecenter.cbor.CBORObject.NewMap()
-            map.Add("i", java.util.UUID.randomUUID().toString().substring(0, 8))
+            map.Add("i", resolvedId)
             map.Add("a", amount)
             map.Add("u", unitStr)
             map.Add("d", description ?: "Payment for $amount $descUnit")
@@ -132,10 +137,10 @@ object CashuPaymentHelper {
                 val cdkRequest = org.cashudevkit.PaymentRequest.fromString(encoded)
                 val bech32 = cdkRequest.toBech32String()
                 Log.d(TAG, "Converted to bech32: $bech32")
-                GeneratedPaymentRequest(encoded, bech32)
-            } catch (e: Exception) {
+                GeneratedPaymentRequest(encoded, bech32, resolvedId)
+            } catch (e: Throwable) {
                 Log.w(TAG, "Fallback: could not convert to bech32 via CDK: ${e.message}")
-                GeneratedPaymentRequest(encoded, encoded)
+                GeneratedPaymentRequest(encoded, encoded, resolvedId)
             }
 
         } catch (e: Exception) {
@@ -148,18 +153,22 @@ object CashuPaymentHelper {
         createPaymentRequest(amount, description, null)
 
     @JvmStatic
+    @JvmOverloads
     fun createPaymentRequestWithNostr(
         amount: Long,
         description: String?,
         allowedMints: List<String>?,
         nprofile: String,
         paymentUnit: String? = null,
+        requestId: String? = null,
     ): GeneratedPaymentRequest? {
         return try {
             val unitStr = paymentUnit ?: MintManager.getInstance(CashuWalletManager.appContext).getPreferredUnit()
             val descUnit = if (unitStr == "sat") "sats" else unitStr
+            val resolvedId = requestId?.takeIf { it.isNotBlank() }
+                ?: java.util.UUID.randomUUID().toString().substring(0, 8)
             val map = com.upokecenter.cbor.CBORObject.NewMap()
-            map.Add("i", java.util.UUID.randomUUID().toString().substring(0, 8))
+            map.Add("i", resolvedId)
             map.Add("a", amount)
             map.Add("u", unitStr)
             map.Add("d", description ?: "Payment for $amount $descUnit")
@@ -191,10 +200,10 @@ object CashuPaymentHelper {
                 val cdkRequest = org.cashudevkit.PaymentRequest.fromString(encoded)
                 val bech32 = cdkRequest.toBech32String()
                 Log.d(TAG, "Converted Nostr to bech32: $bech32")
-                GeneratedPaymentRequest(encoded, bech32)
+                GeneratedPaymentRequest(encoded, bech32, resolvedId)
             } catch (e: Throwable) {
                 Log.e(TAG, "Error converting to bech32, returning CREQA format: ${e.message}", e)
-                GeneratedPaymentRequest(encoded, encoded)
+                GeneratedPaymentRequest(encoded, encoded, resolvedId)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error creating Nostr payment request: ${e.message}", e)
@@ -247,30 +256,84 @@ object CashuPaymentHelper {
      */
     @JvmStatic
     fun getPostUrl(paymentRequest: String): String? {
-        return try {
+        try {
             val decoded = org.cashudevkit.PaymentRequest.fromString(paymentRequest)
             for (t in decoded.transports()) {
                 if (t.transportType == org.cashudevkit.TransportType.HTTP_POST) {
                     return t.target
                 }
             }
+            return null
+        } catch (e: Throwable) {
+            Log.w(TAG, "CDK getPostUrl failed, trying CBOR fallback: ${e.message}")
+        }
+        return extractCborPostUrl(paymentRequest)
+    }
+
+    private fun extractCborPostUrl(paymentRequest: String): String? {
+        val trimmed = paymentRequest.trim()
+        if (!trimmed.startsWith("creqA")) {
+            return null
+        }
+        return try {
+            val rawPayload = trimmed.removePrefix("creqA")
+            val cborBytes = Base64.decode(
+                rawPayload,
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+            )
+            val cbor = com.upokecenter.cbor.CBORObject.DecodeFromBytes(cborBytes)
+            val transports = cbor["t"]
+            if (transports != null && transports.type == com.upokecenter.cbor.CBORType.Array) {
+                for (i in 0 until transports.size()) {
+                    val transport = transports[i]
+                    val type = transport["t"]?.takeIf { !it.isNull && it.type == com.upokecenter.cbor.CBORType.TextString }?.AsString()
+                    val target = transport["a"]?.takeIf { !it.isNull && it.type == com.upokecenter.cbor.CBORType.TextString }?.AsString()
+                    if (type == "post" && !target.isNullOrBlank()) {
+                        return target
+                    }
+                }
+            }
             null
         } catch (e: Exception) {
-            Log.e(TAG, "Error getting POST URL from payment request: ${e.message}", e)
+            Log.e(TAG, "Error extracting CBOR POST URL from payment request: ${e.message}", e)
             null
         }
     }
 
     /**
-     * Parse a NUT-18 Payment Request and extract the ID.
+     * Parse a NUT-18 Payment Request and extract the ID (`i`).
      */
     @JvmStatic
     fun getId(paymentRequest: String): String? {
-        return try {
+        try {
             val decoded = org.cashudevkit.PaymentRequest.fromString(paymentRequest)
-            decoded.paymentId()
+            return decoded.paymentId()
+        } catch (e: Throwable) {
+            Log.w(TAG, "CDK getId failed, trying CBOR fallback: ${e.message}")
+        }
+        return extractCborPaymentId(paymentRequest)
+    }
+
+    private fun extractCborPaymentId(paymentRequest: String): String? {
+        val trimmed = paymentRequest.trim()
+        if (!trimmed.startsWith("creqA")) {
+            return null
+        }
+        return try {
+            val rawPayload = trimmed.removePrefix("creqA")
+            val cborBytes = Base64.decode(
+                rawPayload,
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+            )
+            val cbor = com.upokecenter.cbor.CBORObject.DecodeFromBytes(cborBytes)
+            val idField = cbor["i"]
+            if (idField != null && !idField.isNull && idField.type == com.upokecenter.cbor.CBORType.TextString) {
+                idField.AsString().takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
         } catch (e: Exception) {
-            Log.e(TAG, "Error getting ID from payment request: ${e.message}", e)
+            Log.e(TAG, "Error extracting CBOR ID from payment request: ${e.message}", e)
             null
         }
     }
@@ -374,6 +437,26 @@ object CashuPaymentHelper {
         text != null && (text.startsWith("creqA") || text.lowercase().startsWith("creqb"))
 
     /**
+     * Validate a PaymentRequestPayload's supplied `id` against the active NUT-18
+     * PaymentRequest's `i` field.
+     *
+     * Rules:
+     * - If both [suppliedId] and [expectedRequestId] are present and differ, returns an error message.
+     * - If [suppliedId] is omitted (`null`, including JSON `null`) or [expectedRequestId] is null/blank,
+     *   returns `null` (valid) to retain backwards compatibility with older wallets.
+     */
+    @JvmStatic
+    fun validatePaymentRequestId(
+        suppliedId: String?,
+        expectedRequestId: String?,
+    ): String? {
+        if (suppliedId != null && !expectedRequestId.isNullOrBlank() && suppliedId != expectedRequestId) {
+            return "PaymentRequestPayload 'id' ($suppliedId) does not match active request id ($expectedRequestId)"
+        }
+        return null
+    }
+
+    /**
      * Parse and validate a NUT-18 PaymentRequestPayload JSON object from [text].
      *
      * Rules (per NUT-18 / cashubtc/nuts#506):
@@ -383,9 +466,13 @@ object CashuPaymentHelper {
      * - JSON `null` for `id` (and `memo` in legacy format) is treated as omitted.
      * - Payloads MUST NOT combine `token` with any legacy payload field
      *   (`mint`, `unit`, `proofs`, `memo`); such payloads return [ParsedPaymentRequestPayload.Invalid].
+     * - Any input that starts like a JSON object (`{`) but is malformed, truncated, or missing
+     *   required payload fields returns [ParsedPaymentRequestPayload.Invalid] so NFC callers do
+     *   not fall back to searching JSON objects for a raw token.
+     * - Unstructured legacy inputs (not starting with `{`) return `null`.
      *
-     * @return A [ParsedPaymentRequestPayload] if [text] is a PaymentRequestPayload (valid or invalid),
-     *         or `null` if [text] is not a PaymentRequestPayload JSON object at all.
+     * @return A [ParsedPaymentRequestPayload] if [text] is or attempts to be a JSON object
+     *         PaymentRequestPayload (valid or invalid), or `null` for unstructured legacy input.
      */
     @JvmStatic
     fun parsePaymentRequestPayload(text: String?): ParsedPaymentRequestPayload? {
@@ -394,15 +481,19 @@ object CashuPaymentHelper {
         }
 
         val trimmed = text.trim()
-        if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
+        if (!trimmed.startsWith("{")) {
             return null
+        }
+        if (!trimmed.endsWith("}")) {
+            return ParsedPaymentRequestPayload.Invalid(
+                "Incomplete or malformed PaymentRequestPayload JSON object",
+            )
         }
 
-        val json = try {
-            JSONObject(trimmed)
-        } catch (_: Exception) {
-            return null
-        }
+        val json = parseStrictJsonObject(trimmed)
+            ?: return ParsedPaymentRequestPayload.Invalid(
+                "Malformed PaymentRequestPayload JSON object",
+            )
 
         val hasTokenKey = json.has("token")
         val presentLegacyFields = LEGACY_PAYLOAD_FIELDS.filter { json.has(it) }
@@ -455,7 +546,9 @@ object CashuPaymentHelper {
             json.opt("proofs") is org.json.JSONArray
 
         if (!hasMint || !hasUnit || !hasProofs) {
-            return null
+            return ParsedPaymentRequestPayload.Invalid(
+                "PaymentRequestPayload must contain 'token' or legacy 'mint', 'unit', and 'proofs' fields",
+            )
         }
 
         val id: String? = when {
@@ -481,6 +574,23 @@ object CashuPaymentHelper {
             unit = json.getString("unit"),
             rawJson = trimmed,
         )
+    }
+
+    private fun parseStrictJsonObject(trimmed: String): JSONObject? {
+        return try {
+            val reader = com.google.gson.stream.JsonReader(java.io.StringReader(trimmed))
+            reader.isLenient = false
+            if (reader.peek() != com.google.gson.stream.JsonToken.BEGIN_OBJECT) {
+                return null
+            }
+            reader.skipValue()
+            if (reader.peek() != com.google.gson.stream.JsonToken.END_DOCUMENT) {
+                return null
+            }
+            JSONObject(trimmed)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**
@@ -513,6 +623,9 @@ object CashuPaymentHelper {
         val parsed = parsePaymentRequestPayload(payloadJson)
         if (parsed is ParsedPaymentRequestPayload.Invalid) {
             throw IllegalArgumentException(parsed.reason)
+        }
+        if (parsed == null) {
+            throw IllegalArgumentException("Invalid PaymentRequestPayload JSON format")
         }
 
         val json = JSONObject(payloadJson.trim())
@@ -998,7 +1111,8 @@ object CashuPaymentHelper {
         payloadJson: String?,
         expectedAmount: Long,
         allowedMints: List<String>?,
-        paymentContext: SwapToLightningMintManager.PaymentContext
+        paymentContext: SwapToLightningMintManager.PaymentContext,
+        expectedRequestId: String? = null,
     ): String {
         if (payloadJson == null) {
             throw RedemptionException("PaymentRequestPayload JSON is null")
@@ -1010,6 +1124,9 @@ object CashuPaymentHelper {
                     throw RedemptionException("Invalid PaymentRequestPayload: ${parsed.reason}")
                 }
                 is ParsedPaymentRequestPayload.TokenPayload -> {
+                    validatePaymentRequestId(parsed.id, expectedRequestId)?.let { idError ->
+                        throw RedemptionException(idError)
+                    }
                     Log.d(
                         TAG,
                         "Redeeming NUT-18 token PaymentRequestPayload (id=${parsed.id ?: "<omitted>"})",
@@ -1024,6 +1141,9 @@ object CashuPaymentHelper {
                     )
                 }
                 is ParsedPaymentRequestPayload.LegacyProofsPayload -> {
+                    validatePaymentRequestId(parsed.id, expectedRequestId)?.let { idError ->
+                        throw RedemptionException(idError)
+                    }
                     val correctedJson = sanitizePaymentRequestPayloadJson(parsed.rawJson)
                     val payload = org.cashudevkit.PaymentRequestPayload.fromString(correctedJson)
 

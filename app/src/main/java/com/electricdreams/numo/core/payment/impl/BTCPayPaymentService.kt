@@ -24,6 +24,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -36,14 +37,9 @@ import java.util.concurrent.TimeUnit
  * 3. `redeemToken()` posts the Cashu token to BTCNutServer to settle the invoice.
  */
 class BTCPayPaymentService(
-    private val config: BTCPayConfig
+    private val config: BTCPayConfig,
+    private val client: OkHttpClient = defaultClient(),
 ) : IPaymentService {
-
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
-        .build()
 
     private val gson = Gson()
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -164,9 +160,14 @@ class BTCPayPaymentService(
      * payment request endpoint (`/cashu/pay-invoice-pr` or the POST transport URL
      * from the invoice's Cashu payment request).
      *
-     * For the modern token payload format, if the server rejects `/cashu/pay-invoice-pr`
-     * (e.g., an older BTCNutServer version) and [invoiceId] is provided, falls back to
-     * `/cashu/pay-invoice` using the unwrapped serialized token.
+     * Validation & retry rules:
+     * - Rejects malformed/invalid payloads and conflicting supplied `id` values before any HTTP call.
+     * - Retries via the legacy `/cashu/pay-invoice` endpoint ONLY when the server explicitly rejects
+     *   the new `{"id"?, "token"}` format (e.g., 400/422 missing legacy `proofs`/`mint`/`unit` or
+     *   unsupported payload format, or 404/405/415 endpoint/media rejection).
+     * - On timeouts or 5xx responses, NEVER submits a second time; checks invoice status first and
+     *   leaves uncertain payments pending (`PaymentState.PENDING`) unless the invoice is already
+     *   settled (`PaymentState.PAID`) or terminally expired/invalid.
      */
     suspend fun redeemPaymentRequestPayload(
         payloadJson: String,
@@ -176,15 +177,24 @@ class BTCPayPaymentService(
     ): WalletResult<RedeemResult> = withContext(Dispatchers.IO) {
         val parsed = CashuPaymentHelper.parsePaymentRequestPayload(payloadJson)
         if (parsed is CashuPaymentHelper.ParsedPaymentRequestPayload.Invalid) {
-            return@withContext WalletResult.Failure(WalletError.Unknown(parsed.reason))
+            return@withContext WalletResult.Failure(WalletError.InvalidToken(parsed.reason))
         }
         if (parsed == null) {
             return@withContext WalletResult.Failure(
-                WalletError.Unknown("Invalid PaymentRequestPayload JSON format"),
+                WalletError.InvalidToken("Invalid PaymentRequestPayload JSON format"),
             )
         }
 
-        val postResult = WalletResult.runCatching {
+        val suppliedId = when (parsed) {
+            is CashuPaymentHelper.ParsedPaymentRequestPayload.TokenPayload -> parsed.id
+            is CashuPaymentHelper.ParsedPaymentRequestPayload.LegacyProofsPayload -> parsed.id
+            is CashuPaymentHelper.ParsedPaymentRequestPayload.Invalid -> null
+        }
+        CashuPaymentHelper.validatePaymentRequestId(suppliedId, requestId)?.let { idError ->
+            return@withContext WalletResult.Failure(WalletError.InvalidToken(idError))
+        }
+
+        val request = try {
             val sanitized = CashuPaymentHelper.sanitizePaymentRequestPayloadJson(payloadJson)
             val jsonObject = org.json.JSONObject(sanitized)
             if (!requestId.isNullOrBlank() && jsonObject.optString("id").isBlank()) {
@@ -194,30 +204,215 @@ class BTCPayPaymentService(
             val targetUrl = postUrl?.takeIf { it.isNotBlank() }
                 ?: "${baseUrl()}/cashu/pay-invoice-pr"
 
-            val request = Request.Builder()
+            Request.Builder()
                 .url(targetUrl)
                 .post(jsonObject.toString().toRequestBody(jsonMediaType))
                 .addHeader("Authorization", "token ${config.apiKey}")
                 .build()
-
-            val body = executeForBody(request)
-            Log.d(TAG, "redeemPaymentRequestPayload response: ${body.take(200)}")
-
-            RedeemResult(amount = Satoshis(0), proofsCount = 0)
-        }
-
-        if (postResult is WalletResult.Failure &&
-            parsed is CashuPaymentHelper.ParsedPaymentRequestPayload.TokenPayload &&
-            !invoiceId.isNullOrBlank()
-        ) {
-            Log.w(
-                TAG,
-                "BTCPay /cashu/pay-invoice-pr rejected token PaymentRequestPayload; falling back to /cashu/pay-invoice",
+        } catch (e: Exception) {
+            return@withContext WalletResult.Failure(
+                WalletError.Unknown(e.message ?: "Failed to prepare PaymentRequestPayload", e),
             )
-            return@withContext redeemToken(parsed.token, invoiceId)
         }
 
-        postResult
+        when (val outcome = executeSubmission(request, "redeemPaymentRequestPayload")) {
+            is SubmissionOutcome.Accepted -> WalletResult.Success(
+                RedeemResult(amount = Satoshis(0), proofsCount = 0, paymentState = PaymentState.PENDING),
+            )
+            is SubmissionOutcome.Uncertain -> {
+                Log.w(
+                    TAG,
+                    "BTCPay /cashu/pay-invoice-pr had uncertain outcome (${outcome.reason}); " +
+                        "checking invoice status without retrying submission",
+                )
+                resolveUncertainSubmission(invoiceId, outcome.reason)
+            }
+            is SubmissionOutcome.HttpRejected -> {
+                if (parsed is CashuPaymentHelper.ParsedPaymentRequestPayload.TokenPayload &&
+                    !invoiceId.isNullOrBlank() &&
+                    isExplicitNewFormatRejection(outcome.statusCode, outcome.responseBody)
+                ) {
+                    Log.w(
+                        TAG,
+                        "BTCPay /cashu/pay-invoice-pr explicitly rejected token PaymentRequestPayload " +
+                            "(HTTP ${outcome.statusCode}); falling back to /cashu/pay-invoice",
+                    )
+                    return@withContext submitLegacyToken(parsed.token, invoiceId)
+                }
+
+                WalletResult.Failure(
+                    WalletError.NetworkError(
+                        "BTCPay request failed (${outcome.statusCode}): " +
+                            (outcome.responseBody?.take(200)?.ifBlank { null } ?: outcome.message),
+                    ),
+                )
+            }
+        }
+    }
+
+    private sealed class SubmissionOutcome {
+        data class Accepted(val body: String) : SubmissionOutcome()
+        data class Uncertain(val reason: String, val cause: Throwable? = null) : SubmissionOutcome()
+        data class HttpRejected(
+            val statusCode: Int,
+            val message: String,
+            val responseBody: String?,
+        ) : SubmissionOutcome()
+    }
+
+    private fun executeSubmission(request: Request, operationName: String): SubmissionOutcome {
+        return try {
+            client.newCall(request).execute().use { response ->
+                val body = response.body?.string()
+                when {
+                    response.isSuccessful -> {
+                        Log.d(TAG, "$operationName response: ${body?.take(200)}")
+                        SubmissionOutcome.Accepted(body.orEmpty())
+                    }
+                    response.code == 408 || response.code in 500..599 -> {
+                        Log.e(
+                            TAG,
+                            "BTCPay $operationName uncertain HTTP ${response.code} ${response.message} body=$body",
+                        )
+                        SubmissionOutcome.Uncertain(
+                            "BTCPay request failed (${response.code}): " +
+                                (body?.take(200)?.ifBlank { null } ?: response.message),
+                        )
+                    }
+                    else -> {
+                        Log.e(
+                            TAG,
+                            "BTCPay $operationName rejected HTTP ${response.code} ${response.message} body=$body",
+                        )
+                        SubmissionOutcome.HttpRejected(response.code, response.message, body)
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            Log.e(TAG, "BTCPay $operationName network/timeout error: ${e.message}", e)
+            SubmissionOutcome.Uncertain(e.message ?: "Network timeout", e)
+        }
+    }
+
+    private suspend fun submitLegacyToken(
+        token: String,
+        invoiceId: String,
+    ): WalletResult<RedeemResult> {
+        val url = "${baseUrl()}/cashu/pay-invoice".toHttpUrl().newBuilder()
+            .addQueryParameter("token", token)
+            .apply { if (invoiceId.isNotBlank()) addQueryParameter("invoiceId", invoiceId) }
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .post("".toRequestBody(jsonMediaType))
+            .addHeader("Authorization", "token ${config.apiKey}")
+            .build()
+
+        return when (val outcome = executeSubmission(request, "redeemToken fallback")) {
+            is SubmissionOutcome.Accepted -> WalletResult.Success(
+                RedeemResult(amount = Satoshis(0), proofsCount = 0, paymentState = PaymentState.PENDING),
+            )
+            is SubmissionOutcome.Uncertain -> resolveUncertainSubmission(invoiceId, outcome.reason)
+            is SubmissionOutcome.HttpRejected -> WalletResult.Failure(
+                WalletError.NetworkError(
+                    "BTCPay request failed (${outcome.statusCode}): " +
+                        (outcome.responseBody?.take(200)?.ifBlank { null } ?: outcome.message),
+                ),
+            )
+        }
+    }
+
+    private suspend fun resolveUncertainSubmission(
+        invoiceId: String?,
+        reason: String,
+    ): WalletResult<RedeemResult> {
+        if (invoiceId.isNullOrBlank()) {
+            Log.w(TAG, "No invoiceId available to check status after uncertain submission ($reason); leaving pending")
+            return WalletResult.Success(
+                RedeemResult(amount = Satoshis(0), proofsCount = 0, paymentState = PaymentState.PENDING),
+            )
+        }
+
+        return when (val status = checkPaymentStatus(invoiceId)) {
+            is WalletResult.Success -> when (status.value) {
+                PaymentState.PAID -> {
+                    Log.i(TAG, "BTCPay invoice $invoiceId confirmed PAID after uncertain submission")
+                    WalletResult.Success(
+                        RedeemResult(amount = Satoshis(0), proofsCount = 0, paymentState = PaymentState.PAID),
+                    )
+                }
+                PaymentState.PENDING -> {
+                    Log.w(TAG, "BTCPay invoice $invoiceId still PENDING after uncertain submission ($reason); leaving pending")
+                    WalletResult.Success(
+                        RedeemResult(amount = Satoshis(0), proofsCount = 0, paymentState = PaymentState.PENDING),
+                    )
+                }
+                PaymentState.EXPIRED -> WalletResult.Failure(
+                    WalletError.NetworkError("BTCPay invoice expired ($reason)"),
+                )
+                PaymentState.FAILED -> WalletResult.Failure(
+                    WalletError.NetworkError("BTCPay invoice invalid ($reason)"),
+                )
+            }
+            is WalletResult.Failure -> {
+                Log.w(
+                    TAG,
+                    "BTCPay status check failed for invoice $invoiceId (${status.error.message}); " +
+                        "leaving uncertain payment pending",
+                )
+                WalletResult.Success(
+                    RedeemResult(amount = Satoshis(0), proofsCount = 0, paymentState = PaymentState.PENDING),
+                )
+            }
+        }
+    }
+
+    private fun isExplicitNewFormatRejection(statusCode: Int, responseBody: String?): Boolean {
+        if (statusCode == 405 || statusCode == 415) {
+            return true
+        }
+        val normalized = responseBody?.lowercase().orEmpty()
+        if (statusCode == 404) {
+            return !normalized.contains("invoice")
+        }
+        if (statusCode != 400 && statusCode != 422) {
+            return false
+        }
+        if (normalized.isBlank()) {
+            return false
+        }
+
+        val mentionsMissingLegacySchema =
+            normalized.contains("no proofs") ||
+                ((normalized.contains("proofs") || normalized.contains("mint") || normalized.contains("unit")) &&
+                    (normalized.contains("missing") ||
+                        normalized.contains("required") ||
+                        normalized.contains("cannot be null") ||
+                        normalized.contains("must not be null") ||
+                        normalized.contains("is null") ||
+                        normalized.contains("must be provided") ||
+                        normalized.contains("deserializ"))) ||
+                (normalized.contains("proofs") && normalized.contains("empty"))
+
+        val mentionsUnsupportedFormat =
+            normalized.contains("unsupported payload") ||
+                normalized.contains("unsupported format") ||
+                normalized.contains("unsupported payment request payload") ||
+                normalized.contains("payload format") ||
+                normalized.contains("unknown field") ||
+                normalized.contains("unknown property") ||
+                normalized.contains("unexpected field") ||
+                normalized.contains("unexpected property") ||
+                normalized.contains("unrecognized field") ||
+                normalized.contains("unrecognized property") ||
+                normalized.contains("token field is not supported") ||
+                normalized.contains("token field not supported") ||
+                normalized.contains("token payload not supported") ||
+                normalized.contains("token payload is not supported") ||
+                normalized.contains("legacy payload") ||
+                (normalized.contains("deserializ") && normalized.contains("payload"))
+
+        return mentionsMissingLegacySchema || mentionsUnsupportedFormat
     }
 
     /**
@@ -454,5 +649,11 @@ class BTCPayPaymentService(
 
     companion object {
         private const val TAG = "BtcPayPaymentService"
+
+        private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .build()
     }
 }
