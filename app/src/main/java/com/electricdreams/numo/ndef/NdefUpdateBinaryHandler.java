@@ -53,9 +53,6 @@ public class NdefUpdateBinaryHandler {
         }
         
         Log.d(TAG, "UPDATE BINARY storing " + dataLength + " bytes at offset " + offset);
-        if (dataLength > 0) {
-            logDataContent(data);
-        }
         
         // Store the data
         System.arraycopy(data, 0, ndefData, offset, dataLength);
@@ -70,18 +67,6 @@ public class NdefUpdateBinaryHandler {
         
         // Check if we have received the complete message
         return checkForCompleteMessage(offset, dataLength);
-    }
-    
-    /**
-     * Log data content for debugging
-     */
-    private void logDataContent(byte[] data) {
-        try {
-            Log.d(TAG, "Data (if text): " + new String(data, "UTF-8"));
-        } catch (Exception e) {
-            // Ignore if not valid UTF-8
-        }
-        Log.d(TAG, "Data (hex): " + NdefUtils.bytesToHex(data));
     }
     
     /**

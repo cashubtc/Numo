@@ -520,7 +520,24 @@ Parsing is implemented in `NdefMessageParser`.
 
 ### 5.3 NUT-18 `PaymentRequestPayload` Extraction & Validation (Primary Format)
 
-Per [NUT-18](https://github.com/cashubtc/nuts/blob/main/18.md), a payer fulfilling a Cashu `PaymentRequest` MUST respond with a JSON-serialized **`PaymentRequestPayload`** object:
+Per [NUT-18](https://github.com/cashubtc/nuts/blob/main/18.md) (including [cashubtc/nuts#506](https://github.com/cashubtc/nuts/pull/506)), a payer fulfilling a Cashu `PaymentRequest` MUST respond with a JSON-serialized **`PaymentRequestPayload`** object carrying the optional payment `id` and a NUT-00 serialized `token`:
+
+```json
+{
+  "id": "a1b2c3d4",
+  "token": "cashuBo2FtcWh0dHBzOi8vbWludC50ZXN0YXVjc2F0YXSBomFpSAIlRqsKLe6fYXCBpGFhCGFzeEIwMjQwYzE4NmYzZTE5ZjZmOGNkMDBkYjgxYzUyNjZkNWM3NGRkY2E0OGZmODQ4ZWZkMGUzZTEyNWIyODQ2ZjMwZDlhY1gwoz3U3ibqlQBgrlxFvcQI1yqvUbqfTM3u5KBA3wZ8qHx5mkBv7IjCoyi3WykOJ_e2YnNpoWFrWCCTDIitnchTHBR4YtTvnAmBIA_x9RDAqeHAJNtyWh1Wxg"
+}
+```
+
+Field requirements:
+
+- `id` *(string, optional)*: Payment ID matching `i` from the PoS's `PaymentRequest`. Payers SHOULD omit `id` when it has no value rather than encoding JSON `null`; Numo treats `"id": null` as omitted per NUT-18.
+- `token` *(string, required)*: A NUT-00 serialized Cashu token (`cashu[version][token]`, **without** a `cashu:` URI prefix), encoded using **V4 (`cashuB`) or a newer token version** defined in NUT-00. The mint URL, currency unit, optional memo, proofs, and any proof metadata (such as spend info and short keyset IDs) are all carried inside `token`.
+- **Prohibition on mixing formats:** A payload MUST NOT combine `token` with legacy payload fields (`mint`, `unit`, `proofs`, `memo`). Numo MUST reject payloads that do (and does NOT fall back to naked-token extraction for them).
+
+**Legacy NUT-18 proofs payload (backwards compatibility):**
+
+For backwards compatibility with wallets implementing legacy NUT-18 (pre-v3 proofs), Numo also accepts the disjoint legacy JSON payload shape:
 
 ```json
 {
@@ -539,30 +556,33 @@ Per [NUT-18](https://github.com/cashubtc/nuts/blob/main/18.md), a payer fulfilli
 }
 ```
 
-Field requirements:
-
-- `id` *(string, optional)*: Payment ID matching `i` from the PoS's `PaymentRequest`. Payers SHOULD omit `id` when absent rather than encoding JSON `null`; Numo treats `"id": null` as omitted per NUT-18.
-- `memo` *(string, optional)*: Optional memo string. Payers SHOULD omit `memo` when absent rather than encoding JSON `null`; Numo treats `"memo": null` as omitted per NUT-18.
-- `mint` *(string, required)*: URL of the Cashu mint that issued the proofs.
-- `unit` *(string, required)*: Currency unit matching the requested payment unit (e.g. `"sat"`, `"usd"`, `"eur"`).
-- `proofs` *(array of NUT-00 `Proof`, required)*: Cashu proofs covering the requested amount (plus any applicable mint input fees per NUT-18).
+- `id` and `memo` are optional (`null` values are treated as omitted); `mint`, `unit`, and `proofs` are required.
+- Payments carrying v3 proofs MUST use the `{"id"?, "token"}` format above.
 
 **Detection and dispatch (`NdefHostCardEmulationService.handleReceivedNdefMessage` + `CashuPaymentHelper`):**
 
-1. `NdefHostCardEmulationService` checks `CashuPaymentHelper.extractPaymentRequestPayload(message)` **first**, before legacy token extraction.
-2. `extractPaymentRequestPayload` trims surrounding whitespace and recognizes any valid JSON object (`{...}`) containing a non-blank string `"mint"`, a non-blank string `"unit"`, and a JSON array `"proofs"`.
-3. Checking `PaymentRequestPayload` first ensures that even if optional fields like `memo` or proof `secret` happen to contain substrings such as `"cashuA"` or `"cashuB"`, the message is still parsed as a `PaymentRequestPayload`.
-4. The matched JSON string is forwarded to `paymentCallback.onPaymentRequestPayloadReceived(payloadJson)`.
-5. Before deserialization via `org.cashudevkit.PaymentRequestPayload.fromString(...)`, `CashuPaymentHelper.sanitizePaymentRequestPayloadJson` strips any `null` `id`/`memo` keys (per NUT-18) and coerces string-encoded numeric `amount` values to integers.
-6. The PoS validates the `unit`, total proof `amount` (`>= expectedAmount`), and `mint` against `allowedMints`:
-   - **Local wallet mode**: calls `CashuPaymentHelper.redeemFromPRPayloadWithSwap(...)`, redeeming directly into the local CDK wallet for allowed mints or running `SwapToLightningMintManager` for unknown mints (when enabled).
-   - **BTCPay mode**: calls `BTCPayPaymentService.redeemPaymentRequestPayload(...)`, POSTing the sanitized `PaymentRequestPayload` JSON to the payment request's HTTP POST endpoint (`/cashu/pay-invoice-pr`).
+1. `NdefHostCardEmulationService` calls `CashuPaymentHelper.parsePaymentRequestPayload(message)` **first**, before legacy naked-token extraction.
+2. `parsePaymentRequestPayload` trims surrounding whitespace and classifies any JSON-object input (starting with `{`):
+   - **`TokenPayload`**: has `"token"` (a V4 `cashuB` or newer NUT-00 token without a `cashu:` prefix), no legacy fields (`mint`, `unit`, `proofs`, `memo`), and optional string/`null` `"id"`.
+   - **`LegacyProofsPayload`**: has no `"token"` key and contains non-blank strings `"mint"` and `"unit"`, a JSON array `"proofs"`, and optional string/`null` `"id"` and `"memo"`.
+   - **`Invalid`**: malformed or truncated JSON objects, incomplete JSON objects missing required payload fields, or payloads violating NUT-18 rules (e.g., mixing `"token"` with any of `mint`/`unit`/`proofs`/`memo`, including a `cashu:` URI prefix, using a V3 `cashuA` token in `"token"`, or supplying a non-string `id`/`memo`). `NdefHostCardEmulationService` rejects these immediately via `paymentCallback.onCashuPaymentError(...)` and **does not** fall back to naked-token extraction.
+   - **`null`**: reserved for unstructured legacy input (not starting with `{`), which may fall back to legacy naked-token extraction.
+3. Valid `TokenPayload` and `LegacyProofsPayload` JSON strings are forwarded to `paymentCallback.onPaymentRequestPayloadReceived(payloadJson)`.
+4. Request ID (`id` vs `i`) validation & redemption:
+   - Before local redemption or BTCPay forwarding, if both the payload's `id` and the active NUT-18 request's `i` are present and differ, Numo rejects the payload. Omitted (or JSON `null`) `id` values remain accepted for backwards compatibility with older wallets.
+   - **Local wallet mode** (`CashuPaymentHelper.redeemFromPRPayloadWithSwap`):
+     - For `TokenPayload`: unwraps `token` and delegates to `redeemTokenWithSwap(...)`, validating unit, amount (`>= expectedAmount`), and mint, resolving short keyset IDs against the mint's keysets (both for known mints via CDK `Wallet.receive` and for unknown mints via temporary-wallet keyset refresh before `SwapToLightningMintManager`).
+     - For `LegacyProofsPayload`: strips `null` `id`/`memo` (per NUT-18), coerces string-encoded numeric amounts, deserializes via `org.cashudevkit.PaymentRequestPayload.fromString(...)`, and redeems via `redeemProofsWithSwap(...)`.
+   - **BTCPay mode** (`BTCPayPaymentService.redeemPaymentRequestPayload`):
+     - Rejects `Invalid` payloads and conflicting `id` values immediately without sending an HTTP request.
+     - Strips `null` `id` (injecting the invoice's payment request `id` if omitted) and POSTs the JSON to the payment request's HTTP POST endpoint (`/cashu/pay-invoice-pr`).
+     - Falls back to `/cashu/pay-invoice` with the unwrapped `token` **only** when the server explicitly rejects the new format (e.g., 400/422 missing legacy fields / unsupported payload format, or 404/405/415 endpoint rejection). On timeouts or 5xx responses, checks invoice status first and leaves uncertain payments pending without triggering a second submission.
 
 ### 5.4 Legacy Naked Cashu Token Extraction (Backwards Compatibility)
 
-> **Backwards compatibility note:** Earlier versions of this specification had payers write a naked Cashu token (`cashuA...` / `cashuB...` / `crawB...`) directly instead of a NUT-18 `PaymentRequestPayload`. Numo retains full support for receiving naked tokens so existing wallets continue to work, **but new and updated payer implementations MUST send a NUT-18 `PaymentRequestPayload` (Section 5.3).**
+> **Backwards compatibility note:** Earlier versions of this specification had payers write a naked Cashu token (`cashuA...` / `cashuB...` / `crawB...`) directly instead of a NUT-18 `PaymentRequestPayload`. Numo retains full support for receiving naked tokens so existing wallets continue to work, **but new and updated payer implementations MUST send a NUT-18 `PaymentRequestPayload` (`{"id"?, "token": "cashuB..."}`, Section 5.3).**
 
-If `CashuPaymentHelper.extractPaymentRequestPayload(message)` returns `null`, `NdefHostCardEmulationService` falls back to `CashuPaymentHelper.extractCashuToken(message)`.
+If `CashuPaymentHelper.parsePaymentRequestPayload(message)` returns `null` (i.e., the message is not a `PaymentRequestPayload` JSON object), `NdefHostCardEmulationService` falls back to `CashuPaymentHelper.extractCashuToken(message)`.
 
 A string is treated as a legacy **Cashu token** if any of the following holds:
 
@@ -684,10 +704,10 @@ the CC file. If the NDEF file is not already selected in the current ISO-DEP ses
 
 #### 6.2.2 Construct the NDEF Message Containing the `PaymentRequestPayload`
 
-Serialize the NUT-18 `PaymentRequestPayload` as UTF-8 JSON (omitting `id`/`memo` when unset):
+Serialize the NUT-18 `PaymentRequestPayload` as UTF-8 JSON carrying the optional `id` (omitted when unset) and a NUT-00 V4 (`cashuB`) or newer serialized `token` (without a `cashu:` URI prefix):
 
 ```json
-{"id":"b7a90176","mint":"https://mint.example.com","unit":"sat","proofs":[{"amount":100,"id":"009a1f293253e41e","secret":"...","C":"02..."}]}
+{"id":"a1b2c3d4","token":"cashuBo2FtcWh0dHBzOi8vbWludC50ZXN0YXVjc2F0YXSBomFpSAIlRqsKLe6fYXCBpGFhCGFzeEIwMjQwYzE4NmYzZTE5ZjZmOGNkMDBkYjgxYzUyNjZkNWM3NGRkY2E0OGZmODQ4ZWZkMGUzZTEyNWIyODQ2ZjMwZDlhY1gwoz3U3ibqlQBgrlxFvcQI1yqvUbqfTM3u5KBA3wZ8qHx5mkBv7IjCoyi3WykOJ_e2YnNpoWFrWCCTDIitnchTHBR4YtTvnAmBIA_x9RDAqeHAJNtyWh1Wxg"}
 ```
 
 Wrap the UTF-8 JSON bytes in a **single NDEF record** using **either**:
@@ -696,7 +716,7 @@ Wrap the UTF-8 JSON bytes in a **single NDEF record** using **either**:
    - Payload = `[statusByte = 0x02][ 'e' ][ 'n' ][ UTF-8 JSON bytes... ]`.
    - Record header:
      - If `payload.length <= 255`: Short Record (`header = 0xD1`, 1-byte `payload.length`).
-     - If `payload.length > 255` *(typical for `PaymentRequestPayload`)*: Normal Record (`header = 0xC1`, 4-byte big-endian `payload.length`).
+     - If `payload.length > 255`: Normal Record (`header = 0xC1`, 4-byte big-endian `payload.length`).
 
    ```text
    // Normal Text record (payload.length > 255):
@@ -708,7 +728,7 @@ Wrap the UTF-8 JSON bytes in a **single NDEF record** using **either**:
    - Payload = `[ UTF-8 JSON bytes... ]` (no status byte or language code).
    - Record header:
      - If `payload.length <= 255`: Short Record (`header = 0xD2`, 1-byte `payload.length`).
-     - If `payload.length > 255` *(typical for `PaymentRequestPayload`)*: Normal Record (`header = 0xC2`, 4-byte big-endian `payload.length`).
+     - If `payload.length > 255`: Normal Record (`header = 0xC2`, 4-byte big-endian `payload.length`).
 
    ```text
    // Normal MIME record (payload.length > 255):
@@ -791,21 +811,25 @@ The implementation accepts **three patterns** for writing a complete NDEF messag
 #### 6.2.4 Resulting Processing on PoS
 
 - The parsed payload string is delivered to `NdefHostCardEmulationService.handleReceivedNdefMessage`.
-- `CashuPaymentHelper.extractPaymentRequestPayload` matches the NUT-18 `PaymentRequestPayload` JSON and invokes `paymentCallback.onPaymentRequestPayloadReceived(payloadJson)`.
-- `PaymentRequestActivity` immediately clears the active HCE payment request (`clearPaymentRequest()`, disabling further incoming NDEF messages for this checkout), transitions the UI to the processing state, and redeems the proofs via:
-  - `CashuPaymentHelper.redeemFromPRPayloadWithSwap(...)` (local CDK wallet, with optional swap-to-Lightning-mint for unknown mints), or
-  - `BTCPayPaymentService.redeemPaymentRequestPayload(...)` (BTCPay / BTCNutServer `/cashu/pay-invoice-pr`).
+- `CashuPaymentHelper.parsePaymentRequestPayload` validates the NUT-18 `PaymentRequestPayload` JSON:
+  - If it violates NUT-18 rules (e.g. mixes `token` with `mint`/`unit`/`proofs`/`memo`, or includes a `cashu:` URI prefix / V3 `cashuA` token in `token`), `paymentCallback.onCashuPaymentError(...)` is invoked immediately without falling back to naked-token extraction.
+  - Otherwise (`TokenPayload` or legacy `LegacyProofsPayload`), `paymentCallback.onPaymentRequestPayloadReceived(payloadJson)` is invoked.
+- `PaymentRequestActivity` immediately clears the active HCE payment request (`clearPaymentRequest()`, disabling further incoming NDEF messages for this checkout), transitions the UI to the processing state, and redeems the payment via:
+  - `CashuPaymentHelper.redeemFromPRPayloadWithSwap(...)` (local CDK wallet, with short keyset ID resolution and optional swap-to-Lightning-mint for unknown mints), or
+  - `BTCPayPaymentService.redeemPaymentRequestPayload(...)` (BTCPay / BTCNutServer `/cashu/pay-invoice-pr`, with `/cashu/pay-invoice` fallback for older BTCNutServer instances when redeeming a `TokenPayload`).
 - On failure, the PoS displays the payment error state to the merchant.
 
-#### 6.2.5 Legacy Naked Token Compatibility (Deprecated)
+#### 6.2.5 Backwards Compatibility (Legacy Proofs Payloads & Naked Tokens)
 
-For retrocompatibility with older wallets that have not yet migrated to NUT-18 `PaymentRequestPayload`, Numo continues to accept NDEF messages whose first record is:
+For retrocompatibility with older wallets, Numo continues to accept:
 
-- A Text record (`"T"`) containing a naked Cashu token (`"cashuA..."`, `"cashuB..."`, `"crawB..."`) or a URL containing `#token=cashu...` / `token=cashu...`.
-- A URI record (`"U"`) whose decoded URI contains `#token=cashu...` or `token=cashu...`.
-- A MIME Media record (`TNF = 0x02`, type `"application/octet-stream"`) containing raw binary Cashu token bytes (`Token.fromRawBytes`).
+1. **Legacy NUT-18 proofs payloads** (`{"id"?, "memo"?, "mint", "unit", "proofs"}`) for pre-v3 proofs in a Text (`"T"`) or `application/json` MIME record (must not be combined with `"token"`).
+2. **Legacy naked Cashu tokens** *(deprecated for new payers)* when the first record is:
+   - A Text record (`"T"`) containing a naked Cashu token (`"cashuA..."`, `"cashuB..."`, `"crawB..."`) or a URL containing `#token=cashu...` / `token=cashu...`.
+   - A URI record (`"U"`) whose decoded URI contains `#token=cashu...` or `token=cashu...`.
+   - A MIME Media record (`TNF = 0x02`, type `"application/octet-stream"`) containing raw binary Cashu token bytes (`Token.fromRawBytes`).
 
-When such a legacy record is received, `NdefHostCardEmulationService` extracts the token via `CashuPaymentHelper.extractCashuToken` and invokes `paymentCallback.onCashuTokenReceived(cashuToken)`, which redeems it via `CashuPaymentHelper.redeemTokenWithSwap(...)` (local mode) or `BTCPayPaymentService.redeemToken(...)` (BTCPay mode).
+When a legacy naked token is received, `NdefHostCardEmulationService` extracts it via `CashuPaymentHelper.extractCashuToken` and invokes `paymentCallback.onCashuTokenReceived(cashuToken)`, which redeems it via `CashuPaymentHelper.redeemTokenWithSwap(...)` (local mode) or `BTCPayPaymentService.redeemToken(...)` (BTCPay mode).
 
 ---
 
@@ -823,14 +847,16 @@ this implementation is:
    like `"BITCOIN:?..."`, `"creqA..."`, or `"lnbc..."`).
 4. Parse the payload off-tag to identify whether it is a Unified BIP-321 URI, a
    Cashu payment request, or a Lightning invoice, and construct a NUT-18
-   `PaymentRequestPayload` JSON object (`{"id":...,"mint":...,"unit":...,"proofs":[...]}`).
+   `PaymentRequestPayload` JSON object (`{"id":...,"token":"cashuB..."}`, omitting
+   `id` when unset, using a NUT-00 V4 `cashuB` or newer serialized token without a
+   `cashu:` prefix, and never mixing `token` with legacy fields).
 5. **Select the NDEF file again (if needed)** and **UPDATE BINARY** to write a
    complete Type 4 NDEF file containing a single **Text** (`"T"`) or **JSON MIME**
    (`"application/json"`) record carrying the UTF-8 `PaymentRequestPayload` JSON
    (using Normal Record framing `SR = 0` whenever payload length exceeds 255 bytes),
    using Pattern A (NLEN then body), Pattern B (NLEN=0, body, final NLEN), or
    Pattern C (NLEN + body chunks from offset 0).
-   *(Legacy naked Cashu tokens in Text, URI, or `application/octet-stream` MIME records remain accepted for backwards compatibility.)*
+   *(Legacy NUT-18 `{mint, unit, proofs}` payloads and naked Cashu tokens in Text, URI, or `application/octet-stream` MIME records remain accepted for backwards compatibility.)*
 6. The PoS processes this message asynchronously and responds to all valid UPDATE
    BINARY APDUs with `90 00` regardless of payment outcome.
 

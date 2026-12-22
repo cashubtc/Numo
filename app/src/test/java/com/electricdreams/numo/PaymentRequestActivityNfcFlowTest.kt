@@ -4,11 +4,14 @@ import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
+import com.electricdreams.numo.core.payment.PaymentState
 import com.electricdreams.numo.core.payment.RedeemResult
 import com.electricdreams.numo.core.payment.impl.BTCPayPaymentService
 import com.electricdreams.numo.core.wallet.Satoshis
+import com.electricdreams.numo.core.wallet.WalletError
 import com.electricdreams.numo.core.wallet.WalletResult
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
+import com.electricdreams.numo.ndef.CashuPaymentHelper
 import com.electricdreams.numo.ndef.NdefHostCardEmulationService
 import com.electricdreams.numo.payment.PaymentTabManager
 import com.electricdreams.numo.ui.animation.NfcPaymentAnimationView
@@ -208,8 +211,8 @@ class PaymentRequestActivityNfcFlowTest {
     @Test
     fun `BTCPay NFC handler routes PaymentRequestPayload to redeemPaymentRequestPayload`(): Unit = runBlocking {
         val btcPay = mock<BTCPayPaymentService>()
-        val payloadJson = """{"id":"req-99","mint":"https://mint.example.com","unit":"sat","proofs":[]}"""
-        whenever(btcPay.redeemPaymentRequestPayload(eq(payloadJson), anyOrNull(), anyOrNull()))
+        val payloadJson = """{"id":"req-99","token":"cashuBo2F0gaJhaUg0"}"""
+        whenever(btcPay.redeemPaymentRequestPayload(eq(payloadJson), anyOrNull(), anyOrNull(), eq("inv-99")))
             .thenReturn(WalletResult.Success(RedeemResult(Satoshis(0), 0)))
         ReflectionHelpers.setField(activity, "paymentService", btcPay)
         ReflectionHelpers.setField(activity, "btcPayPaymentId", "inv-99")
@@ -223,7 +226,7 @@ class PaymentRequestActivityNfcFlowTest {
                 Boolean::class.javaPrimitiveType,
             ).apply { isAccessible = true }.invoke(activity, payloadJson, true)
 
-            verify(btcPay).redeemPaymentRequestPayload(eq(payloadJson), anyOrNull(), anyOrNull())
+            verify(btcPay).redeemPaymentRequestPayload(eq(payloadJson), anyOrNull(), anyOrNull(), eq("inv-99"))
             verify(btcPay, never()).redeemToken(any(), anyOrNull())
         } finally {
             Dispatchers.resetMain()
@@ -250,9 +253,82 @@ class PaymentRequestActivityNfcFlowTest {
             ).apply { isAccessible = true }.invoke(activity, legacyToken, false)
 
             verify(btcPay).redeemToken(eq(legacyToken), eq("inv-100"))
-            verify(btcPay, never()).redeemPaymentRequestPayload(any(), anyOrNull(), anyOrNull())
+            verify(btcPay, never()).redeemPaymentRequestPayload(any(), anyOrNull(), anyOrNull(), anyOrNull())
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `BTCPay NFC handler leaves uncertain pending redemption open without showing error`(): Unit = runBlocking {
+        val btcPay = mock<BTCPayPaymentService>()
+        val payloadJson = """{"id":"req-503","token":"cashuBo2F0gaJhaUg0"}"""
+        whenever(btcPay.redeemPaymentRequestPayload(eq(payloadJson), anyOrNull(), anyOrNull(), eq("inv-503")))
+            .thenReturn(WalletResult.Success(RedeemResult(Satoshis(0), 0, PaymentState.PENDING)))
+        ReflectionHelpers.setField(activity, "paymentService", btcPay)
+        ReflectionHelpers.setField(activity, "btcPayPaymentId", "inv-503")
+
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            ReflectionHelpers.setField(activity, "uiScope", kotlinx.coroutines.CoroutineScope(Dispatchers.Main))
+            PaymentRequestActivity::class.java.getDeclaredMethod(
+                "handleNfcPaymentReceived",
+                String::class.java,
+                Boolean::class.javaPrimitiveType,
+            ).apply { isAccessible = true }.invoke(activity, payloadJson, true)
+
+            assertFalse(ReflectionHelpers.getField(activity, "hasTerminalOutcome"))
+            verify(animationView, never()).showError(any())
+            verify(animationView, never()).showErrorDirect(any())
+            verify(btcPay, never()).checkPaymentStatus(any())
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `BTCPay NFC handler fails immediately on pre-flight InvalidToken without polling invoice status`(): Unit = runBlocking {
+        val btcPay = mock<BTCPayPaymentService>()
+        val payloadJson = """{"id":"wrong-id","token":"cashuBo2F0gaJhaUg0"}"""
+        whenever(btcPay.redeemPaymentRequestPayload(eq(payloadJson), anyOrNull(), eq("req-expected"), eq("inv-42")))
+            .thenReturn(WalletResult.Failure(WalletError.InvalidToken("id mismatch")))
+        AppGlobals.init(activity.applicationContext)
+        val creq = requireNotNull(
+            CashuPaymentHelper.createPaymentRequest(1_000L, "Test", null, paymentUnit = "sat", requestId = "req-expected"),
+        ).original
+        ReflectionHelpers.setField(activity, "paymentService", btcPay)
+        ReflectionHelpers.setField(activity, "btcPayPaymentId", "inv-42")
+        ReflectionHelpers.setField(activity, "btcPayCashuPR", creq)
+
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            ReflectionHelpers.setField(activity, "uiScope", kotlinx.coroutines.CoroutineScope(Dispatchers.Main))
+            PaymentRequestActivity::class.java.getDeclaredMethod(
+                "handleNfcPaymentReceived",
+                String::class.java,
+                Boolean::class.javaPrimitiveType,
+            ).apply { isAccessible = true }.invoke(activity, payloadJson, true)
+
+            assertTrue(ReflectionHelpers.getField(activity, "hasTerminalOutcome"))
+            verify(btcPay).redeemPaymentRequestPayload(eq(payloadJson), anyOrNull(), eq("req-expected"), eq("inv-42"))
+            verify(btcPay, never()).checkPaymentStatus(any())
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `activeNfcPaymentRequestId extracts i from active HCE payment request`() {
+        AppGlobals.init(activity.applicationContext)
+        val creq = requireNotNull(
+            CashuPaymentHelper.createPaymentRequest(1_000L, "Coffee", null, paymentUnit = "sat", requestId = "cafe1234"),
+        ).original
+        ReflectionHelpers.setField(activity, "hcePaymentRequest", creq)
+
+        val activeId = ReflectionHelpers.callInstanceMethod<String?>(activity, "activeNfcPaymentRequestId")
+
+        assertEquals("cafe1234", activeId)
     }
 }
