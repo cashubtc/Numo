@@ -2,10 +2,12 @@ package com.electricdreams.numo.ndef;
 
 import android.util.Log;
 import org.cashudevkit.Token;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 /**
- * Parses received NDEF messages and extracts text/URI content
+ * Parses received NDEF messages and extracts text, JSON MIME, URI, or legacy binary token content.
  */
 public class NdefMessageParser {
     private static final String TAG = "NdefMessageParser";
@@ -96,11 +98,12 @@ public class NdefMessageParser {
         
         // Determine payload length field size based on the SR flag (0x10)
         int payloadLength;
-        int typeFieldStart;
+        int cursor;
         
-        // Check SR (Short Record) flag
+        // Check SR (Short Record) and IL (ID Length) flags
         boolean isShortRecord = (header & NdefConstants.SHORT_RECORD_FLAG) != 0;
-        Log.i(TAG, "Is short record: " + isShortRecord);
+        boolean hasIdLength = (header & NdefConstants.ID_LENGTH_FLAG) != 0;
+        Log.i(TAG, "Is short record: " + isShortRecord + ", has ID length: " + hasIdLength);
         
         if (isShortRecord) { // Short record: 1 byte payload length
             if (offset + 2 >= ndefData.length) {
@@ -109,7 +112,7 @@ public class NdefMessageParser {
             }
             
             payloadLength = ndefData[offset + 2] & 0xFF;
-            typeFieldStart = offset + 3;
+            cursor = offset + 3;
             Log.i(TAG, "Short record payload length: " + payloadLength);
         } else { // Normal record: payload length is 4 bytes
             if (offset + 5 >= ndefData.length) {
@@ -121,7 +124,7 @@ public class NdefMessageParser {
                     ((ndefData[offset + 3] & 0xFF) << 16) |
                     ((ndefData[offset + 4] & 0xFF) << 8) |
                     (ndefData[offset + 5] & 0xFF);
-            typeFieldStart = offset + 6;
+            cursor = offset + 6;
             Log.i(TAG, "Normal record payload length: " + payloadLength);
         }
         
@@ -130,6 +133,20 @@ public class NdefMessageParser {
             Log.e(TAG, "Invalid payload length: " + payloadLength);
             return;
         }
+
+        // Read optional ID length field when IL flag is set
+        int idLength = 0;
+        if (hasIdLength) {
+            if (cursor >= ndefData.length) {
+                Log.e(TAG, "Invalid data - can't read ID length");
+                return;
+            }
+            idLength = ndefData[cursor] & 0xFF;
+            cursor++;
+            Log.i(TAG, "NDEF ID length: " + idLength);
+        }
+
+        int typeFieldStart = cursor;
         
         // Safety check for typeFieldStart
         if (typeFieldStart >= ndefData.length) {
@@ -149,7 +166,7 @@ public class NdefMessageParser {
         
         // Get the record type
         byte[] typeField = Arrays.copyOfRange(ndefData, typeFieldStart, typeFieldStart + typeLength);
-        String typeStr = new String(typeField);
+        String typeStr = new String(typeField, StandardCharsets.US_ASCII);
         Log.i(TAG, "Record type: " + typeStr + " (hex: " + NdefUtils.bytesToHex(typeField) + ")");
         
         // For text records, verify the record type is "T" (0x54) and TNF is well-known
@@ -164,23 +181,28 @@ public class NdefMessageParser {
                  typeLength == 1 &&
                  ndefData[typeFieldStart] == NdefConstants.URI_RECORD_TYPE);
 
-        // Binary-encoded Cashu tokens are transported as MIME media records
+        // NUT-18 PaymentRequestPayload JSON can be carried in an application/json MIME record
+        boolean isJsonMimeRecord =
+                (tnf == NdefConstants.TNF_MIME_MEDIA && isJsonMimeType(typeStr));
+
+        // Legacy binary-encoded Cashu tokens are transported as application/octet-stream MIME records
         boolean isCashuBinaryMimeRecord =
                 (tnf == NdefConstants.TNF_MIME_MEDIA &&
                  typeStr.equalsIgnoreCase(NdefConstants.CASHU_BINARY_MIME_TYPE));
 
         Log.i(TAG, "Is Text Record: " + isTextRecord);
+        Log.i(TAG, "Is JSON MIME Record: " + isJsonMimeRecord);
         Log.i(TAG, "Is URI Record: " + isUriRecord);
         Log.i(TAG, "Is Cashu Binary MIME Record: " + isCashuBinaryMimeRecord);
 
-        if (!isTextRecord && !isUriRecord && !isCashuBinaryMimeRecord) {
-            Log.w(TAG, "NDEF message is not Text, URI, or Cashu Binary MIME. Type: " +
+        if (!isTextRecord && !isJsonMimeRecord && !isUriRecord && !isCashuBinaryMimeRecord) {
+            Log.w(TAG, "NDEF message is not Text, JSON MIME, URI, or Cashu Binary MIME. Type: " +
                   NdefUtils.bytesToHex(typeField) + ", returning");
             return;
         }
         
-        // Payload starts immediately after the type field
-        int payloadStart = typeFieldStart + typeLength;
+        // Payload starts immediately after the type field (and optional ID field)
+        int payloadStart = typeFieldStart + typeLength + idLength;
         Log.i(TAG, "Payload start position: " + payloadStart);
         
         if (payloadStart >= ndefData.length) {
@@ -188,7 +210,7 @@ public class NdefMessageParser {
             return;
         }
         
-        if (payloadStart + payloadLength > ndefData.length) {
+        if (payloadLength > ndefData.length - payloadStart) {
             Log.e(TAG, "Payload exceeds data bounds: " +
                   payloadStart + " + " + payloadLength + " > " + ndefData.length);
             return;
@@ -196,10 +218,43 @@ public class NdefMessageParser {
 
         if (isTextRecord) {
             parseTextRecord(ndefData, payloadStart, payloadLength);
+        } else if (isJsonMimeRecord) {
+            parseJsonMimeRecord(ndefData, payloadStart, payloadLength);
         } else if (isUriRecord) {
             parseUriRecord(ndefData, payloadStart, payloadLength);
         } else if (isCashuBinaryMimeRecord) {
             parseCashuBinaryTokenRecord(ndefData, payloadStart, payloadLength);
+        }
+    }
+
+    private static boolean isJsonMimeType(String typeStr) {
+        int semicolonIndex = typeStr.indexOf(';');
+        String mediaType = (semicolonIndex >= 0 ? typeStr.substring(0, semicolonIndex) : typeStr).trim();
+        return mediaType.equalsIgnoreCase(NdefConstants.JSON_MIME_TYPE);
+    }
+
+    /**
+     * Parse a UTF-8 JSON payload carried in an NDEF MIME media record (application/json),
+     * such as a NUT-18 PaymentRequestPayload.
+     */
+    private void parseJsonMimeRecord(byte[] ndefData, int payloadStart, int payloadLength) {
+        try {
+            byte[] payloadBytes = Arrays.copyOfRange(
+                    ndefData,
+                    payloadStart,
+                    payloadStart + payloadLength
+            );
+            String jsonText = new String(payloadBytes, StandardCharsets.UTF_8);
+            Log.i(TAG, "Extracted JSON MIME payload: " + jsonText);
+
+            if (callback != null) {
+                Log.i(TAG, "Calling onNdefMessageReceived with JSON MIME payload");
+                callback.onNdefMessageReceived(jsonText);
+            } else {
+                Log.e(TAG, "Callback is null, can't deliver JSON MIME payload");
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "Error parsing JSON MIME record: " + e.getMessage(), e);
         }
     }
 
@@ -259,14 +314,15 @@ public class NdefMessageParser {
             int textLength = payloadLength - 1 - languageCodeLength;
             Log.i(TAG, "Text start position: " + textStart + ", length: " + textLength);
             
-            if (textStart + textLength > ndefData.length) {
-                Log.e(TAG, "Text extraction bounds exceed data size: " + 
+            if (textLength < 0 || textStart + textLength > ndefData.length) {
+                Log.e(TAG, "Text extraction bounds invalid or exceed data size: " +
                       textStart + " + " + textLength + " > " + ndefData.length);
                 return;
             }
             
+            Charset charset = (status & 0x80) != 0 ? StandardCharsets.UTF_16 : StandardCharsets.UTF_8;
             byte[] textBytes = Arrays.copyOfRange(ndefData, textStart, textStart + textLength);
-            String text = new String(textBytes, "UTF-8");
+            String text = new String(textBytes, charset);
             
             Log.i(TAG, "Extracted text: " + text);
             

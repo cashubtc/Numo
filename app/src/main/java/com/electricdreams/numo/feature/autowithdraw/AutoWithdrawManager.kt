@@ -16,6 +16,7 @@ import org.cashudevkit.FinalizedMelt
 import org.cashudevkit.MintUrl
 import org.cashudevkit.QuoteState
 import com.electricdreams.numo.core.data.model.HistoryEntry
+import com.electricdreams.numo.ndef.CashuPaymentHelper
 import java.util.Date
 import java.util.UUID
 
@@ -143,14 +144,9 @@ class AutoWithdrawManager private constructor(private val context: Context) {
      * @param lightningMintUrl The mint URL for Lightning payments (used when token is empty)
      */
     fun onPaymentReceived(token: String, lightningMintUrl: String?) {
-        // Determine the mint URL
+        // Determine the mint URL from either a Cashu token or a NUT-18 PaymentRequestPayload JSON
         val mintUrl: String? = if (token.isNotEmpty()) {
-            try {
-                org.cashudevkit.Token.decode(token).mintUrl().url
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not extract mint URL from token: ${e.message}")
-                null
-            }
+            CashuPaymentHelper.extractMintUrl(token) ?: lightningMintUrl
         } else {
             lightningMintUrl
         }

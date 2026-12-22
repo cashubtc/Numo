@@ -14,7 +14,7 @@ The application acts as a simple point-of-sale terminal for receiving Bitcoin pa
 
 Using Numo is straightforward:
 
-The merchant enters the desired amount in satoshis using the application's keypad. When they press "Charge", a payment screen appears and a type-4 forum tag is emulated with a cashu PaymentRequest string as its content. When the payer approaches their phone, their Cashu wallet will interact with the emulated tag using the NDEF protocol, reading the contents and decoding the payment request. Immediately after, the paying wallet will write a cashu token with the requested amount to the emulated tag and Numo will process it.
+The merchant enters the desired amount in satoshis using the application's keypad. When they press "Charge", a payment screen appears and a type-4 forum tag is emulated with a cashu PaymentRequest string as its content. When the payer approaches their phone, their Cashu wallet will interact with the emulated tag using the NDEF protocol, reading the contents and decoding the payment request. Immediately after, the paying wallet will write a NUT-18 `PaymentRequestPayload` (or legacy Cashu token for backwards compatibility) with the requested amount to the emulated tag and Numo will process it.
 Details of the payer-side spec are available **[here](docs/NDEF_Payer_Side_Spec.md)**.
 
 ### Numo also supports direct lightning payments
