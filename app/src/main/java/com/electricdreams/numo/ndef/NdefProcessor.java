@@ -87,11 +87,11 @@ public class NdefProcessor {
         
         // Handle Update Binary
         if (isUpdateBinaryCommand(commandApdu)) {
-            Log.d(TAG, "UPDATE BINARY command received: " + NdefUtils.bytesToHex(commandApdu));
+            Log.d(TAG, "UPDATE BINARY command received (" + commandApdu.length + " bytes)");
             return updateBinaryHandler.handleUpdateBinary(commandApdu);
         }
         
-        Log.d(TAG, "Invalid APDU received: " + NdefUtils.bytesToHex(commandApdu));
+        Log.d(TAG, "Invalid APDU received (" + (commandApdu != null ? commandApdu.length : 0) + " bytes)");
         return NdefConstants.NDEF_RESPONSE_ERROR;
     }
 

@@ -180,10 +180,9 @@ public class NdefHostCardEmulationService extends HostApduService {
             if (updateOperation == null) return STATUS_FAILED;
         }
         try {
-            // Log all incoming APDUs at INFO level for visibility
+            // Log incoming APDU metadata only (never log raw payload bytes)
             Log.i(TAG, "=== Received APDU command ===");
-            Log.i(TAG, "Hex: " + bytesToHex(commandApdu));
-            if (commandApdu.length > 0) {
+            if (commandApdu != null && commandApdu.length > 0) {
                 String description = "";
                 if (commandApdu.length >= 2) {
                     byte ins = commandApdu[1];
@@ -194,7 +193,7 @@ public class NdefHostCardEmulationService extends HostApduService {
                         default: description = "UNKNOWN";
                     }
                 }
-                Log.i(TAG, "Command: " + description);
+                Log.i(TAG, "Command: " + description + " (" + commandApdu.length + " bytes)");
             }
             
             // Start or reset NFC reading indicator only while actively expecting a payment
@@ -217,8 +216,7 @@ public class NdefHostCardEmulationService extends HostApduService {
             byte[] response = ndefProcessor.processCommandApdu(commandApdu);
             
             if (response != NdefConstants.NDEF_RESPONSE_ERROR) {
-                Log.i(TAG, "NDEF processor handled command successfully");
-                Log.i(TAG, "Response: " + bytesToHex(response));
+                Log.i(TAG, "NDEF processor handled command successfully (" + response.length + " bytes)");
                 return response;
             }
             
@@ -229,7 +227,8 @@ public class NdefHostCardEmulationService extends HostApduService {
             }
             
             // Unknown command
-            Log.w(TAG, "Unknown command not handled by NDEF processor: " + bytesToHex(commandApdu));
+            Log.w(TAG, "Unknown command not handled by NDEF processor (" +
+                    (commandApdu != null ? commandApdu.length : 0) + " bytes)");
             return STATUS_FAILED;
         } catch (Exception e) {
             Log.e(TAG, "Error processing APDU command: " + e.getMessage(), e);
@@ -337,17 +336,6 @@ public class NdefHostCardEmulationService extends HostApduService {
         }
         
         return true;
-    }
-    
-    /**
-     * Convert a byte array to a hex string
-     */
-    private String bytesToHex(byte[] bytes) {
-        StringBuilder sb = new StringBuilder();
-        for (byte b : bytes) {
-            sb.append(String.format("%02X", b));
-        }
-        return sb.toString();
     }
     
     /**
@@ -471,9 +459,9 @@ public class NdefHostCardEmulationService extends HostApduService {
      */
     void handleReceivedNdefMessage(String message) {
         try {
-            // Log all NDEF messages at the INFO level to ensure visibility
+            // Log message metadata only (never log raw payment payloads or tokens)
             Log.i(TAG, "========== RECEIVED NDEF MESSAGE ==========");
-            Log.i(TAG, "Message content: " + message);
+            Log.i(TAG, "Received NDEF message (" + (message != null ? message.length() : 0) + " chars)");
 
             // Stop NFC reading indicator since we received the complete message
             stopNfcReading(true);
@@ -494,7 +482,7 @@ public class NdefHostCardEmulationService extends HostApduService {
             // 2. Legacy / backwards-compatible fallback: extract a naked Cashu token
             String cashuToken = CashuPaymentHelper.extractCashuToken(message);
             if (cashuToken != null) {
-                Log.i(TAG, "Extracted legacy Cashu token: " + cashuToken);
+                Log.i(TAG, "Extracted legacy Cashu token (" + cashuToken.length() + " chars)");
 
                 // HCE layer should only extract and forward the token.
                 // Validation, swap-to-Lightning-mint, and redemption are

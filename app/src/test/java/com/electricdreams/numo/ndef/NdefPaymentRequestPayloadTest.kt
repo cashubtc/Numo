@@ -8,6 +8,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -19,6 +20,7 @@ import org.mockito.kotlin.verify
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 
 /**
  * Tests for NUT-18 PaymentRequestPayload over NDEF tap-to-pay and backwards compatibility
@@ -335,6 +337,115 @@ class NdefPaymentRequestPayloadTest {
         } finally {
             service.onDeactivated(0)
             service.onDestroy()
+        }
+    }
+
+    @Test
+    fun `end-to-end HCE APDU session keeps PaymentRequestPayload contents out of NFC logs`() {
+        val sensitiveSecret = "sensitive_proof_secret_987654321"
+        val sensitiveProofC = "02deadbeefcafebabe0123456789abcdef"
+        val sensitiveMemo = "Private Table 7"
+        val payloadJson =
+            """{"id":"b7a90176","memo":"$sensitiveMemo","mint":"https://mint.example.com","unit":"sat","proofs":[{"amount":10,"id":"009a1f293253e41e","secret":"$sensitiveSecret","C":"$sensitiveProofC"}]}"""
+        val secretHex = NdefUtils.bytesToHex(sensitiveSecret.toByteArray(StandardCharsets.UTF_8))
+
+        val records = listOf(
+            buildMimeNdefFile("application/json", payloadJson.toByteArray(StandardCharsets.UTF_8)),
+            NdefMessageBuilder.createNdefMessage(payloadJson),
+        )
+
+        for (ndefFile in records) {
+            ShadowLog.clear()
+            val service = Robolectric.setupService(NdefHostCardEmulationService::class.java)
+            try {
+                val latch = CountDownLatch(1)
+                val receivedPayload = AtomicReference<String?>()
+
+                service.setPaymentRequest("creqAtestrequest", 10L)
+                service.paymentCallback = object : NdefHostCardEmulationService.CashuPaymentCallback {
+                    override fun onPaymentRequestPayloadReceived(payload: String) {
+                        receivedPayload.set(payload)
+                        latch.countDown()
+                    }
+
+                    override fun onCashuTokenReceived(token: String) {}
+                    override fun onCashuPaymentError(errorMessage: String) {}
+                    override fun onNfcReadingStarted() {}
+                    override fun onNfcReadingStopped(failedInMiddleOfTransaction: Boolean) {}
+                }
+
+                assertArrayEquals(NdefConstants.NDEF_RESPONSE_OK, service.processCommandApdu(NdefConstants.NDEF_SELECT_AID, null))
+                assertArrayEquals(NdefConstants.NDEF_RESPONSE_OK, service.processCommandApdu(selectNdefFileApdu(), null))
+                assertArrayEquals(
+                    NdefConstants.NDEF_RESPONSE_OK,
+                    service.processCommandApdu(updateBinaryApdu(0, ndefFile), null),
+                )
+
+                assertTrue("Timed out waiting for async NDEF processing", latch.await(5, TimeUnit.SECONDS))
+                assertEquals(payloadJson, receivedPayload.get())
+
+                val allLogs = ShadowLog.getLogs().joinToString("\n") { "${it.tag}: ${it.msg}" }
+                assertFalse("NFC logs must not contain full payload JSON", allLogs.contains(payloadJson))
+                assertFalse("NFC logs must not contain proof secret", allLogs.contains(sensitiveSecret))
+                assertFalse("NFC logs must not contain hex-encoded proof secret", allLogs.contains(secretHex, ignoreCase = true))
+                assertFalse("NFC logs must not contain proof C value", allLogs.contains(sensitiveProofC))
+                assertFalse("NFC logs must not contain payment memo", allLogs.contains(sensitiveMemo))
+                assertTrue("NFC logs should retain record type diagnostics", allLogs.contains("Record type:"))
+            } finally {
+                service.onDeactivated(0)
+                service.onDestroy()
+            }
+        }
+    }
+
+    @Test
+    fun `end-to-end HCE APDU session keeps legacy Cashu token contents out of NFC logs`() {
+        val legacyToken = "cashuBo2F0gaJhaUg0sensitiveLegacyTokenXYZ"
+        val legacyTokenHex = NdefUtils.bytesToHex(legacyToken.toByteArray(StandardCharsets.UTF_8))
+
+        val records = listOf(
+            NdefMessageBuilder.createNdefMessage(legacyToken),
+            buildUriNdefFile(0x04, "cashu.me/#token=$legacyToken"),
+        )
+
+        for (ndefFile in records) {
+            ShadowLog.clear()
+            val service = Robolectric.setupService(NdefHostCardEmulationService::class.java)
+            try {
+                val latch = CountDownLatch(1)
+                val receivedLegacyToken = AtomicReference<String?>()
+
+                service.setPaymentRequest("creqAtestrequest", 10L)
+                service.paymentCallback = object : NdefHostCardEmulationService.CashuPaymentCallback {
+                    override fun onPaymentRequestPayloadReceived(payloadJson: String) {}
+                    override fun onCashuTokenReceived(token: String) {
+                        receivedLegacyToken.set(token)
+                        latch.countDown()
+                    }
+
+                    override fun onCashuPaymentError(errorMessage: String) {}
+                    override fun onNfcReadingStarted() {}
+                    override fun onNfcReadingStopped(failedInMiddleOfTransaction: Boolean) {}
+                }
+
+                assertArrayEquals(NdefConstants.NDEF_RESPONSE_OK, service.processCommandApdu(NdefConstants.NDEF_SELECT_AID, null))
+                assertArrayEquals(NdefConstants.NDEF_RESPONSE_OK, service.processCommandApdu(selectNdefFileApdu(), null))
+                assertArrayEquals(
+                    NdefConstants.NDEF_RESPONSE_OK,
+                    service.processCommandApdu(updateBinaryApdu(0, ndefFile), null),
+                )
+
+                assertTrue("Timed out waiting for async legacy token processing", latch.await(5, TimeUnit.SECONDS))
+                assertEquals(legacyToken, receivedLegacyToken.get())
+
+                val allLogs = ShadowLog.getLogs().joinToString("\n") { "${it.tag}: ${it.msg}" }
+                assertFalse("NFC logs must not contain Cashu token", allLogs.contains(legacyToken))
+                assertFalse("NFC logs must not contain hex-encoded Cashu token", allLogs.contains(legacyTokenHex, ignoreCase = true))
+                assertTrue("NFC logs should retain record type diagnostics", allLogs.contains("Record type:"))
+            } finally {
+                service.onDeactivated(0)
+                service.onDestroy()
+            }
         }
     }
 
