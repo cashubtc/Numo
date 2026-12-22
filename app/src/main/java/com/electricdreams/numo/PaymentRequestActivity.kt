@@ -2322,7 +2322,7 @@ class PaymentRequestActivity : AppCompatActivity() {
         // should be ignored so we don't show a failure screen after success.
         if (!beginTerminalOutcome("cashu_success")) return
 
-        Log.d(TAG, "Payment successful! Token: $token")
+        Log.d(TAG, "Payment successful (payload length=${token.length})")
         cancelNfcSafetyTimeout()
 
         statusText.visibility = View.VISIBLE

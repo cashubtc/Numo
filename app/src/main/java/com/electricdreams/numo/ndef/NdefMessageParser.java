@@ -30,7 +30,7 @@ public class NdefMessageParser {
             return;
         }
         
-        Log.i(TAG, "Hex dump: " + NdefUtils.bytesToHex(Arrays.copyOfRange(ndefData, 0, Math.min(ndefData.length, 100))));
+        Log.i(TAG, "Received NDEF buffer length: " + ndefData.length + " bytes");
         
         int offset = 0;
         int totalLength = 0;
@@ -245,7 +245,7 @@ public class NdefMessageParser {
                     payloadStart + payloadLength
             );
             String jsonText = new String(payloadBytes, StandardCharsets.UTF_8);
-            Log.i(TAG, "Extracted JSON MIME payload: " + jsonText);
+            Log.i(TAG, "Extracted JSON MIME payload (" + payloadBytes.length + " bytes)");
 
             if (callback != null) {
                 Log.i(TAG, "Calling onNdefMessageReceived with JSON MIME payload");
@@ -277,8 +277,6 @@ public class NdefMessageParser {
             );
 
             Log.i(TAG, "Cashu binary payload length: " + payloadBytes.length);
-            Log.i(TAG, "Cashu binary payload (hex): " +
-                    NdefUtils.bytesToHex(Arrays.copyOf(payloadBytes, Math.min(payloadBytes.length, 64))));
 
             // Parse raw bytes into a CDK Token instance via the Kotlin companion
             Token cdkToken = Token.Companion.fromRawBytes(payloadBytes);
@@ -286,7 +284,7 @@ public class NdefMessageParser {
             // Encode to canonical string representation (e.g., crawB...)
             String encodedToken = cdkToken.encode();
 
-            Log.i(TAG, "Decoded Cashu token from binary MIME payload: " + encodedToken);
+            Log.i(TAG, "Decoded Cashu token from binary MIME payload (" + encodedToken.length() + " chars)");
 
             if (callback != null) {
                 Log.i(TAG, "Calling onNdefMessageReceived with Cashu token from binary payload");
@@ -324,11 +322,11 @@ public class NdefMessageParser {
             byte[] textBytes = Arrays.copyOfRange(ndefData, textStart, textStart + textLength);
             String text = new String(textBytes, charset);
             
-            Log.i(TAG, "Extracted text: " + text);
+            Log.i(TAG, "Extracted text record payload (" + textBytes.length + " bytes)");
             
             // Call the callback if set
             if (callback != null) {
-                Log.i(TAG, "Calling onNdefMessageReceived with text: " + text);
+                Log.i(TAG, "Calling onNdefMessageReceived with text record payload");
                 callback.onNdefMessageReceived(text);
             } else {
                 Log.e(TAG, "Callback is null, can't deliver message");
@@ -362,11 +360,11 @@ public class NdefMessageParser {
             // Prepend the URI prefix according to the identifier code
             String prefix = NdefUriProcessor.getUriPrefix(uriIdentifierCode);
             String fullUri = prefix + uri;
-            Log.i(TAG, "Extracted URI: " + fullUri);
+            Log.i(TAG, "Extracted URI record payload (" + uriBytes.length + " bytes)");
             
             // Call the callback if set
             if (callback != null) {
-                Log.i(TAG, "Calling onNdefMessageReceived with URI: " + fullUri);
+                Log.i(TAG, "Calling onNdefMessageReceived with URI record payload");
                 callback.onNdefMessageReceived(fullUri);
             } else {
                 Log.e(TAG, "Callback is null, can't deliver message");

@@ -266,7 +266,7 @@ object CashuPaymentHelper {
             return text
         }
 
-        Log.i(TAG, "extractCashuToken: Analyzing text: $text")
+        Log.i(TAG, "extractCashuToken: Analyzing text (${text.length} chars)")
 
         if (text.contains("#token=cashu")) {
             Log.i(TAG, "extractCashuToken: Found #token=cashu pattern")
@@ -275,7 +275,7 @@ object CashuPaymentHelper {
             val cashuEnd = text.length
 
             val token = text.substring(cashuStart, cashuEnd)
-            Log.i(TAG, "extractCashuToken: Extracted token from URL fragment: $token")
+            Log.i(TAG, "extractCashuToken: Extracted token from URL fragment (${token.length} chars)")
             return token
         }
 
@@ -291,7 +291,7 @@ object CashuPaymentHelper {
             if (hashIndex > cashuStart && hashIndex < cashuEnd) cashuEnd = hashIndex
 
             val token = text.substring(cashuStart, cashuEnd)
-            Log.i(TAG, "extractCashuToken: Extracted token from URL parameter: $token")
+            Log.i(TAG, "extractCashuToken: Extracted token from URL parameter (${token.length} chars)")
             return token
         }
 
@@ -309,7 +309,7 @@ object CashuPaymentHelper {
                     }
                 }
                 val token = text.substring(tokenIndex, endIndex)
-                Log.i(TAG, "extractCashuToken: Extracted token from text: $token")
+                Log.i(TAG, "extractCashuToken: Extracted token from text (${token.length} chars)")
                 return token
             }
         }
@@ -851,9 +851,8 @@ object CashuPaymentHelper {
             throw RedemptionException("PaymentRequestPayload JSON is null")
         }
         try {
-            Log.d(TAG, "payloadJson: $payloadJson")
+            Log.d(TAG, "Redeeming PaymentRequestPayload (${payloadJson.length} chars)")
             val correctedJson = sanitizePaymentRequestPayloadJson(payloadJson)
-            Log.d(TAG, "Corrected payload: $correctedJson")
             val payload = org.cashudevkit.PaymentRequestPayload.fromString(correctedJson)
 
             val mintUrl = payload.mint().url
