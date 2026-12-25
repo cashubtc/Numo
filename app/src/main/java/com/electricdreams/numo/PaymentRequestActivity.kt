@@ -25,6 +25,7 @@ import android.view.ViewGroup
 import android.view.ViewGroup.MarginLayoutParams
 import com.electricdreams.numo.core.dev.WalletLogger
 import com.electricdreams.numo.core.network.ConnectivityMonitor
+import com.electricdreams.numo.core.network.MintReachabilityMonitor
 import com.electricdreams.numo.core.util.NetworkUtils
 import com.electricdreams.numo.feature.offline.OfflineExplainerActivity
 import com.electricdreams.numo.ui.offline.OfflineStripController
@@ -1143,14 +1144,16 @@ class PaymentRequestActivity : AppCompatActivity() {
         text.setTextColor(ContextCompat.getColor(this, mode.color))
         pill.setOnClickListener {
             when (mode) {
-                OfflineStripView.Mode.OFFLINE ->
+                OfflineStripView.Mode.OFFLINE,
+                OfflineStripView.Mode.MINT_UNREACHABLE ->
                     OfflineExplainerActivity.start(this, paymentOnScreen = confirmsAfterReconnect())
                 OfflineStripView.Mode.NFC_OFF -> try {
                     startActivity(Intent(Settings.ACTION_NFC_SETTINGS))
                 } catch (e: ActivityNotFoundException) {
                     Log.w(TAG, "Could not open NFC settings", e)
                 }
-                OfflineStripView.Mode.BACK_ONLINE -> Unit
+                OfflineStripView.Mode.BACK_ONLINE,
+                OfflineStripView.Mode.MINT_RECONNECTED -> Unit
             }
         }
         pill.isClickable = mode.action != null
@@ -1497,6 +1500,9 @@ class PaymentRequestActivity : AppCompatActivity() {
                 lightningStarted = false // Other available methods can still be offered.
                 updateUnifiedQrCode()
                 
+                // The mint may be down: check now so the header can say so.
+                MintReachabilityMonitor.getInstance(this@PaymentRequestActivity).reportFailure()
+
                 // Keep Cashu and Arkoor available when Lightning cannot create its quote.
                 val errorMsg = getString(R.string.payment_request_lightning_error_failed, message)
                 Toast.makeText(this@PaymentRequestActivity, errorMsg, Toast.LENGTH_LONG).show()
