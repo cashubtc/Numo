@@ -24,6 +24,7 @@ import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.databinding.ActivityPinResetBinding
 import com.electricdreams.numo.ui.util.DialogHelper
 import com.electricdreams.numo.ui.util.applySettingsWindowInsets
+import com.electricdreams.numo.util.setSecure
 import com.electricdreams.numo.util.startActivityForResultCompat
 
 /**
@@ -50,6 +51,7 @@ class PinResetActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setSecure(true)
         binding = ActivityPinResetBinding.inflate(layoutInflater)
         setContentView(binding.root)
         applySettingsWindowInsets(this, binding.root)
