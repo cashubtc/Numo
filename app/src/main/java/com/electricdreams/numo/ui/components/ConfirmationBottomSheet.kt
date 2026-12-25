@@ -1,5 +1,6 @@
 package com.electricdreams.numo.ui.components
 
+import android.app.Dialog
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -12,6 +13,7 @@ import androidx.fragment.app.FragmentManager
 import com.electricdreams.numo.R
 import com.electricdreams.numo.databinding.DialogConfirmationBinding
 import com.electricdreams.numo.ui.util.DialogHelper
+import com.electricdreams.numo.util.setSecure
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -45,6 +47,12 @@ class ConfirmationBottomSheet : BottomSheetDialogFragment() {
     }
 
     override fun getTheme(): Int = R.style.Theme_Numo_BottomSheet
+
+    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
+        return super.onCreateDialog(savedInstanceState).also { dialog ->
+            if (config?.secure == true) dialog.window?.setSecure(true)
+        }
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,

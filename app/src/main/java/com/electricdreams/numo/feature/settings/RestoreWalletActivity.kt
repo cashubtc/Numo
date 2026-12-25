@@ -38,6 +38,7 @@ import com.electricdreams.numo.ui.seed.Bip39Wordlist
 import com.electricdreams.numo.ui.seed.SeedWordEditText
 import com.electricdreams.numo.ui.util.DialogHelper
 import com.electricdreams.numo.ui.util.applySettingsWindowInsets
+import com.electricdreams.numo.util.setSecure
 
 import com.electricdreams.numo.core.update.holdPaymentScreen
 import com.electricdreams.numo.core.update.launchPaymentOperation
@@ -125,6 +126,7 @@ class RestoreWalletActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!holdPaymentScreen()) return
+        window.setSecure(true)
         binding = ActivityRestoreWalletBinding.inflate(layoutInflater)
         setContentView(binding.root)
         applySettingsWindowInsets(this, binding.root)
@@ -688,6 +690,8 @@ class RestoreWalletActivity : AppCompatActivity() {
             message = message,
             confirmText = getString(R.string.restore_confirm_dialog_positive),
             isDestructive = true,
+            // The message shows the first words of the current seed phrase.
+            secure = true,
             onConfirm = {
                 performRestore()
             }

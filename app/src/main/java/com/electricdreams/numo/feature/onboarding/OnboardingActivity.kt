@@ -64,6 +64,7 @@ import com.electricdreams.numo.payment.card.StripeCardSettings
 import com.electricdreams.numo.payment.card.StripeTerminalManager
 import com.electricdreams.numo.ui.seed.Bip39Wordlist
 import com.electricdreams.numo.ui.seed.SeedWordEditText
+import com.electricdreams.numo.util.setSecure
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.imageview.ShapeableImageView
@@ -682,6 +683,9 @@ class OnboardingActivity : AppCompatActivity() {
         }
 
         currentStep = step
+
+        // Every step change passes here, so the flag is cleared on each way out of seed entry.
+        window.setSecure(step == OnboardingStep.ENTER_SEED)
 
         // Keep the system bars continuous between onboarding steps.
         updateWindowBars()
