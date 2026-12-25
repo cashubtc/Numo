@@ -23,6 +23,9 @@ class AndroidCardSetupEnvironment(
     private val readConfig: suspend () -> StripeCardConfig? = {
         withContext(Dispatchers.IO) { StripeCardSettings.getInstance(context).loadConfig() }
     },
+    private val readLocationRefused: suspend () -> Boolean = {
+        withContext(Dispatchers.IO) { StripeCardSettings.getInstance(context).isLocationRefused }
+    },
     private val tokenClient: StripeConnectionTokenClient = StripeConnectionTokenClient(),
     private val locationsClient: StripeLocationsClient = StripeLocationsClient(),
 ) : CardSetupChecker.Environment {
@@ -58,6 +61,8 @@ class AndroidCardSetupEnvironment(
                 CardSetupChecker.LocationStatus.UNKNOWN
             }
         }
+
+    override suspend fun isLocationRefused(): Boolean = readLocationRefused()
 
     override suspend fun startReader(config: StripeCardConfig): CardSetupChecker.ReaderResult =
         withContext(Dispatchers.Main) {

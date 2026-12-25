@@ -252,7 +252,7 @@ class StripeCardSettingsActivity : AppCompatActivity() {
 
     /** Where things stood after the last full check. */
     private fun knownState(snapshot: Snapshot): State = when {
-        snapshot.readerFailed -> State.ATTENTION
+        snapshot.readerFailed || snapshot.locationRefused -> State.ATTENTION
         snapshot.enabled && snapshot.isTestMode -> State.TEST_READY
         snapshot.enabled -> State.READY
         snapshot.passed -> State.PAUSED
