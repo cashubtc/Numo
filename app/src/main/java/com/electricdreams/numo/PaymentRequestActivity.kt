@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import com.electricdreams.numo.util.getVibrator
+import com.electricdreams.numo.util.overridePendingTransitionCompat
 import com.electricdreams.numo.util.vibrateCompat
 import android.os.Handler
 import android.os.Looper
@@ -76,6 +77,7 @@ import com.electricdreams.numo.payment.NostrPaymentHandler
 import com.electricdreams.numo.payment.PaymentIntentFactory
 import com.electricdreams.numo.payment.PaymentTabManager
 import com.electricdreams.numo.payment.PaymentWebhookDispatcher
+import com.electricdreams.numo.payment.SwapToLightningMintManager
 import com.electricdreams.numo.payment.card.CardAmountResolver
 import com.electricdreams.numo.payment.card.StripeCardSettings
 import com.electricdreams.numo.payment.card.StripeTerminalManager
@@ -147,6 +149,18 @@ class PaymentRequestActivity : AppCompatActivity() {
      * bitcoin stays off the screen and the next tap checks on the attempt. Saved with the sale.
      */
     private var cardPaymentReviewRequired = false
+
+    /**
+     * True while the customer's ecash may have been sent but hasn't arrived. Nothing else is on
+     * offer, so nobody pays twice, and the next tap asks the mints. The swap on the sale says so
+     * too, for when it is opened again.
+     */
+    private var isEcashUnconfirmed = false
+    private var ecashCheckJob: Job? = null
+
+    /** The sale may already be paid, so it takes no other payment until that is settled. */
+    private val isPaymentUnconfirmed: Boolean
+        get() = cardPaymentReviewRequired || isEcashUnconfirmed
 
     /** True while the phone is reading a card, when it must not also emulate a payment tag. */
     private var isCardCollecting = false
@@ -403,7 +417,8 @@ class PaymentRequestActivity : AppCompatActivity() {
             ?: Amount(paymentAmount, Currency.BTC).toString()
 
         // Check if we're resuming a pending payment
-        pendingPaymentId = intent.getStringExtra(EXTRA_RESUME_PAYMENT_ID)
+        pendingPaymentId = savedInstanceState?.getString(STATE_SALE_ID)
+            ?: intent.getStringExtra(EXTRA_RESUME_PAYMENT_ID)
         isResumingPayment = pendingPaymentId != null
 
         // Get resume data for Lightning if available
@@ -463,14 +478,36 @@ class PaymentRequestActivity : AppCompatActivity() {
         // Set up tip display UI (after pending payment is created)
         setupTipDisplay()
 
+        val resumedSale = if (isResumingPayment) savedSale() else null
+        if (resumedSale?.unfinishedSwap() != null) {
+            resumeUnconfirmedEcash()
+            return
+        }
+        if (resumedSale != null && !resumedSale.isPending()) {
+            // Settled in the meantime, so there is nothing left to pay
+            startActivity(PaymentIntentFactory.createTransactionDetailIntent(this, resumedSale))
+            finish()
+            return
+        }
+
         // Initialize all payment modes (NDEF, Nostr, Lightning)
         initializePaymentRequest()
 
         // Offer card payments when the merchant has set up Stripe on a supported phone
         setupCardPayments()
-
-
     }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // Once ecash may be on its way, a checkout rebuilt by the system must come back to this
+        // sale instead of starting a second one.
+        if (isEcashUnconfirmed || isProcessingNfcPayment) {
+            outState.putString(STATE_SALE_ID, pendingPaymentId)
+        }
+    }
+
+    private fun savedSale(): PaymentHistoryEntry? =
+        pendingPaymentId?.let { PaymentsHistoryActivity.getPaymentEntryById(this, it) }
 
     /**
      * Read tip info from intent extras.
@@ -1085,12 +1122,12 @@ class PaymentRequestActivity : AppCompatActivity() {
     }
 
     /**
-     * Shows the tap to pay symbol while a tap can pay and no card attempt has bitcoin locked.
+     * Shows the tap to pay symbol while a tap can pay and no unconfirmed payment has bitcoin locked.
      * Once the QR is up, it pulses once; it never pulses again, even after the screen resumes.
      */
     private fun updateTapHint() {
         val hint = findViewById<View>(R.id.tap_to_pay_hint) ?: return
-        val shown = canTap && !cardPaymentReviewRequired
+        val shown = canTap && !isPaymentUnconfirmed
         hint.visibility = if (shown) View.VISIBLE else View.INVISIBLE
         if (shown && hasShownUnifiedQr) (hint as? TapToPayHintView)?.pulseOnce()
     }
@@ -1108,7 +1145,7 @@ class PaymentRequestActivity : AppCompatActivity() {
     /** Keeps the status line hidden while online; shows the offline reassurance when disconnected. */
     private fun showWaitingStatus() {
         val offline = !NetworkUtils.isNetworkAvailable(this)
-        if (offline && confirmsAfterReconnect()) {
+        if (offline && confirmsAfterReconnect() && !isEcashUnconfirmed) {
             statusText.text = getString(R.string.payment_request_offline_note)
             statusText.visibility = View.VISIBLE
         } else {
@@ -1240,7 +1277,7 @@ class PaymentRequestActivity : AppCompatActivity() {
     }
 
     private fun setHceToCashu() {
-        if (isCardCollecting || cardPaymentReviewRequired) return
+        if (isCardCollecting || isPaymentUnconfirmed) return
         val request = hcePaymentRequest ?: run {
             Log.w(TAG, "setHceToCashu() called but hcePaymentRequest is null")
             return
@@ -1261,7 +1298,7 @@ class PaymentRequestActivity : AppCompatActivity() {
     }
 
     private fun setHceToLightning() {
-        if (isCardCollecting || cardPaymentReviewRequired) return
+        if (isCardCollecting || isPaymentUnconfirmed) return
         val invoice = lightningInvoice ?: run {
             Log.w(TAG, "setHceToLightning() called but lightningInvoice is null")
             return
@@ -1284,7 +1321,7 @@ class PaymentRequestActivity : AppCompatActivity() {
     }
 
     private fun setHceToUnified() {
-        if (isCardCollecting || cardPaymentReviewRequired) return
+        if (isCardCollecting || isPaymentUnconfirmed) return
         val payload = unifiedPaymentRequest() ?: return
 
         try {
@@ -1402,8 +1439,12 @@ class PaymentRequestActivity : AppCompatActivity() {
 
             override fun onTokenReceived(token: String) {
                 runOnUiThread {
-                    handlePaymentSuccess(token)
+                    handleEcashReceived(token)
                 }
+            }
+
+            override fun onPaymentUnconfirmed() {
+                runOnUiThread { onEcashUnconfirmed() }
             }
 
             override fun onPaymentFailure(message: String) {
@@ -1425,7 +1466,9 @@ class PaymentRequestActivity : AppCompatActivity() {
 
         if (isResumingPayment && resumeNostrSecretHex != null && resumeNostrNprofile != null) {
             // Resume with stored keys
-            handler.resume(paymentAmount, resumeNostrSecretHex!!, resumeNostrNprofile!!, callback)
+            handler.resume(
+                paymentAmount, pendingPaymentId, resumeNostrSecretHex!!, resumeNostrNprofile!!, callback,
+            )
         } else {
             // Start fresh
             handler.start(paymentAmount, pendingPaymentId, callback)
@@ -1531,10 +1574,10 @@ class PaymentRequestActivity : AppCompatActivity() {
             Log.d(TAG, "Setting up NDEF payment with HCE service")
 
             if (isCardCollecting || isCardConfirming || isProcessingNfcPayment ||
-                cardPaymentReviewRequired
+                isPaymentUnconfirmed
             ) {
                 // Never emulate a payment tag while reading a card, redeeming an NFC token, or
-                // waiting to learn whether a card was charged.
+                // waiting to learn whether the customer has already paid.
                 hceService.clearPaymentRequest()
             } else {
                 publishHcePaymentRequest()
@@ -1699,10 +1742,11 @@ class PaymentRequestActivity : AppCompatActivity() {
                 }
 
                 val paymentId = pendingPaymentId
-                val paymentContext = com.electricdreams.numo.payment.SwapToLightningMintManager.PaymentContext(
+                val paymentContext = SwapToLightningMintManager.PaymentContext(
                     paymentId = paymentId,
                     amountSats = paymentAmount,
                     unit = paymentUnit,
+                    isWanted = { !hasTerminalOutcome && !isDestroyed },
                 )
 
                 val mintManager = MintManager.getInstance(this@PaymentRequestActivity)
@@ -1731,15 +1775,10 @@ class PaymentRequestActivity : AppCompatActivity() {
                     )
                 }
 
-                // If redeemed is non-empty, it's a Cashu payment; if empty,
-                // it was fulfilled via Lightning swap.
-                withContext(Dispatchers.Main) {
-                    if (redeemed.isNotEmpty()) {
-                        handlePaymentSuccess(redeemed)
-                    } else {
-                        handleLightningPaymentSuccess(paidBySwap = true)
-                    }
-                }
+                withContext(Dispatchers.Main) { handleEcashReceived(redeemed) }
+            } catch (e: CashuPaymentHelper.PaymentUnconfirmedException) {
+                Log.w(TAG, "NDEF payment is unconfirmed: ${e.message}")
+                withContext(Dispatchers.Main) { onEcashUnconfirmed() }
             } catch (e: CashuPaymentHelper.RedemptionException) {
                 val msg = e.message ?: "Unknown redemption error"
                 Log.e(TAG, "Error in NDEF payment redemption: $msg", e)
@@ -1789,6 +1828,104 @@ class PaymentRequestActivity : AppCompatActivity() {
         }
     }
 
+    /** Ecash from an unknown mint is swapped and arrives over Lightning, so it has no [token]. */
+    private fun handleEcashReceived(token: String) {
+        if (token.isNotEmpty()) handlePaymentSuccess(token) else handleSwapReceived()
+    }
+
+    // ============================================================
+    // Ecash that was sent but may not have arrived
+    // ============================================================
+
+    /**
+     * The customer's ecash may be gone without having arrived. Asking them to pay again could
+     * charge them twice, so checkout stops taking payments and offers to check on this one.
+     */
+    private fun onEcashUnconfirmed() {
+        if (hasTerminalOutcome || isDestroyed) return
+        arkoorJob?.cancel()
+        lightningHandler?.cancel()
+        quoteSockets?.close()
+        nostrHandler?.stop()
+        cancelCardCollection()
+
+        lockUntilEcashIsConfirmed()
+        showEcashUnconfirmed()
+        hideNfcAnimationOverlay()
+    }
+
+    /**
+     * Reopens a sale whose customer may have paid already. No other payment is prepared, and the
+     * check starts at once, without waiting for a tap.
+     */
+    private fun resumeUnconfirmedEcash() {
+        lockUntilEcashIsConfirmed()
+        checkUnconfirmedEcash()
+    }
+
+    private fun lockUntilEcashIsConfirmed() {
+        isEcashUnconfirmed = true
+        // No QR to make room for, so this message is never cut short, however large the text
+        cardMessageText.maxLines = Int.MAX_VALUE
+        cardPayButton.isVisible = true
+        applyPaymentLock()
+    }
+
+    private fun checkUnconfirmedEcash() {
+        val saleId = pendingPaymentId ?: return
+        if (hasTerminalOutcome || ecashCheckJob?.isActive == true) return
+
+        setCardMessage("")
+        cardPayButton.isEnabled = false
+        cardPayButton.text = getString(R.string.payment_request_checking_payment)
+        cardPayButton.icon = buttonSpinner()
+
+        // Runs outside lifecycleScope, so that collecting the payment isn't cut off halfway. If
+        // checkout is closed meanwhile, the sale keeps its swap and is settled when reopened.
+        ecashCheckJob = uiScope.launchPaymentOperation {
+            val status = SwapToLightningMintManager.settlePendingSwap(applicationContext, saleId)
+            if (hasTerminalOutcome || isDestroyed) return@launchPaymentOperation
+            when (status) {
+                SwapToLightningMintManager.SwapStatus.ARRIVED -> handleSwapReceived()
+                SwapToLightningMintManager.SwapStatus.NOT_SENT -> reopenCheckout()
+                SwapToLightningMintManager.SwapStatus.UNKNOWN -> showEcashUnconfirmed()
+            }
+        }
+    }
+
+    private fun showEcashUnconfirmed() {
+        setCardMessage(getString(R.string.payment_request_payment_unconfirmed))
+        cardPayButton.icon = null
+        cardPayButton.isEnabled = true
+        cardPayButton.alpha = 1f
+        updateCardButtonLabel()
+    }
+
+    /** The money came in on the swap's own mint, whichever one this checkout made its invoice at. */
+    private fun handleSwapReceived() {
+        savedSale()?.unfinishedSwap()?.let { swap ->
+            lightningMintUrl = swap.lightningMintUrl
+            lightningQuoteId = lightningQuoteId ?: swap.lightningQuoteId
+        }
+        handleLightningPaymentSuccess(paidBySwap = true)
+    }
+
+    /** Nothing was sent, so the sale can be paid after all. Its checkout starts from scratch. */
+    private fun reopenCheckout() {
+        val sale = savedSale()?.takeIf { it.isPending() }
+        // The system doesn't open screens for an app in the background. The button does it later.
+        if (sale == null || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            showEcashUnconfirmed()
+            return
+        }
+        Toast.makeText(
+            applicationContext, R.string.payment_request_payment_not_sent, Toast.LENGTH_LONG,
+        ).show()
+        startActivity(PaymentIntentFactory.createResumePaymentIntent(this, sale))
+        cleanupAndFinish()
+        overridePendingTransitionCompat(0, 0)
+    }
+
     // ============================================================
     // Card payments (Stripe Tap to Pay)
     // ============================================================
@@ -1821,7 +1958,11 @@ class PaymentRequestActivity : AppCompatActivity() {
     }
 
     private fun onCardActionClicked() {
-        if (cardPaymentReviewRequired) checkSavedCardPayment() else startCardPayment()
+        when {
+            isEcashUnconfirmed -> checkUnconfirmedEcash()
+            cardPaymentReviewRequired -> checkSavedCardPayment()
+            else -> startCardPayment()
+        }
     }
 
     /**
@@ -1845,8 +1986,11 @@ class PaymentRequestActivity : AppCompatActivity() {
     /** The amount is already shown above, so the button only names the action. */
     private fun updateCardButtonLabel() {
         cardPayButton.text = getString(
-            if (cardPaymentReviewRequired) R.string.card_payment_action_check
-            else R.string.card_payment_button
+            when {
+                isEcashUnconfirmed -> R.string.payment_request_check_payment
+                cardPaymentReviewRequired -> R.string.card_payment_action_check
+                else -> R.string.card_payment_button
+            }
         )
     }
 
@@ -1889,7 +2033,7 @@ class PaymentRequestActivity : AppCompatActivity() {
     private fun setCardPaymentReviewRequired(reviewRequired: Boolean, persist: Boolean = true) {
         val changed = cardPaymentReviewRequired != reviewRequired
         cardPaymentReviewRequired = reviewRequired
-        if (changed) applyCardPaymentReview()
+        if (changed) applyPaymentLock()
         if (!persist) return
         val paymentId = pendingPaymentId ?: return
         val saved = PaymentsHistoryActivity.updatePendingCardPaymentReview(
@@ -1901,13 +2045,13 @@ class PaymentRequestActivity : AppCompatActivity() {
     }
 
     /**
-     * Takes bitcoin off the screen and off NFC while a card attempt's outcome is unknown, and
-     * puts it back once the status check settles it. The views are hidden in place, so nothing
-     * else on the screen moves.
+     * Takes bitcoin off the screen and off NFC while a payment's outcome is unknown, and puts it
+     * back once the status check settles it. The views are hidden in place, so nothing else on
+     * the screen moves.
      */
-    private fun applyCardPaymentReview() {
+    private fun applyPaymentLock() {
         if (isFinishing || isDestroyed) return
-        val locked = cardPaymentReviewRequired
+        val locked = isPaymentUnconfirmed
         val bitcoin = if (locked) View.INVISIBLE else View.VISIBLE
         findViewById<View>(R.id.qr_card)?.visibility = bitcoin
         updateTapHint()
@@ -2174,16 +2318,18 @@ class PaymentRequestActivity : AppCompatActivity() {
         cardPayButton.isEnabled = false
         cardPayButton.alpha = 1f
         cardPayButton.text = getString(labelRes)
-        cardPayButton.icon = IndeterminateDrawable.createCircularDrawable(
-            cardPayButton.context,
-            CircularProgressIndicatorSpec(
-                cardPayButton.context,
-                null,
-                0,
-                com.google.android.material.R.style.Widget_Material3_CircularProgressIndicator_ExtraSmall,
-            ),
-        )
+        cardPayButton.icon = buttonSpinner()
     }
+
+    private fun buttonSpinner() = IndeterminateDrawable.createCircularDrawable(
+        cardPayButton.context,
+        CircularProgressIndicatorSpec(
+            cardPayButton.context,
+            null,
+            0,
+            com.google.android.material.R.style.Widget_Material3_CircularProgressIndicator_ExtraSmall,
+        ),
+    )
 
     /** Marks that Stripe's Tap to Pay Activity is launching over checkout. */
     private fun onCardCollectionStarting() {
@@ -3516,7 +3662,7 @@ class PaymentRequestActivity : AppCompatActivity() {
     private fun refreshQrBrightness() {
         if (!::nfcAnimationContainer.isInitialized) return
         qrBrightness.setQrVisible(
-            nfcAnimationContainer.visibility != View.VISIBLE && !cardPaymentReviewRequired,
+            nfcAnimationContainer.visibility != View.VISIBLE && !isPaymentUnconfirmed,
         )
     }
 
@@ -3526,6 +3672,7 @@ class PaymentRequestActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "PaymentRequestActivity"
+        private const val STATE_SALE_ID = "sale_id"
         private const val DISABLED_ALPHA = 0.38f
         private const val NFC_HINT_ALPHA = 1f
         private const val NFC_HINT_TEXT_SP = 18f

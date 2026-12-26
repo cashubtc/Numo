@@ -258,10 +258,17 @@ data class PaymentHistoryEntry(
     /**
      * Helper to retrieve the Lightning quote ID from the swapToLightningMintJson frame.
      */
-    fun getSwapLightningQuoteId(): String? {
-        if (swapToLightningMintJson == null) return null
-        return try {
-            com.google.gson.Gson().fromJson(swapToLightningMintJson, PaymentHistoryEntry.Companion.SwapToLightningMintFrame::class.java).lightningQuoteId
+    fun getSwapLightningQuoteId(): String? = swap()?.lightningQuoteId
+
+    /**
+     * The swap this sale is still waiting for. The customer's ecash may already have been sent,
+     * so the sale can't ask for another payment until the swap is settled.
+     */
+    fun unfinishedSwap(): SwapToLightningMintFrame? = if (isPending()) swap() else null
+
+    private fun swap(): SwapToLightningMintFrame? = swapToLightningMintJson?.let { json ->
+        try {
+            com.google.gson.Gson().fromJson(json, SwapToLightningMintFrame::class.java)
         } catch (e: Exception) {
             null
         }

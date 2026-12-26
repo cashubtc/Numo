@@ -944,6 +944,9 @@ object CashuPaymentHelper {
                 is SwapToLightningMintManager.SwapResult.Failure -> {
                     throw RedemptionException("Swap to Lightning mint failed: ${swapResult.errorMessage}")
                 }
+                is SwapToLightningMintManager.SwapResult.Unconfirmed -> {
+                    throw PaymentUnconfirmedException(swapResult.errorMessage)
+                }
             }
         }
     }
@@ -1097,6 +1100,9 @@ object CashuPaymentHelper {
                     is SwapToLightningMintManager.SwapResult.Failure -> {
                         throw RedemptionException("Swap to Lightning mint failed: ${swapResult.errorMessage}")
                     }
+                    is SwapToLightningMintManager.SwapResult.Unconfirmed -> {
+                        throw PaymentUnconfirmedException(swapResult.errorMessage)
+                    }
                 }
             }
         }
@@ -1193,8 +1199,14 @@ object CashuPaymentHelper {
 
     // === Exception type ====================================================
 
-    class RedemptionException : Exception {
+    open class RedemptionException : Exception {
         constructor(message: String) : super(message)
         constructor(message: String, cause: Throwable) : super(message, cause)
     }
+
+    /**
+     * The customer's ecash may have been sent, but hasn't arrived. Asking for the payment again
+     * could charge them twice; [SwapToLightningMintManager.settlePendingSwap] finds out first.
+     */
+    class PaymentUnconfirmedException(message: String) : RedemptionException(message)
 }

@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import com.electricdreams.numo.util.createProgressDialog
 import com.electricdreams.numo.util.startActivityForResultCompat
 import android.view.View
 import android.widget.Toast
@@ -33,6 +32,7 @@ import com.electricdreams.numo.core.util.SavedBasketManager
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import com.electricdreams.numo.databinding.ActivityHistoryBinding
 import com.google.android.material.appbar.AppBarLayout
+import com.google.gson.Gson
 import com.electricdreams.numo.ui.components.EmptyStateHelper
 import com.electricdreams.numo.ui.util.TransactionTransitions
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
@@ -44,7 +44,6 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.datepicker.CalendarConstraints
 import com.google.android.material.datepicker.DateValidatorPointBackward
 import com.google.android.material.datepicker.MaterialDatePicker
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -204,8 +203,9 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
         }
     }
 
-    private fun handleEntryClick(entry: HistoryEntry, row: View) {
-        when (entry) {
+    private fun handleEntryClick(tapped: HistoryEntry, row: View) {
+        // The row may show an older copy: a sale that is resumed and still pending looks the same
+        when (val entry = getPaymentEntryById(this, tapped.id) ?: tapped) {
             is PaymentHistoryEntry -> {
                 when {
                     entry.isPending() -> {
@@ -221,10 +221,9 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                             entry.lightningQuoteId != null &&
                             entry.lightningInvoice != null && entry.lightningMintUrl != null
                         when {
-                            entry.cardPaymentReviewRequired ->
+                            // It may already be paid, which checkout has to find out online first
+                            entry.cardPaymentReviewRequired || entry.unfinishedSwap() != null ->
                                 if (offline) OfflineExplainerActivity.start(this) else resumePendingPayment(entry)
-                            entry.getSwapLightningQuoteId() != null ->
-                                if (offline) OfflineExplainerActivity.start(this) else checkAndFinalizeSwap(entry)
                             // Entries without Lightning, Nostr, or a saved card attempt cannot
                             // resume without creating a new invoice, so just show details.
                             entry.lightningQuoteId == null && entry.nostrNprofile == null &&
@@ -237,44 +236,6 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                 }
             }
             is WithdrawHistoryEntry -> showTransactionDetails(entry, row)
-        }
-    }
-
-    private fun checkAndFinalizeSwap(entry: PaymentHistoryEntry) {
-        val progressDialog = createProgressDialog(getString(R.string.history_checking_payment_status)).apply {
-            setCancelable(false)
-            show()
-        }
-
-        CoroutineScope(Dispatchers.IO).launch {
-            val success = com.electricdreams.numo.payment.SwapToLightningMintManager.tryFinalizePendingSwap(
-                this@PaymentsHistoryActivity,
-                entry
-            )
-
-            withContext(Dispatchers.Main) {
-                progressDialog.dismiss()
-                if (success) {
-                    Toast.makeText(
-                        this@PaymentsHistoryActivity,
-                        R.string.payment_request_status_success,
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    
-                    // Launch success screen
-                    val intent = Intent(this@PaymentsHistoryActivity, com.electricdreams.numo.PaymentReceivedActivity::class.java).apply {
-                        putExtra(com.electricdreams.numo.PaymentReceivedActivity.EXTRA_TOKEN, "")
-                        putExtra(com.electricdreams.numo.PaymentReceivedActivity.EXTRA_AMOUNT, entry.amount)
-                    }
-                    startActivity(intent)
-                    
-                    // Reload list
-                    loadHistory()
-                } else {
-                    // Fall back to resume if not finalized
-                    resumePendingPayment(entry)
-                }
-            }
         }
     }
 
@@ -594,6 +555,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
      * ([PaymentHistoryEntry.cardPaymentReviewRequired]). Numo sets that flag before Stripe
      * confirms a charge and clears it once the attempt settles or is discarded, so only
      * attempts whose outcome could not be confirmed stay pending until checked at Stripe.
+     * The same goes for a sale waiting for a swap: the customer may already have paid it.
      */
     private fun expireStaleBtcPayEntries() {
         val appContext = applicationContext
@@ -603,7 +565,8 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
 
         var modified = false
         history.forEachIndexed { index, entry ->
-            if (entry.isPending() && !entry.cardPaymentReviewRequired && (
+            if (entry.isPending() && !entry.cardPaymentReviewRequired &&
+                entry.unfinishedSwap() == null && (
                 // Ark addresses can still receive funds after quote expiry.
                 // Keep their pending entries resumable so late payments can be claimed.
                 (entry.date.time < cutoff && entry.arkoorQuoteId == null) ||
@@ -819,7 +782,6 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
             lightningInvoice: String? = null,
             lightningQuoteId: String? = null,
             lightningMintUrl: String? = null,
-            swapToLightningMintJson: String? = null,
             paymentType: String? = null,
         ) {
             val history = getPaymentHistory(context).toMutableList()
@@ -832,13 +794,48 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                     lightningInvoice = lightningInvoice ?: existing.lightningInvoice,
                     lightningQuoteId = lightningQuoteId ?: existing.lightningQuoteId,
                     lightningMintUrl = lightningMintUrl ?: existing.lightningMintUrl,
-                    swapToLightningMintJson = swapToLightningMintJson ?: existing.swapToLightningMintJson,
                 )
                 history[index] = updated
 
                 val prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 prefs.edit().putString(KEY_HISTORY, PaymentHistoryJson.write(history)).apply()
             }
+        }
+
+        /**
+         * Saves a swap on its sale synchronously, before any of the customer's ecash is sent.
+         * Returns false when it wasn't saved, also because the sale already waits for a swap:
+         * replacing that record would lose track of the first payment.
+         */
+        @JvmStatic
+        fun savePendingSwap(
+            context: Context,
+            paymentId: String,
+            swap: PaymentHistoryEntry.Companion.SwapToLightningMintFrame,
+        ): Boolean = updatePendingSwap(context, paymentId) { sale ->
+            if (sale.unfinishedSwap() != null) null
+            else sale.copy(swapToLightningMintJson = Gson().toJson(swap))
+        }
+
+        /** Forgets a swap that sent nothing, so its sale can be paid again. */
+        @JvmStatic
+        fun clearPendingSwap(context: Context, paymentId: String): Boolean =
+            updatePendingSwap(context, paymentId) { it.copy(swapToLightningMintJson = null) }
+
+        private fun updatePendingSwap(
+            context: Context,
+            paymentId: String,
+            update: (PaymentHistoryEntry) -> PaymentHistoryEntry?,
+        ): Boolean {
+            val history = getPaymentHistory(context).toMutableList()
+            val index = history.indexOfFirst { it.id == paymentId && it.isPending() }
+            if (index < 0) return false
+
+            history[index] = update(history[index]) ?: return false
+            return context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putString(KEY_HISTORY, PaymentHistoryJson.write(history))
+                .commit()
         }
 
         /** Save Arkoor independently of the Lightning quote and the eventual paid method. */

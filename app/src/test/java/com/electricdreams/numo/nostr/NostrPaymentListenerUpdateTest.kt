@@ -78,6 +78,7 @@ class NostrPaymentListenerUpdateTest {
             { msg, _ -> failureMessage.set(msg) },
             "sat",
             "expected1",
+            null,
         )
         val rumor = NostrEvent().apply {
             kind = 14

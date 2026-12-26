@@ -116,7 +116,8 @@ class PaymentHistoryUpdatesTest {
 
     @Test
     fun `an unpaid sale expires with its label`() {
-        save(full.copy(cardPaymentReviewRequired = false, arkoorQuoteId = null))
+        // Without anything that may already have paid it, or still can
+        save(full.copy(cardPaymentReviewRequired = false, arkoorQuoteId = null, swapToLightningMintJson = null))
 
         val controller = Robolectric.buildActivity(PaymentsHistoryActivity::class.java).setup()
 
