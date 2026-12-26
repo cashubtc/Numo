@@ -418,14 +418,12 @@
     <string name="transaction_detail_entered_as_label">として入力</string>
     <string name="transaction_detail_entered_amount_label">入力金額</string>
     <string name="transaction_detail_bitcoin_price_label">ビットコイン価格</string>
-    <string name="transaction_detail_tip_label">ヒント</string>
     <string name="transaction_detail_tip_equivalent_label">（同等）</string>
     <string name="transaction_detail_total_paid_label">支払総額</string>
     <string name="transaction_detail_mint_label_short">ミント</string>
 
     <string name="transaction_detail_lightning_invoice_header">ライトニング請求書</string>
     <string name="transaction_detail_lightning_invoice_placeholder">lnbc...</string>
-    <string name="transaction_detail_copy_invoice_hint">タップして請求書をコピーします</string>
 
     <string name="transaction_detail_token_header">カシュトークン</string>
     <string name="transaction_detail_token_placeholder">カシュア…</string>

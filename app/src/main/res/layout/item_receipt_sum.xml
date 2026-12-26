@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What follows a sale's items: the tip, the total, and the VAT in it. Lines up with the items'
+     names and amounts, and is gray so that the total leads. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/space_4xl"
+    android:paddingEnd="@dimen/space_xl"
+    android:paddingVertical="@dimen/space_s"
+    android:screenReaderFocusable="true">
+
+    <TextView
+        android:id="@+id/sum_label"
+        style="@style/Text.Body"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        tools:text="Tip (15%)" />
+
+    <TextView
+        android:id="@+id/sum_amount"
+        style="@style/Text.Body"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/space_l"
+        tools:text="$5.70" />
+
+</LinearLayout>
