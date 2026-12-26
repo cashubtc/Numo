@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The copy icon and the check it turns into; CopyIconView fades between them -->
+<transition xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_copy" />
+    <item android:drawable="@drawable/ic_check" />
+</transition>

@@ -58,6 +58,17 @@ object CardAmountResolver {
         return CardAmount(minorUnits, code.lowercase(Locale.US))
     }
 
+    /** [charge] as an [Amount], to show what Stripe charged; null for a currency Numo can't scale. */
+    fun toAmount(charge: CardAmount): Amount? {
+        val code = charge.currency.uppercase(Locale.US)
+        val stripeDigits = isoFractionDigits(code) ?: return null
+        val value = BigDecimal.valueOf(charge.minorUnits)
+            .movePointLeft(stripeDigits)
+            .movePointRight(NUMO_FIAT_DIGITS)
+            .toLong()
+        return Amount(value, Amount.Currency.fromCode(code))
+    }
+
     /**
      * Stripe's minor units, taken from ISO 4217. These match Stripe for every currency Tap to Pay
      * can charge today. Stripe's special cases (ISK, UGX, MGA, three-decimal currencies) differ

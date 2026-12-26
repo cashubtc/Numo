@@ -418,14 +418,12 @@
     <string name="transaction_detail_entered_as_label">다음으로 입력됨</string>
     <string name="transaction_detail_entered_amount_label">입력금액</string>
     <string name="transaction_detail_bitcoin_price_label">비트코인 가격</string>
-    <string name="transaction_detail_tip_label">팁</string>
     <string name="transaction_detail_tip_equivalent_label">(동등한)</string>
     <string name="transaction_detail_total_paid_label">총 지불액</string>
     <string name="transaction_detail_mint_label_short">박하</string>
 
     <string name="transaction_detail_lightning_invoice_header">라이트닝 송장</string>
     <string name="transaction_detail_lightning_invoice_placeholder">엘앤비...</string>
-    <string name="transaction_detail_copy_invoice_hint">인보이스를 복사하려면 탭하세요.</string>
 
     <string name="transaction_detail_token_header">카슈토큰</string>
     <string name="transaction_detail_token_placeholder">캐슈아...</string>

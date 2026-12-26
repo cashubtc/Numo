@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BTCPay Server's mark in one colour, as BTCPay shows it beside its own icons. From
+     btcpayserver/btcpayserver (MIT), wwwroot/img/logo.svg. Its lines are thicker than a Material
+     icon's, so it is drawn a little smaller than its box to look as light as the icons beside it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:scaleX="0.226"
+        android:scaleY="0.226"
+        android:translateX="6.6"
+        android:translateY="2.5">
+        <path
+            android:fillColor="@color/white"
+            android:pathData="M5.206 83.433 a4.86 4.86 0 0 1 -4.859 -4.861 V5.431 a4.86 4.86 0 1 1 9.719 0 v73.141 a4.861 4.861 0 0 1 -4.86 4.861" />
+        <path
+            android:fillColor="@color/white"
+            android:pathData="M5.209 83.433 a4.862 4.862 0 0 1 -2.086 -9.253 L32.43 60.274 2.323 38.093 a4.861 4.861 0 0 1 5.766 -7.826 l36.647 26.999 a4.864 4.864 0 0 1 -.799 8.306 L7.289 82.964 a4.866 4.866 0 0 1 -2.08 .469" />
+        <path
+            android:fillColor="@color/white"
+            android:pathData="M5.211 54.684 a4.86 4.86 0 0 1 -2.887 -8.774 L32.43 23.73 3.123 9.821 a4.861 4.861 0 0 1 4.166 -8.784 l36.648 17.394 a4.86 4.86 0 0 1 .799 8.305 l-36.647 27 a4.844 4.844 0 0 1 -2.878 .948" />
+        <path
+            android:fillColor="@color/white"
+            android:pathData="M10.066 31.725 v20.553 L24.01 42.006 z" />
+        <path
+            android:fillColor="@color/white"
+            android:pathData="M10.066 5.431 A4.861 4.861 0 0 0 5.206 .57 4.86 4.86 0 0 0 .347 5.431 v61.165 h9.72 V5.431 h-.001 z" />
+    </group>
+</vector>

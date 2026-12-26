@@ -469,14 +469,12 @@
     <string name="transaction_detail_entered_as_label">Entered as</string>
     <string name="transaction_detail_entered_amount_label">Entered amount</string>
     <string name="transaction_detail_bitcoin_price_label">Bitcoin price</string>
-    <string name="transaction_detail_tip_label">Tip</string>
     <string name="transaction_detail_tip_equivalent_label">  (equivalent)</string>
     <string name="transaction_detail_total_paid_label">Total paid</string>
     <string name="transaction_detail_mint_label_short">Mint</string>
 
     <string name="transaction_detail_lightning_invoice_header">LIGHTNING INVOICE</string>
     <string name="transaction_detail_lightning_invoice_placeholder">lnbc...</string>
-    <string name="transaction_detail_copy_invoice_hint">Tap to copy invoice</string>
 
     <string name="transaction_detail_token_header">CASHU TOKEN</string>
     <string name="transaction_detail_token_placeholder">cashuA...</string>
@@ -976,7 +974,6 @@
     <string name="payment_request_lightning_description">Numo POS payment of %1$d sats</string>
 
     <!-- Extracted from layout hardcoded strings -->
-    <string name="basket_receipt_items_header_default">ITEMS</string>
     <string name="action_add_new_mint">+ Add New Mint</string>
     <string name="action_add_endpoint">Add Endpoint</string>
     <string name="action_sync_all_endpoints">Sync All Endpoints</string>

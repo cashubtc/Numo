@@ -1,97 +1,61 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- One line of a sale, as on a receipt. The quantity lines up with the icons of the rows below and
+     the name with their text, so the lines need no box to hold them together. Regular weight, so
+     that the total is what stands out. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:paddingHorizontal="@dimen/space_l"
-    android:paddingVertical="@dimen/row_padding_vertical">
+    android:orientation="horizontal"
+    android:paddingHorizontal="@dimen/space_xl"
+    android:paddingVertical="@dimen/space_s"
+    android:screenReaderFocusable="true">
 
-    <!-- Main Item Row -->
-    <LinearLayout
-        android:layout_width="match_parent"
+    <!-- As wide as an icon and its gap; a large quantity or font pushes the name along -->
+    <TextView
+        android:id="@+id/line_quantity"
+        style="@style/Text.Body"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="top">
+        android:minWidth="40dp"
+        android:paddingEnd="@dimen/space_xs"
+        tools:text="2 ×" />
 
-        <!-- Quantity Badge -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
         <TextView
-            android:id="@+id/item_quantity"
-            android:layout_width="@dimen/icon_size_xs"
-            android:layout_height="@dimen/icon_size_xs"
-            android:background="@drawable/bg_quantity_badge"
-            android:gravity="center"
-            style="@style/Text.Caption"
+            android:id="@+id/line_name"
+            style="@style/Text.Body"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:textColor="@color/color_text_primary"
-            android:fontFamily="sans-serif-medium"
-            tools:text="2" />
+            tools:text="Club-Mate" />
 
-        <!-- Item Details -->
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:layout_marginStart="@dimen/space_m"
-            android:layout_marginEnd="@dimen/space_m">
-
-            <!-- Item Name -->
-            <TextView
-                android:id="@+id/item_name"
-                style="@style/Text.RowTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="2"
-                tools:text="Cappuccino - Large" />
-
-            <!-- Unit Price -->
-            <TextView
-                android:id="@+id/item_unit_price"
-                style="@style/Text.Caption"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/row_subtitle_gap"
-                tools:text="$4.50 each" />
-
-        </LinearLayout>
-
-        <!-- Line Total -->
+        <!-- Its variation, and its own price when the amount beside it isn't that -->
         <TextView
-            android:id="@+id/item_total"
-            style="@style/Text.RowTitle"
+            android:id="@+id/line_note"
+            style="@style/Text.Caption"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            tools:text="$9.00" />
-
+            android:layout_marginTop="@dimen/row_subtitle_gap"
+            android:letterSpacing="0"
+            android:textColor="@color/color_text_secondary"
+            android:visibility="gone"
+            tools:text="Large, $4.00 each"
+            tools:visibility="visible" />
     </LinearLayout>
 
-    <!-- VAT Detail (optional - only shown if VAT applies) -->
-    <LinearLayout
-        android:id="@+id/vat_detail_row"
-        android:layout_width="match_parent"
+    <TextView
+        android:id="@+id/line_amount"
+        style="@style/Text.Body"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:layout_marginTop="@dimen/space_xs"
-        android:layout_marginStart="@dimen/row_icon_size"
-        android:visibility="gone"
-        tools:visibility="visible">
-
-        <TextView
-            android:id="@+id/vat_label"
-            style="@style/Text.Caption"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            tools:text="incl. 20% VAT" />
-
-        <TextView
-            android:id="@+id/vat_amount"
-            style="@style/Text.Caption"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            tools:text="$1.50" />
-
-    </LinearLayout>
+        android:layout_marginStart="@dimen/space_l"
+        android:textColor="@color/color_text_primary"
+        tools:text="$8.00" />
 
 </LinearLayout>
