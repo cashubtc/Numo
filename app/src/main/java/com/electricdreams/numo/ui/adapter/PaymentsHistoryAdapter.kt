@@ -20,7 +20,6 @@ import com.electricdreams.numo.feature.insights.BasketSummary
 import com.electricdreams.numo.feature.insights.SaleSummaries
 import com.electricdreams.numo.feature.insights.StackedAvatarsView
 import com.electricdreams.numo.ui.util.TransactionDates
-import com.electricdreams.numo.ui.util.TransactionTransitions
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -28,8 +27,7 @@ import java.util.Locale
 class PaymentsHistoryAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     fun interface OnItemClickListener {
-        /** [row] is the tapped row, which grows into the details it opens */
-        fun onItemClick(entry: HistoryEntry, position: Int, row: View)
+        fun onItemClick(entry: HistoryEntry, position: Int)
     }
 
     fun interface OnItemDeleteListener {
@@ -196,9 +194,8 @@ class PaymentsHistoryAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             val isIncoming = entry.amount >= 0
 
             // Every row opens its details; long-press offers Delete, as a menu on the row
-            mainContent.transitionName = TransactionTransitions.nameFor(entry.id)
             mainContent.setOnClickListener {
-                onItemClickListener?.onItemClick(entry, item.originalPosition, mainContent)
+                onItemClickListener?.onItemClick(entry, item.originalPosition)
             }
             mainContent.setOnLongClickListener {
                 showRowMenu(entry, item.originalPosition)
