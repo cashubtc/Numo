@@ -3,11 +3,14 @@ package com.electricdreams.numo.feature.autowithdraw
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.electricdreams.numo.core.cashu.CashuWalletManager
+import com.electricdreams.numo.core.util.CurrencyManager
 import com.electricdreams.numo.core.util.MintManager
+import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import kotlinx.coroutines.test.runTest
 import org.cashudevkit.Amount
 import org.cashudevkit.CurrencyUnit
 import org.cashudevkit.WalletRepository
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,6 +25,7 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.util.ReflectionHelpers
 import java.lang.reflect.Field
 
 @RunWith(RobolectricTestRunner::class)
@@ -36,6 +40,8 @@ class AutoWithdrawManagerTest {
     
     // We also need to control CashuWalletManager singleton
     private lateinit var mockWallet: WalletRepository
+
+    private val mockPriceWorker = mock<BitcoinPriceWorker>()
 
     @Before
     fun setUp() {
@@ -69,6 +75,15 @@ class AutoWithdrawManagerTest {
         // Inject mock wallet into CashuWalletManager
         // Note: CashuWalletManager is an object, so we set the static field on the class/object instance
         setPrivateField(CashuWalletManager, "wallet", mockWallet)
+
+        ReflectionHelpers.setStaticField(BitcoinPriceWorker::class.java, "instance", mockPriceWorker)
+    }
+
+    @After
+    fun tearDown() {
+        // The manager outlives a test, and so would its history
+        autoWithdrawManager.clearHistory()
+        ReflectionHelpers.setStaticField(BitcoinPriceWorker::class.java, "instance", null)
     }
 
     private fun resetSingleton(companion: Any, fieldName: String) {
@@ -163,6 +178,52 @@ class AutoWithdrawManagerTest {
         assertEquals(1, history.size)
         assertEquals(WithdrawHistoryEntry.STATUS_FAILED, history[0].status)
         assertEquals("Timeout", history[0].errorMessage)
+    }
+
+    @Test
+    fun `paid withdrawals outlast any number of failed attempts`() {
+        repeat(150) { withdraw(WithdrawHistoryEntry.STATUS_COMPLETED) }
+        withdraw(WithdrawHistoryEntry.STATUS_PENDING)
+        repeat(130) { withdraw(WithdrawHistoryEntry.STATUS_FAILED, destination = "attempt $it") }
+
+        val history = autoWithdrawManager.getHistory()
+
+        assertEquals(150, history.count { it.isCompleted() })
+        assertEquals(1, history.count { it.isPending() })
+        val failed = history.filter { it.status == WithdrawHistoryEntry.STATUS_FAILED }
+        assertEquals("Only the latest failed attempts are kept", 100, failed.size)
+        assertEquals("attempt 129", failed.first().destination)
+        assertEquals("attempt 30", failed.last().destination)
+    }
+
+    @Test
+    fun `a withdrawal keeps the exchange rate it was made at`() {
+        withPrice(currency = "EUR", price = 95_000.0) { withdraw(WithdrawHistoryEntry.STATUS_COMPLETED) }
+        withPrice(currency = "USD", price = 110_000.0) { withdraw(WithdrawHistoryEntry.STATUS_COMPLETED) }
+        withPrice(currency = "USD", price = 0.0) { withdraw(WithdrawHistoryEntry.STATUS_COMPLETED) }
+
+        val rates = autoWithdrawManager.getHistory().map { it.bitcoinPrice to it.bitcoinPriceCurrency }
+
+        assertEquals(listOf(null to null, 110_000.0 to "USD", 95_000.0 to "EUR"), rates)
+    }
+
+    private fun withdraw(status: String, destination: String = "shop@example.com") =
+        autoWithdrawManager.addManualWithdrawalEntry(
+            mintUrl = "https://mint.test",
+            amountSats = 1_000,
+            feeSats = 2,
+            destination = destination,
+            destinationType = "manual_address",
+            status = status,
+        )
+
+    private fun withPrice(currency: String, price: Double, action: () -> Unit) {
+        val currencies = CurrencyManager.getInstance(context)
+        val shopCurrency = currencies.getCurrentCurrency()
+        currencies.setPreferredCurrency(currency)
+        whenever(mockPriceWorker.getCurrentPrice()).thenReturn(price)
+        action()
+        currencies.setPreferredCurrency(shopCurrency)
     }
 
     @Test

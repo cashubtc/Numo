@@ -510,7 +510,8 @@ object SwapToLightningMintManager {
                                 paymentType = PaymentHistoryEntry.TYPE_LIGHTNING,
                                 mintUrl = lightningMintUrl,
                                 lightningQuoteId = lightningQuoteId,
-                                lightningMintUrl = lightningMintUrl
+                                lightningMintUrl = lightningMintUrl,
+                                paidBySwap = true,
                             )
                         }
                         return@withPaymentOperation true
@@ -529,7 +530,8 @@ object SwapToLightningMintManager {
                             paymentType = PaymentHistoryEntry.TYPE_LIGHTNING,
                             mintUrl = lightningMintUrl,
                             lightningQuoteId = lightningQuoteId,
-                            lightningMintUrl = lightningMintUrl
+                            lightningMintUrl = lightningMintUrl,
+                            paidBySwap = true,
                         )
                     }
                     return@withPaymentOperation true
