@@ -9,8 +9,11 @@ import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
 import com.electricdreams.numo.core.network.ConnectivityMonitor
 import com.electricdreams.numo.core.update.UpdateOperationGate
+import com.electricdreams.numo.core.util.CurrencyManager
 import com.electricdreams.numo.core.util.MintManager
+import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
+import com.electricdreams.numo.feature.history.PaymentsHistoryActivity
 import com.electricdreams.numo.ndef.NdefHostCardEmulationService
 import com.electricdreams.numo.payment.LightningMintHandler
 import com.electricdreams.numo.payment.MintQuoteWebSocket
@@ -328,7 +331,29 @@ class PaymentRequestActivityPaymentTest {
     private fun completePayment(type: String) {
         PaymentRequestActivity::class.java.getDeclaredMethod(
             "handleLightningPaymentSuccess", String::class.java, String::class.java,
-        ).apply { isAccessible = true }.invoke(activity, type, null)
+            Boolean::class.javaPrimitiveType,
+        ).apply { isAccessible = true }.invoke(activity, type, null, false)
+    }
+
+    @Test
+    fun `a new sale saves the currency of its exchange rate`() {
+        val price = mock<BitcoinPriceWorker>()
+        whenever(price.getCurrentPrice()).thenReturn(95_000.0)
+        ReflectionHelpers.setField(activity, "bitcoinPriceWorker", price)
+        val currencies = CurrencyManager.getInstance(activity)
+        val shopCurrency = currencies.getCurrentCurrency()
+        try {
+            // Priced in sats, so only this field can say the rate was in euros
+            currencies.setPreferredCurrency("EUR")
+            ReflectionHelpers.callInstanceMethod<Any?>(activity, "createPendingPayment")
+
+            val sale = PaymentsHistoryActivity.getPaymentHistory(activity).last()
+            assertEquals("sat", sale.getEntryUnit())
+            assertEquals(95_000.0, sale.bitcoinPrice ?: 0.0, 0.0)
+            assertEquals("EUR", sale.bitcoinPriceCurrency)
+        } finally {
+            currencies.setPreferredCurrency(shopCurrency)
+        }
     }
 
     @Test
