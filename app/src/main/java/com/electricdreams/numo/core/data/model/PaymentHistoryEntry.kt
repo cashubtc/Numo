@@ -134,6 +134,17 @@ data class PaymentHistoryEntry(
     /** User-assigned label for this transaction */
     @SerializedName("label")
     override val label: String? = null,
+
+    /** Currency of [bitcoinPrice]; null on entries saved before it was recorded */
+    @SerializedName("bitcoinPriceCurrency")
+    val bitcoinPriceCurrency: String? = null,
+
+    /**
+     * When the payment arrived, while [date] is when the charge was opened. Null until it is paid,
+     * and on entries saved before it was recorded.
+     */
+    @SerializedName("paidAt")
+    val paidAt: Date? = null,
 ) : HistoryEntry {
 
     /** Migrate requests saved by the first Arkoor-only build. */
@@ -152,6 +163,21 @@ data class PaymentHistoryEntry(
             lightningMintUrl = null,
             paymentType = if (isPending()) null else paymentType,
         )
+    }
+
+    /**
+     * Put back the BTCPay invoice ID that labelling a sale used to erase. A BTCPay sale also keeps
+     * that ID as its quote, and unlike any other sale it has no mint beside the quote.
+     */
+    fun withRestoredBtcPayInvoiceId(): PaymentHistoryEntry {
+        val isBtcPaySale = isCompleted() && paymentType != TYPE_CARD && lightningQuoteId != null &&
+            mintUrl == null && lightningMintUrl == null &&
+            arkoorQuoteId == null && nostrNprofile == null
+        return if (btcPayInvoiceId == null && isBtcPaySale) {
+            copy(btcPayInvoiceId = lightningQuoteId)
+        } else {
+            this
+        }
     }
 
     /** Check if this payment includes a tip */
@@ -307,6 +333,7 @@ data class PaymentHistoryEntry(
             tipAmountSats: Long = 0,
             tipPercentage: Int = 0,
             ecashUnit: String = "sat",
+            bitcoinPriceCurrency: String? = null,
         ): PaymentHistoryEntry {
             return PaymentHistoryEntry(
                 id = UUID.randomUUID().toString(),
@@ -327,6 +354,7 @@ data class PaymentHistoryEntry(
                 tipAmountSats = tipAmountSats,
                 tipPercentage = tipPercentage,
                 swapToLightningMintJson = null,
+                bitcoinPriceCurrency = bitcoinPriceCurrency,
             )
         }
     }

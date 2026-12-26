@@ -344,6 +344,7 @@ class WithdrawLightningActivity : AppCompatActivity() {
                 val preparedSend = withContext(Dispatchers.IO) {
                     mintWallet.prepareSend(amount, options)
                 }
+                val feeSats = preparedSend.fee().value.toLong()
 
                 // Confirm and get token
                 val token = withContext(Dispatchers.IO) {
@@ -358,7 +359,7 @@ class WithdrawLightningActivity : AppCompatActivity() {
                 autoWithdrawManager.addManualWithdrawalEntry(
                     mintUrl = mintUrl,
                     amountSats = amountSats,
-                    feeSats = 0L,
+                    feeSats = feeSats,
                     destination = getString(R.string.withdraw_cashu_result_title),
                     destinationType = "manual_token",
                     status = com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry.STATUS_COMPLETED,
