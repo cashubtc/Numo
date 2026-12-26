@@ -1,9 +1,11 @@
 package com.electricdreams.numo.ui.components
 
 import android.content.Context
-import android.graphics.drawable.TransitionDrawable
 import android.util.AttributeSet
-import androidx.appcompat.widget.AppCompatImageView
+import android.widget.FrameLayout
+import android.widget.ImageView
+import androidx.annotation.DrawableRes
+import androidx.core.content.ContextCompat
 import com.electricdreams.numo.R
 
 /**
@@ -14,7 +16,10 @@ class CopyIconView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0,
-) : AppCompatImageView(context, attrs, defStyleAttr) {
+) : FrameLayout(context, attrs, defStyleAttr) {
+
+    private val copyIcon = addIcon(R.drawable.ic_copy)
+    private val checkIcon = addIcon(R.drawable.ic_check).apply { alpha = 0f }
 
     /** Whether the check is showing in place of the copy icon */
     var isConfirming = false
@@ -22,9 +27,12 @@ class CopyIconView @JvmOverloads constructor(
 
     private val endConfirmation = Runnable { setConfirming(false) }
 
-    init {
-        setImageResource(R.drawable.ic_copy_to_check)
-        (drawable as? TransitionDrawable)?.isCrossFadeEnabled = true
+    private fun addIcon(@DrawableRes icon: Int): ImageView {
+        val view = ImageView(context)
+        view.setImageResource(icon)
+        view.imageTintList = ContextCompat.getColorStateList(context, R.color.color_text_secondary)
+        addView(view)
+        return view
     }
 
     /** Shows the check. Called again while it shows, it stays for the full time once more. */
@@ -34,15 +42,20 @@ class CopyIconView @JvmOverloads constructor(
         postDelayed(endConfirmation, SHOWN_MS)
     }
 
+    /**
+     * Fades two views rather than the drawables of a TransitionDrawable, which Android 17 shows on
+     * top of each other at full strength. Each fade starts where the last one stopped, so a tap
+     * while the check fades out doesn't jump.
+     */
     private fun setConfirming(confirming: Boolean) {
         if (confirming == isConfirming) return
         isConfirming = confirming
-        // Turns around from wherever the fade is, so a tap while it fades back doesn't jump
-        (drawable as? TransitionDrawable)?.reverseTransition(FADE_MS)
+        copyIcon.animate().alpha(if (confirming) 0f else 1f).duration = FADE_MS
+        checkIcon.animate().alpha(if (confirming) 1f else 0f).duration = FADE_MS
     }
 
     companion object {
-        private const val FADE_MS = 150
+        private const val FADE_MS = 150L
         private const val SHOWN_MS = 2_000L
     }
 }

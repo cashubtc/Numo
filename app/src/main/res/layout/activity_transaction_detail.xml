@@ -327,9 +327,7 @@
                     android:layout_width="@dimen/icon_size_small"
                     android:layout_height="@dimen/icon_size_small"
                     android:layout_marginStart="@dimen/space_l"
-                    android:layout_marginEnd="-4dp"
-                    android:contentDescription="@null"
-                    app:tint="@color/color_text_secondary" />
+                    android:layout_marginEnd="-4dp" />
 
             </LinearLayout>
 
@@ -386,9 +384,7 @@
                     android:layout_width="@dimen/icon_size_small"
                     android:layout_height="@dimen/icon_size_small"
                     android:layout_marginStart="@dimen/space_l"
-                    android:layout_marginEnd="-4dp"
-                    android:contentDescription="@null"
-                    app:tint="@color/color_text_secondary" />
+                    android:layout_marginEnd="-4dp" />
 
             </LinearLayout>
 
@@ -445,9 +441,7 @@
                     android:layout_width="@dimen/icon_size_small"
                     android:layout_height="@dimen/icon_size_small"
                     android:layout_marginStart="@dimen/space_l"
-                    android:layout_marginEnd="-4dp"
-                    android:contentDescription="@null"
-                    app:tint="@color/color_text_secondary" />
+                    android:layout_marginEnd="-4dp" />
 
             </LinearLayout>
 
