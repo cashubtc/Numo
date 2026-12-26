@@ -14,6 +14,7 @@ import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
 import com.electricdreams.numo.feature.history.PaymentsHistoryActivity
+import com.electricdreams.numo.feature.history.TransactionDetailActivity
 import com.electricdreams.numo.ndef.NdefHostCardEmulationService
 import com.electricdreams.numo.payment.LightningMintHandler
 import com.electricdreams.numo.payment.MintQuoteWebSocket
@@ -57,6 +58,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 
@@ -382,14 +384,71 @@ class PaymentRequestActivityPaymentTest {
         assertEquals(28f, resultTextSizeSp(title), 0.01f)
     }
 
+    @Test
+    fun `view details opens the sale just paid, not a newer one`() {
+        val paid = pendingSale(amount = 100)
+        pendingSale(amount = 200)
+        ReflectionHelpers.setField(activity, "pendingPaymentId", paid)
+        PaymentsHistoryActivity.completePendingPayment(
+            activity, paid, token = "", paymentType = PaymentHistoryEntry.TYPE_LIGHTNING, mintUrl = null,
+        )
+        displayResult(success = true)
+
+        val opened = pressResultButton()
+
+        assertEquals(TransactionDetailActivity::class.java.name, opened?.component?.className)
+        assertEquals(paid, opened?.getStringExtra(TransactionDetailActivity.EXTRA_TRANSACTION_ID))
+    }
+
+    @Test
+    fun `try again reopens the sale that failed, not a newer one`() {
+        val failed = pendingSale(amount = 100)
+        pendingSale(amount = 200)
+        ReflectionHelpers.setField(activity, "pendingPaymentId", failed)
+        displayResult(success = false)
+
+        val opened = pressResultButton()
+
+        assertEquals(PaymentRequestActivity::class.java.name, opened?.component?.className)
+        assertEquals(failed, opened?.getStringExtra(PaymentRequestActivity.EXTRA_RESUME_PAYMENT_ID))
+    }
+
+    @Test
+    fun `try again is only offered while the sale can still be paid`() {
+        val button: View = ReflectionHelpers.getField(activity, "animationViewDetailsButton")
+        val sale = pendingSale(amount = 100)
+        pendingSale(amount = 200)
+        ReflectionHelpers.setField(activity, "pendingPaymentId", sale)
+
+        displayResult(success = false)
+        assertEquals(View.VISIBLE, button.visibility)
+
+        PaymentsHistoryActivity.markPaymentExpired(activity, sale)
+        displayResult(success = false)
+        assertEquals(View.GONE, button.visibility)
+    }
+
+    private fun pendingSale(amount: Long): String = PaymentsHistoryActivity.addPendingPayment(
+        context = activity, amount = amount, entryUnit = "sat", enteredAmount = amount,
+        bitcoinPrice = null, paymentRequest = null, formattedAmount = null,
+    )
+
+    /** The button beside Close: View details after a payment, Try again after a failure */
+    private fun pressResultButton(): Intent? {
+        ReflectionHelpers.callInstanceMethod<Any?>(activity, "onOverlaySecondaryActionPressed")
+        return shadowOf(activity).nextStartedActivity
+    }
+
     private fun resultTextSizeSp(text: TextView): Float {
         val metrics = activity.resources.displayMetrics
         return text.textSize / (metrics.density * activity.resources.configuration.fontScale)
     }
 
-    private fun displaySuccess() {
+    private fun displaySuccess() = displayResult(success = true)
+
+    private fun displayResult(success: Boolean) {
         PaymentRequestActivity::class.java.getDeclaredMethod(
             "onNfcAnimationResultDisplayed", Boolean::class.javaPrimitiveType,
-        ).apply { isAccessible = true }.invoke(activity, true)
+        ).apply { isAccessible = true }.invoke(activity, success)
     }
 }

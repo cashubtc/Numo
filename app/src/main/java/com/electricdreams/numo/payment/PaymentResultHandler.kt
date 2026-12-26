@@ -23,12 +23,15 @@ class PaymentResultHandler(
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    /** Handle successful payment - records to history and delegates to callback */
+    /**
+     * Handle successful payment - records to history and delegates to callback with the token,
+     * the amount and the id of its history entry
+     */
     fun handlePaymentSuccess(
         token: String, 
         amount: Long, 
         isUsdInputMode: Boolean,
-        onComplete: (String, Long) -> Unit
+        onComplete: (String, Long, String) -> Unit
     ) {
         val (entryUnit, enteredAmount) = if (isUsdInputMode) {
             val price = bitcoinPriceWorker?.getCurrentPrice() ?: 0.0
@@ -67,7 +70,7 @@ class PaymentResultHandler(
 
         // Delegate to callback for unified success handling (feedback + screen)
         mainHandler.post {
-            onComplete(token, amount)
+            onComplete(token, amount, historyEntryId)
         }
     }
 

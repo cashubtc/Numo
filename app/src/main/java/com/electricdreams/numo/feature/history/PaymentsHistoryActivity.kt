@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.electricdreams.numo.feature.enableEdgeToEdgeWithPill
 import com.electricdreams.numo.feature.offline.OfflineExplainerActivity
+import com.electricdreams.numo.PaymentReceivedActivity
 import com.electricdreams.numo.R
 import androidx.appcompat.widget.PopupMenu
 import com.electricdreams.numo.core.cashu.CashuWalletManager
@@ -262,11 +263,11 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                     ).show()
                     
                     // Launch success screen
-                    val intent = Intent(this@PaymentsHistoryActivity, com.electricdreams.numo.PaymentReceivedActivity::class.java).apply {
-                        putExtra(com.electricdreams.numo.PaymentReceivedActivity.EXTRA_TOKEN, "")
-                        putExtra(com.electricdreams.numo.PaymentReceivedActivity.EXTRA_AMOUNT, entry.amount)
-                    }
-                    startActivity(intent)
+                    startActivity(
+                        PaymentReceivedActivity.intent(
+                            this@PaymentsHistoryActivity, token = "", amount = entry.amount, paymentId = entry.id,
+                        ),
+                    )
                     
                     // Reload list
                     loadHistory()

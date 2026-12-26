@@ -4,6 +4,7 @@ import com.electricdreams.numo.R
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.AnimatorListenerAdapter
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -38,7 +39,15 @@ class PaymentReceivedActivity : AppCompatActivity() {
         const val EXTRA_TOKEN = "extra_token"
         const val EXTRA_AMOUNT = "extra_amount"
         const val EXTRA_FROM_NFC_ANIMATION = "extra_from_nfc_animation"
+        private const val EXTRA_PAYMENT_ID = "extra_payment_id"
         private const val TAG = "PaymentReceivedActivity"
+
+        /** [paymentId] is the sale just paid, which isn't always the newest one in history */
+        fun intent(context: Context, token: String, amount: Long, paymentId: String): Intent =
+            Intent(context, PaymentReceivedActivity::class.java)
+                .putExtra(EXTRA_TOKEN, token)
+                .putExtra(EXTRA_AMOUNT, amount)
+                .putExtra(EXTRA_PAYMENT_ID, paymentId)
     }
     
     private lateinit var amountText: TextView
@@ -343,10 +352,9 @@ class PaymentReceivedActivity : AppCompatActivity() {
     }
     
     private fun openTransactionDetails() {
-        // Get the most recent payment from history (the one we just received)
-        val history = PaymentsHistoryActivity.getPaymentHistory(this)
-        val entry = history.lastOrNull()
-        
+        val entry = intent.getStringExtra(EXTRA_PAYMENT_ID)
+            ?.let { PaymentsHistoryActivity.getPaymentEntryById(this, it) }
+
         if (entry == null) {
             Toast.makeText(this, R.string.payment_received_error_no_details, Toast.LENGTH_SHORT).show()
             return
