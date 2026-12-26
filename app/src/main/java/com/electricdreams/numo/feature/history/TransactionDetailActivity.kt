@@ -5,7 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.View
-import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.appcompat.widget.PopupMenu
 import android.widget.TextView
@@ -24,11 +24,14 @@ import com.electricdreams.numo.ui.util.DialogHelper
 import com.electricdreams.numo.core.util.MintProfileService
 import com.electricdreams.numo.core.util.SavedBasketManager
 import com.electricdreams.numo.feature.enableEdgeToEdgeWithPill
+import com.electricdreams.numo.payment.card.CardAmountResolver
+import com.electricdreams.numo.ui.components.CopyIconView
 import com.electricdreams.numo.ui.util.TransactionDates
 import com.electricdreams.numo.ui.util.TransactionTransitions
 import androidx.lifecycle.lifecycleScope
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import kotlinx.coroutines.launch
 import java.util.Date
 
@@ -48,6 +51,7 @@ class TransactionDetailActivity : AppCompatActivity() {
     private var paymentId: String? = null
     private var currentLabel: String? = null
     private var status: String = PaymentHistoryEntry.STATUS_COMPLETED
+    private var btcPayInvoiceId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         TransactionTransitions.prepareDetail(this)
@@ -83,6 +87,7 @@ class TransactionDetailActivity : AppCompatActivity() {
         paymentId = intent.getStringExtra(EXTRA_TRANSACTION_ID)
         currentLabel = intent.getStringExtra(EXTRA_TRANSACTION_LABEL)
         status = intent.getStringExtra(EXTRA_TRANSACTION_STATUS) ?: PaymentHistoryEntry.STATUS_COMPLETED
+        btcPayInvoiceId = intent.getStringExtra(EXTRA_BTCPAY_INVOICE_ID)
         val cardAmountMinorUnits = if (intent.hasExtra(EXTRA_TRANSACTION_CARD_AMOUNT_MINOR_UNITS)) {
             intent.getLongExtra(EXTRA_TRANSACTION_CARD_AMOUNT_MINOR_UNITS, 0L)
         } else {
@@ -259,6 +264,10 @@ class TransactionDetailActivity : AppCompatActivity() {
             paymentType == PaymentHistoryEntry.TYPE_CASHU || paymentType == PaymentHistoryEntry.TYPE_CARD
         findViewById<View>(R.id.row_transaction_type).visibility =
             if (hasType || isSettled) View.VISIBLE else View.GONE
+        // Every withdrawal comes in as Lightning, an ecash token too, so none gets the bolt
+        if (!isWithdrawal && paymentType == PaymentHistoryEntry.TYPE_LIGHTNING) {
+            findViewById<ImageView>(R.id.icon_payment_type).setImageResource(R.drawable.ic_lightning_bolt)
+        }
 
         // Exchange Rate
         val exchangeRateRow: View = findViewById(R.id.row_exchange_rate)
@@ -289,26 +298,17 @@ class TransactionDetailActivity : AppCompatActivity() {
             exchangeRateRow.visibility = View.GONE
         }
 
-        // Tip, on its own row: tips are never part of the sale amount
-        val tipRow: View = findViewById(R.id.row_tip)
-        val tip = formatTip()
-        if (tip != null) {
-            findViewById<TextView>(R.id.detail_tip).text = tip
-            tipRow.visibility = View.VISIBLE
-        } else {
-            tipRow.visibility = View.GONE
-        }
-
         val isCashu = paymentType == PaymentHistoryEntry.TYPE_CASHU
         val isCard = paymentType == PaymentHistoryEntry.TYPE_CARD
 
         // Mint display name (falls back to URL host if no name stored).
-        // Card payments settle via Stripe and never touch a mint, so hide the Mint row.
+        // Card payments settle via Stripe and BTCPay sales on the merchant's server: neither
+        // touches a mint here, so hide the Mint row.
         val mintRow: View = findViewById(R.id.row_mint)
         val mintUrlText: TextView = findViewById(R.id.detail_mint_url)
         val primaryMintUrl = entry.mintUrl ?: entry.lightningMintUrl
 
-        if (isCard) {
+        if (isCard || !btcPayInvoiceId.isNullOrEmpty()) {
             mintRow.visibility = View.GONE
         } else {
             if (!primaryMintUrl.isNullOrEmpty()) {
@@ -343,22 +343,31 @@ class TransactionDetailActivity : AppCompatActivity() {
         // Sent To row (withdrawals only)
         val sentToRow: View = findViewById(R.id.row_sent_to)
         val sentToText: TextView = findViewById(R.id.detail_sent_to)
-        val copyDestinationBtn: ImageButton = findViewById(R.id.btn_copy_destination)
 
         val destination = entry.paymentRequest
         if (isWithdrawal && !destination.isNullOrEmpty()) {
             sentToText.text = destination
-            copyDestinationBtn.setOnClickListener { copyDestination(destination) }
+            setUpCopy(sentToRow, R.id.icon_copy_destination) { copyDestination(destination) }
             sentToRow.visibility = View.VISIBLE
         } else {
             sentToRow.visibility = View.GONE
+        }
+
+        // BTCPay invoice row, to find the sale in the merchant's BTCPay Server
+        val btcPayInvoice = btcPayInvoiceId
+        val btcPayInvoiceRow: View = findViewById(R.id.row_btcpay_invoice)
+        btcPayInvoiceRow.visibility = if (btcPayInvoice.isNullOrEmpty()) View.GONE else View.VISIBLE
+        if (!btcPayInvoice.isNullOrEmpty()) {
+            findViewById<TextView>(R.id.detail_btcpay_invoice).text = btcPayInvoice
+            setUpCopy(btcPayInvoiceRow, R.id.icon_copy_btcpay_invoice) {
+                copyToClipboard("BTCPay invoice", btcPayInvoice, R.string.history_toast_invoice_copied)
+            }
         }
 
         // Invoice / Transaction ID row
         val invoiceRow: View = findViewById(R.id.row_invoice)
         val invoiceLabel: TextView = findViewById(R.id.detail_invoice_label)
         val invoiceValue: TextView = findViewById(R.id.detail_invoice_value)
-        val copyInvoiceBtn: ImageButton = findViewById(R.id.btn_copy_invoice)
 
         val invoice = lightningInvoice
         if (!invoice.isNullOrEmpty()) {
@@ -370,7 +379,7 @@ class TransactionDetailActivity : AppCompatActivity() {
                 else -> getString(R.string.transaction_detail_invoice_label)
             }
             invoiceValue.text = formatTruncatedId(invoice)
-            copyInvoiceBtn.setOnClickListener {
+            setUpCopy(invoiceRow, R.id.icon_copy_invoice) {
                 if (isCard) {
                     copyToClipboard(
                         "Stripe PaymentIntent",
@@ -389,7 +398,7 @@ class TransactionDetailActivity : AppCompatActivity() {
                 getString(R.string.transaction_detail_transaction_id_label)
             }
             invoiceValue.text = formatTruncatedId(entry.token)
-            copyInvoiceBtn.setOnClickListener { copyToken() }
+            setUpCopy(invoiceRow, R.id.icon_copy_invoice) { copyToken() }
             invoiceRow.visibility = View.VISIBLE
         } else {
             invoiceRow.visibility = View.GONE
@@ -398,8 +407,8 @@ class TransactionDetailActivity : AppCompatActivity() {
         // Label row
         updateLabelRow()
         
-        // Items and Totals
-        displayItemsAndTotals(charged)
+        // What was sold and how it adds up
+        displaySale(charged)
     }
 
     /** The sale before tip as the headline shows it, with its sats when it was charged in fiat */
@@ -416,201 +425,180 @@ class TransactionDetailActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * The tip, in the currency the sale was keyed in and valued at the sale's own price, with
-     * its percentage; null when there was none.
-     */
-    private fun formatTip(): String? {
-        val tipSats = entry.tipAmountSats
-        if (tipSats <= 0) return null
-        val price = entry.bitcoinPrice?.takeIf { it > 0 }
-        val entryUnit = entry.getEntryUnit()
-        val amount = when {
-            !entry.getUnit().equals("sat", ignoreCase = true) -> formatInTokenUnit(tipSats)
-            price != null && !entryUnit.equals("sat", ignoreCase = true) -> {
-                val minor = kotlin.math.round(tipSats / 100_000_000.0 * price * 100).toLong()
-                Amount(minor, Amount.Currency.fromCode(entryUnit)).toString()
-            }
-            else -> Amount(tipSats, Amount.Currency.BTC).toString()
+    /** Whether the headline is in fiat and there is a rate to value the tip the same way */
+    private fun isValuedInFiat(): Boolean =
+        entry.getUnit().equals("sat", ignoreCase = true) &&
+            !entry.getEntryUnit().equals("sat", ignoreCase = true) &&
+            entry.enteredAmount > 0 && (entry.bitcoinPrice ?: 0.0) > 0
+
+    /** The tip in hundredths of the sale's currency, at the sale's own rate */
+    private fun tipMinorUnits(): Long =
+        kotlin.math.round(entry.tipAmountSats / 100_000_000.0 * (entry.bitcoinPrice ?: 0.0) * 100).toLong()
+
+    private fun formatTip(): String = when {
+        !entry.getUnit().equals("sat", ignoreCase = true) -> formatInTokenUnit(entry.tipAmountSats)
+        isValuedInFiat() -> Amount(tipMinorUnits(), Amount.Currency.fromCode(entry.getEntryUnit())).toString()
+        else -> Amount(entry.tipAmountSats, Amount.Currency.BTC).toString()
+    }
+
+    /** Everything the customer paid, tip included. For a card, exactly what Stripe charged. */
+    private fun formatTotalWithTip(): String {
+        val cardMinorUnits = entry.cardAmountMinorUnits
+        val cardCurrency = entry.cardCurrency
+        if (paymentType == PaymentHistoryEntry.TYPE_CARD && cardMinorUnits != null && cardCurrency != null) {
+            CardAmountResolver.toAmount(CardAmountResolver.CardAmount(cardMinorUnits, cardCurrency))
+                ?.let { return it.toString() }
         }
-        return if (entry.tipPercentage > 0) {
-            getString(R.string.transaction_detail_tip_value, amount, entry.tipPercentage)
-        } else {
-            amount
+        return when {
+            !entry.getUnit().equals("sat", ignoreCase = true) -> formatInTokenUnit(entry.amount)
+            isValuedInFiat() -> Amount(
+                entry.enteredAmount + tipMinorUnits(), Amount.Currency.fromCode(entry.getEntryUnit()),
+            ).toString()
+            else -> Amount(entry.amount, Amount.Currency.BTC).toString()
         }
     }
 
-    private fun displayItemsAndTotals(charged: ChargedAmount) {
+    /**
+     * What was sold and how it adds up, in plain lines as on a receipt: the items, the tip and the
+     * total, then the VAT in it. A single line with no tip gets no total; the headline already is it.
+     */
+    private fun displaySale(charged: ChargedAmount) {
         // Use saved basket data if available, otherwise fall back to checkoutBasketJson
-        val basketJsonToUse = if (savedBasket != null) {
-            convertSavedBasketToCheckoutBasket(savedBasket!!).toJson()
+        val basket = (savedBasket?.let(::convertSavedBasketToCheckoutBasket)
+            ?: CheckoutBasket.fromJson(checkoutBasketJson))
+            ?.takeIf { it.items.isNotEmpty() }
+        val hasTip = !isWithdrawal && entry.tipAmountSats > 0
+        if (basket == null && !hasTip) return
+
+        val header: TextView = findViewById(R.id.items_header)
+        val items: LinearLayout = findViewById(R.id.sale_items)
+        val sums: LinearLayout = findViewById(R.id.sale_sums)
+        items.removeAllViews()
+        sums.removeAllViews()
+
+        if (basket != null) {
+            header.setText(R.string.basket_receipt_items_header)
+            addItems(items, basket)
         } else {
-            checkoutBasketJson
+            header.setText(R.string.transaction_detail_amount_label)
+            addLine(items, name = getString(R.string.insights_quick_charge), amount = charged.primary)
+        }
+        header.visibility = View.VISIBLE
+        items.visibility = View.VISIBLE
+
+        if (hasTip) {
+            val label = if (entry.tipPercentage > 0) {
+                getString(R.string.basket_receipt_tip_label_with_percentage, entry.tipPercentage)
+            } else {
+                getString(R.string.basket_receipt_tip_label)
+            }
+            addSum(sums, label, formatTip())
+        }
+        if (hasTip || items.childCount > 1) {
+            val isPaid = status == PaymentHistoryEntry.STATUS_COMPLETED
+            val label = getString(
+                if (hasTip && isPaid) R.string.transaction_detail_total_paid_label
+                else R.string.basket_receipt_total_label,
+            )
+            addSum(sums, label, if (hasTip) formatTotalWithTip() else charged.primary, isTotal = true)
+        }
+        // Prices include VAT, so it comes after the total: before it, the lines wouldn't add up
+        basket?.getVatBreakdown()?.forEach { (rate, cents) ->
+            val vat = Amount(cents, currencyOf(basket)).toString()
+            addSum(sums, getString(R.string.basket_receipt_vat_label, rate), vat)
         }
 
-        val basket = CheckoutBasket.fromJson(basketJsonToUse)
-        if (basket == null || basket.items.isEmpty()) {
-            return
+        if (sums.childCount > 0) {
+            findViewById<View>(R.id.sale_divider).visibility = View.VISIBLE
+            sums.visibility = View.VISIBLE
         }
+    }
 
-        val enteredCurrency = entry.getEntryUnit() ?: com.electricdreams.numo.core.util.CurrencyManager.getInstance(this).getCurrentCurrency()
-        val currency = Amount.Currency.fromCode(basket.currency ?: enteredCurrency)
-        
-        // 1. Setup Views
-        val itemsHeader: TextView = findViewById(R.id.items_header)
-        val itemsContainer: LinearLayout = findViewById(R.id.items_container)
-        val totalsContainer: LinearLayout = findViewById(R.id.totals_container)
-        val subtotalRow: LinearLayout = findViewById(R.id.subtotal_row)
-        val subtotalLabel: TextView = findViewById(R.id.subtotal_label)
-        val subtotalValue: TextView = findViewById(R.id.subtotal_value)
-        val vatBreakdownContainer: LinearLayout = findViewById(R.id.vat_breakdown_container)
-        val satsItemsRow: LinearLayout = findViewById(R.id.sats_items_row)
-        val satsItemsValue: TextView = findViewById(R.id.sats_items_value)
-        val satsItemsEquiv: TextView = findViewById(R.id.sats_items_equiv)
-        val finalTotalValue: TextView = findViewById(R.id.final_total_value)
-        val satsEquivalentText: TextView = findViewById(R.id.sats_equivalent)
+    /** Read from JSON, so a basket saved without its currency has none despite the type */
+    private fun currencyOf(basket: CheckoutBasket): Amount.Currency =
+        Amount.Currency.fromCode(basket.currency ?: entry.getEntryUnit())
 
-        itemsHeader.visibility = View.VISIBLE
-        itemsContainer.visibility = View.VISIBLE
-        totalsContainer.visibility = View.VISIBLE
-
-        // 2. Display Items
-        itemsContainer.removeAllViews()
-        val itemCount = basket.getTotalItemCount()
-        itemsHeader.text = if (itemCount == 1) getString(R.string.basket_receipt_items_header_single) else getString(R.string.basket_receipt_items_header_multiple, itemCount)
-
-        val inflater = android.view.LayoutInflater.from(this)
+    private fun addItems(parent: LinearLayout, basket: CheckoutBasket) {
+        val currency = currencyOf(basket)
+        val satsCharged = satsChargedForFiatItems(basket)
         basket.items.forEachIndexed { index, item ->
-            val itemView = inflater.inflate(R.layout.item_receipt_line, itemsContainer, false)
-            
-            val qtyText = itemView.findViewById<TextView>(R.id.item_quantity)
-            val nameText = itemView.findViewById<TextView>(R.id.item_name)
-            val unitPriceText = itemView.findViewById<TextView>(R.id.item_unit_price)
-            val priceText = itemView.findViewById<TextView>(R.id.item_total)
-            
-            qtyText.text = item.quantity.toString()
-            nameText.text = item.displayName
-            
-            if (item.isFiatPrice()) {
-                val unitPrice = Amount(item.getGrossPricePerUnitCents(), currency)
-                unitPriceText.text = if (item.quantity > 1) getString(R.string.basket_receipt_item_each, unitPrice.toString()) else unitPrice.toString()
-                
-                val lineTotal = Amount(item.getGrossTotalCents(), currency)
-                priceText.text = lineTotal.toString()
+            val (unitPrice, total) = if (item.isFiatPrice()) {
+                Amount(item.getGrossPricePerUnitCents(), currency) to
+                    Amount(item.getGrossTotalCents(), currency)
             } else {
-                val unitPrice = Amount(item.priceSats, Amount.Currency.BTC)
-                unitPriceText.text = if (item.quantity > 1) getString(R.string.basket_receipt_item_each, unitPrice.toString()) else unitPrice.toString()
-                
-                val directTotal = item.quantity * item.priceSats
-                priceText.text = Amount(directTotal, Amount.Currency.BTC).toString()
+                Amount(item.priceSats, Amount.Currency.BTC) to
+                    Amount(item.getNetTotalSats(), Amount.Currency.BTC)
             }
-
-            itemsContainer.addView(itemView)
-
-            if (index < basket.items.size - 1) {
-                val divider = View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        1 // 1px height
-                    ).apply {
-                        setMargins(
-                            (16 * resources.displayMetrics.density).toInt(),
-                            (8 * resources.displayMetrics.density).toInt(),
-                            (16 * resources.displayMetrics.density).toInt(),
-                            (8 * resources.displayMetrics.density).toInt()
-                        )
-                    }
-                    setBackgroundColor(resources.getColor(R.color.color_divider, theme))
-                }
-                itemsContainer.addView(divider)
+            val inSats = satsCharged[index]?.let { Amount(it, Amount.Currency.BTC) }
+            val price = when {
+                item.quantity > 1 -> getString(R.string.basket_receipt_item_each, unitPrice)
+                inSats != null -> unitPrice.toString()
+                else -> null
             }
+            addLine(
+                parent,
+                quantity = getString(R.string.transaction_detail_item_quantity, item.quantity),
+                name = item.name,
+                note = listOfNotNull(item.variationName?.takeIf { it.isNotBlank() }, price)
+                    .joinToString(", "),
+                amount = (inSats ?: total).toString(),
+            )
         }
+    }
 
-        // 3. Display Totals
-        val hasVat = basket.hasVat()
-        val hasFiatItems = basket.getFiatItems().isNotEmpty()
-        val hasSatsItems = basket.getSatsItems().isNotEmpty()
+    /**
+     * What each item with a fiat price came to in sats, by its place in the basket, when the sale
+     * was charged in sats: checkout does that for a basket priced both ways. Shared out from the
+     * amount charged, so that the lines add up to the total to the sat. Empty for any other sale.
+     */
+    private fun satsChargedForFiatItems(basket: CheckoutBasket): Map<Int, Long> {
+        val isInSats = entry.getUnit().equals("sat", ignoreCase = true) &&
+            entry.getEntryUnit().equals("sat", ignoreCase = true)
+        val sats = entry.getBaseAmountSats() - basket.getSatsDirectTotal()
+        val cents = basket.getFiatGrossTotalCents()
+        if (!isInSats || sats <= 0 || cents <= 0) return emptyMap()
 
-        if (hasVat && hasFiatItems) {
-            val netTotal = basket.getFiatNetTotalCents()
-            subtotalLabel.text = getString(R.string.basket_receipt_fiat_subtotal_net_label)
-            subtotalValue.text = Amount(netTotal, currency).toString()
-            subtotalRow.visibility = View.VISIBLE
-        } else if (hasFiatItems && hasSatsItems) {
-            subtotalLabel.text = getString(R.string.basket_receipt_fiat_items_label)
-            subtotalValue.text = Amount(basket.getFiatGrossTotalCents(), currency).toString()
-            subtotalRow.visibility = View.VISIBLE
-        } else {
-            subtotalRow.visibility = View.GONE
+        var centsSoFar = 0L
+        var satsSoFar = 0L
+        return basket.items.withIndex().filter { it.value.isFiatPrice() }.associate { (index, item) ->
+            centsSoFar += item.getGrossTotalCents()
+            val upToHere = kotlin.math.round(sats.toDouble() * centsSoFar / cents).toLong()
+            index to (upToHere - satsSoFar).also { satsSoFar = upToHere }
         }
+    }
 
-        vatBreakdownContainer.removeAllViews()
-        if (hasVat && hasFiatItems) {
-            val vatBreakdown = basket.getVatBreakdown()
-            vatBreakdown.forEach { (rate, amountCents) ->
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        topMargin = (8 * resources.displayMetrics.density).toInt()
-                    }
+    private fun addLine(
+        parent: LinearLayout,
+        name: String,
+        amount: String,
+        quantity: String? = null,
+        note: String = "",
+    ) {
+        val line = layoutInflater.inflate(R.layout.item_receipt_line, parent, false)
+        line.findViewById<TextView>(R.id.line_quantity).text = quantity
+        line.findViewById<TextView>(R.id.line_name).text = name
+        line.findViewById<TextView>(R.id.line_amount).text = amount
+        line.findViewById<TextView>(R.id.line_note).apply {
+            text = note
+            visibility = if (note.isEmpty()) View.GONE else View.VISIBLE
+        }
+        parent.addView(line)
+    }
+
+    private fun addSum(parent: LinearLayout, label: String, amount: String, isTotal: Boolean = false) {
+        val sum = layoutInflater.inflate(R.layout.item_receipt_sum, parent, false)
+        val texts = listOf(R.id.sum_label to label, R.id.sum_amount to amount)
+        texts.forEach { (id, value) ->
+            sum.findViewById<TextView>(id).apply {
+                text = value
+                if (isTotal) {
+                    setTextAppearance(R.style.Text_BodyBold)
+                    // As the lines around it, so that the digits stay in their columns
+                    letterSpacing = 0f
                 }
-
-                val label = TextView(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    text = getString(R.string.basket_receipt_vat_row_label, rate)
-                    textSize = 15f
-                    setTextColor(resources.getColor(R.color.color_text_secondary, theme))
-                }
-
-                val value = TextView(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    )
-                    text = Amount(amountCents, currency).toString()
-                    textSize = 15f
-                    setTextColor(resources.getColor(R.color.color_text_secondary, theme))
-                }
-
-                row.addView(label)
-                row.addView(value)
-                vatBreakdownContainer.addView(row)
             }
         }
-        
-        if (hasSatsItems) {
-            satsItemsValue.text = Amount(basket.getSatsDirectTotal(), Amount.Currency.BTC).toString()
-            
-            if (entry.bitcoinPrice != null && entry.bitcoinPrice!! > 0) {
-                val satsInFiat = ((basket.getSatsDirectTotal().toDouble() / 100_000_000.0) * entry.bitcoinPrice!! * 100).toLong()
-                satsItemsEquiv.text = "≈ ${Amount(satsInFiat, currency)}"
-                satsItemsEquiv.visibility = View.VISIBLE
-            } else {
-                satsItemsEquiv.visibility = View.GONE
-            }
-            satsItemsRow.visibility = View.VISIBLE
-        } else {
-            satsItemsRow.visibility = View.GONE
-        }
-
-        // The same figure as the headline, so the two can't disagree
-        finalTotalValue.text = charged.primary
-        satsEquivalentText.text = charged.sats?.let { "≈ $it" }
-        satsEquivalentText.visibility = if (charged.sats != null) View.VISIBLE else View.GONE
-        if (!entry.getUnit().equals("sat", ignoreCase = true)) {
-            satsItemsRow.visibility = View.GONE
-        }
-
-        // With nothing itemised above it, the total stands alone: no gap, no rule
-        val hasBreakdown = subtotalRow.visibility == View.VISIBLE ||
-            vatBreakdownContainer.childCount > 0 ||
-            satsItemsRow.visibility == View.VISIBLE
-        vatBreakdownContainer.visibility = if (hasBreakdown) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.totals_divider).visibility =
-            if (hasBreakdown) View.VISIBLE else View.GONE
+        parent.addView(sum)
     }
 
     /**
@@ -710,6 +698,19 @@ class TransactionDetailActivity : AppCompatActivity() {
     private fun transactionId(): String? =
         lightningInvoice?.takeIf { it.isNotEmpty() } ?: entry.token.takeIf { it.isNotEmpty() }
 
+    /** Makes all of [row] copy when tapped, and its icon show that it did */
+    private fun setUpCopy(row: View, iconId: Int, copy: () -> Unit) {
+        val icon: CopyIconView = row.findViewById(iconId)
+        row.setOnClickListener {
+            copy()
+            icon.confirm()
+        }
+        // TalkBack reads the row's own label and value, then says what a double tap does
+        ViewCompat.replaceAccessibilityAction(
+            row, AccessibilityActionCompat.ACTION_CLICK, getString(R.string.transaction_row_copy), null,
+        )
+    }
+
     // Android 13+ confirms every copy itself; a toast on top would say it twice
     private fun copyToClipboard(label: String, text: String, toastRes: Int) {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -788,5 +789,6 @@ class TransactionDetailActivity : AppCompatActivity() {
         const val EXTRA_TRANSACTION_ID = "transaction_id"
         const val EXTRA_TRANSACTION_LABEL = "transaction_label"
         const val EXTRA_TRANSACTION_STATUS = "transaction_status"
+        const val EXTRA_BTCPAY_INVOICE_ID = "btcpay_invoice_id"
     }
 }

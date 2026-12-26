@@ -1,8 +1,11 @@
 package com.electricdreams.numo.feature.history
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.test.core.app.ActivityScenario
@@ -12,10 +15,14 @@ import com.electricdreams.numo.R
 import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
 import com.electricdreams.numo.core.model.CheckoutBasket
 import com.electricdreams.numo.core.model.CheckoutBasketItem
+import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
 import com.electricdreams.numo.payment.PaymentIntentFactory
 import com.electricdreams.numo.ui.components.ConfirmationBottomSheet
+import com.electricdreams.numo.ui.components.CopyIconView
 import com.google.gson.Gson
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -36,52 +43,277 @@ class TransactionDetailActivityTest {
     }
 
     @Test
-    fun `a sale keyed in dollars totals what was charged, not its sats`() {
+    fun `one item is a single line at the price charged, with no total repeating it`() {
         // 2 × Cinnamon Bun at $4.25, paid as 10,109 sats
-        val sale = sale(enteredCents = 850, sats = 10_109, basket = cinnamonBuns(quantity = 2))
+        details(sale(enteredCents = 850, sats = 10_109, basket = cinnamonBuns(quantity = 2))) { activity ->
+            assertEquals("$8.50", activity.findViewById<TextView>(R.id.detail_amount).text.toString())
+            assertEquals(listOf("2 × | Cinnamon Bun | $4.25 each | $8.50"), itemLines(activity))
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.sale_divider).visibility)
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.sale_sums).visibility)
+        }
+    }
+
+    @Test
+    fun `several items end in a total, and a single one leaves out its unit price`() {
+        val basket = basketOf(item("Cashu tee", cents = 3_000), item("Club-Mate", cents = 400, quantity = 2))
+
+        details(sale(enteredCents = 3_800, sats = 45_000, basket = basket)) { activity ->
+            assertEquals(
+                listOf("1 × | Cashu tee | $30.00", "2 × | Club-Mate | $4.00 each | $8.00"),
+                itemLines(activity),
+            )
+            assertEquals(listOf("Total | $38.00"), sums(activity))
+            assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.sale_divider).visibility)
+        }
+    }
+
+    @Test
+    fun `a tip and what was paid with it follow the items`() {
+        // $8.50 plus a 1,000 sat (12%) tip, paid at $80,000
+        val sale = sale(
+            enteredCents = 850, sats = 11_625, basket = cinnamonBuns(quantity = 2), tipSats = 1_000, tipPercent = 12,
+        )
+
+        details(sale) { activity ->
+            assertEquals("$8.50", activity.findViewById<TextView>(R.id.detail_amount).text.toString())
+            assertEquals(listOf("Tip (12%) | $0.80", "Total paid | $9.30"), sums(activity))
+        }
+    }
+
+    @Test
+    fun `a quick charge with a tip adds up the same way`() {
+        details(sale(enteredCents = 850, sats = 11_625, basket = null, tipSats = 1_000)) { activity ->
+            assertEquals("Amount", activity.findViewById<TextView>(R.id.items_header).text.toString())
+            assertEquals(listOf("Quick charge | $8.50"), itemLines(activity))
+            assertEquals(listOf("Tip | $0.80", "Total paid | $9.30"), sums(activity))
+        }
+    }
+
+    @Test
+    fun `a quick charge without a tip has nothing to add up`() {
+        details(sale(enteredCents = 850, sats = 10_109, basket = null)) { activity ->
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.items_header).visibility)
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.sale_items).visibility)
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.sale_sums).visibility)
+        }
+    }
+
+    @Test
+    fun `a sale nobody paid has a total, not a total paid`() {
+        val sale = sale(
+            enteredCents = 850, sats = 11_625, basket = cinnamonBuns(quantity = 2), tipSats = 1_000,
+            status = PaymentHistoryEntry.STATUS_EXPIRED,
+        )
+
+        details(sale) { activity -> assertEquals("Total | $9.30", sums(activity).last()) }
+    }
+
+    @Test
+    fun `the sale comes before how it was paid`() {
+        details(sale(enteredCents = 850, sats = 10_109, basket = cinnamonBuns(quantity = 2))) { activity ->
+            val sums = activity.findViewById<View>(R.id.sale_sums)
+            val payment = activity.findViewById<View>(R.id.row_transaction_type)
+            val content = sums.parent as ViewGroup
+            assertTrue(content.indexOfChild(sums) < content.indexOfChild(payment))
+        }
+    }
+
+    @Test
+    fun `a variation goes under the name, and neither is cut short`() {
+        val name = "Cashu tee, organic cotton, heavyweight, with a print on the front and on the back"
+        val basket = basketOf(
+            item(name, cents = 3_000).copy(variationName = "Long sleeve"),
+            item("Club-Mate", cents = 400, quantity = 2).copy(variationName = "Large"),
+        )
+
+        details(sale(enteredCents = 3_800, sats = 45_000, basket = basket)) { activity ->
+            assertEquals(
+                listOf("1 × | $name | Long sleeve | $30.00", "2 × | Club-Mate | Large, $4.00 each | $8.00"),
+                itemLines(activity),
+            )
+            val firstName = activity.findViewById<View>(R.id.sale_items).findViewById<TextView>(R.id.line_name)
+            assertNull(firstName.ellipsize)
+            assertEquals(Int.MAX_VALUE, firstName.maxLines)
+        }
+    }
+
+    @Test
+    fun `the VAT in a sale follows its total, by rate`() {
+        val basket = basketOf(
+            item("Cashu tee", cents = 3_000, vatRate = 20), item("NUT sticker pack", cents = 500, vatRate = 10),
+        )
+
+        details(sale(enteredCents = 4_150, sats = 49_000, basket = basket)) { activity ->
+            assertEquals(
+                listOf("1 × | Cashu tee | $36.00", "1 × | NUT sticker pack | $5.50"),
+                itemLines(activity),
+            )
+            assertEquals(
+                listOf("Total | $41.50", "Includes 20% VAT | $6.00", "Includes 10% VAT | $0.50"),
+                sums(activity),
+            )
+        }
+    }
+
+    @Test
+    fun `one item with VAT names the tax without repeating the price as a total`() {
+        val basket = basketOf(item("Cashu tee", cents = 3_000, vatRate = 20))
+
+        details(sale(enteredCents = 3_600, sats = 42_000, basket = basket)) { activity ->
+            assertEquals(listOf("1 × | Cashu tee | $36.00"), itemLines(activity))
+            assertEquals(listOf("Includes 20% VAT | $6.00"), sums(activity))
+        }
+    }
+
+    @Test
+    fun `a basket priced both ways adds up in sats, with each price kept under its item`() {
+        val basket = basketOf(
+            item("Cashu tee", cents = 3_000), item("Club-Mate", cents = 400, quantity = 2),
+            item("Cashu tote", sats = 7_000, quantity = 3),
+        )
+        val sale = sale(enteredCents = 0, sats = 57_451, basket = basket).copy(rawEntryUnit = "sat")
+
+        details(sale) { activity ->
+            assertEquals(
+                listOf(
+                    "1 × | Cashu tee | $30.00 | 28,777 sat",
+                    "2 × | Club-Mate | $4.00 each | 7,674 sat",
+                    "3 × | Cashu tote | 7,000 sat each | 21,000 sat",
+                ),
+                itemLines(activity),
+            )
+            assertEquals(listOf("Total | 57,451 sat"), sums(activity))
+        }
+    }
+
+    @Test
+    fun `items sharing out an uneven amount still add up to the sat`() {
+        // 1,000 sats over three equal prices, and a tip that isn't part of any item
+        val basket = basketOf(
+            item("A", cents = 100), item("B", cents = 100), item("Sats", sats = 500), item("C", cents = 100),
+        )
+        val sale = sale(enteredCents = 0, sats = 1_650, basket = basket, tipSats = 150).copy(rawEntryUnit = "sat")
+
+        details(sale) { activity ->
+            assertEquals(
+                listOf("333 sat", "334 sat", "500 sat", "333 sat"),
+                itemLines(activity).map { it.substringAfterLast(" | ") },
+            )
+            assertEquals(listOf("Tip | 150 sat", "Total paid | 1,650 sat"), sums(activity))
+        }
+    }
+
+    @Test
+    fun `a basket worth more than the sale keeps the prices as they were entered`() {
+        // Nothing left to share out: a basket edited since, or saved wrong
+        val basket = basketOf(item("Club-Mate", cents = 400), item("Cashu tote", sats = 20_000))
+        val sale = sale(enteredCents = 0, sats = 15_000, basket = basket).copy(rawEntryUnit = "sat")
+
+        details(sale) { activity ->
+            assertEquals(listOf("1 × | Club-Mate | $4.00", "1 × | Cashu tote | 20,000 sat"), itemLines(activity))
+        }
+    }
+
+    @Test
+    fun `items priced in sats add up in sats, tip included`() {
+        val basket = basketOf(item("Cashu tote", sats = 20_000), item("Club-Mate", sats = 5_000))
+        val sale = sale(enteredCents = 0, sats = 27_500, basket = basket, tipSats = 2_500, tipPercent = 10)
+            .copy(rawEntryUnit = "sat")
+
+        details(sale) { activity ->
+            assertEquals(listOf("Tip (10%) | 2,500 sat", "Total paid | 27,500 sat"), sums(activity))
+        }
+    }
+
+    @Test
+    fun `a card sale's total is exactly what Stripe charged`() {
+        // Converted at the sale's rate the tip rounds to $0.79, but the card was charged $9.30
+        val sale = sale(
+            enteredCents = 850, sats = 11_615, basket = cinnamonBuns(quantity = 2), tipSats = 990, tipPercent = 9,
+        ).copy(
+            paymentType = PaymentHistoryEntry.TYPE_CARD, paymentRequest = "pi_1",
+            cardAmountMinorUnits = 930, cardCurrency = "usd",
+        )
+
+        details(sale) { activity -> assertEquals("Total paid | $9.30", sums(activity).last()) }
+    }
+
+    @Test
+    fun `a BTCPay sale shows its invoice ID instead of an unknown mint`() {
+        val sale = sale(enteredCents = 850, sats = 10_109, basket = null)
+            .copy(mintUrl = null, btcPayInvoiceId = "8fK2mQz5Lw7RtYvN3xPbAd")
+
+        details(sale) { activity ->
+            assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.row_btcpay_invoice).visibility)
+            assertEquals(
+                "8fK2mQz5Lw7RtYvN3xPbAd",
+                activity.findViewById<TextView>(R.id.detail_btcpay_invoice).text.toString(),
+            )
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.row_mint).visibility)
+
+        }
+    }
+
+    @Test
+    fun `tapping anywhere on a row copies it, and only its own icon shows a check`() {
+        val sale = sale(enteredCents = 850, sats = 10_109, basket = null).copy(
+            paymentType = PaymentHistoryEntry.TYPE_LIGHTNING, btcPayInvoiceId = "8fK2mQz5Lw7RtYvN3xPbAd",
+            lightningInvoice = "lnbc8500n1p5example",
+        )
+
+        details(sale) { activity ->
+            val btcPayIcon = activity.findViewById<CopyIconView>(R.id.icon_copy_btcpay_invoice)
+            val invoiceIcon = activity.findViewById<CopyIconView>(R.id.icon_copy_invoice)
+            assertEquals("Lightning invoice", textOf(activity, R.id.detail_invoice_label))
+
+            activity.findViewById<View>(R.id.row_btcpay_invoice).performClick()
+            assertEquals("8fK2mQz5Lw7RtYvN3xPbAd", copied(activity))
+            assertTrue(btcPayIcon.isConfirming)
+            assertFalse(invoiceIcon.isConfirming)
+
+            activity.findViewById<View>(R.id.row_invoice).performClick()
+            assertEquals("lnbc8500n1p5example", copied(activity))
+            assertTrue(invoiceIcon.isConfirming)
+        }
+    }
+
+    @Test
+    fun `a withdrawal's destination copies from its whole row`() {
+        val withdrawal = WithdrawHistoryEntry(
+            mintUrl = "https://mint.example.com", amountSats = 20_000, feeSats = 2, status = "completed",
+            destination = "shop@wallet.com", destinationType = "manual_address",
+        )
 
         ActivityScenario.launch<TransactionDetailActivity>(
-            PaymentIntentFactory.createTransactionDetailIntent(context, sale),
+            PaymentIntentFactory.createTransactionDetailIntent(context, withdrawal),
         ).use { scenario ->
             scenario.onActivity { activity ->
-                val headline = activity.findViewById<TextView>(R.id.detail_amount).text.toString()
-                val total = activity.findViewById<TextView>(R.id.final_total_value).text.toString()
-                assertEquals("$8.50", headline)
-                assertEquals(headline, total)
+                activity.findViewById<View>(R.id.row_sent_to).performClick()
+                assertEquals("shop@wallet.com", copied(activity))
+                assertTrue(activity.findViewById<CopyIconView>(R.id.icon_copy_destination).isConfirming)
+                // Filed as Lightning even when it left as an ecash token
+                assertEquals(R.drawable.ic_card, paymentTypeIcon(activity))
             }
         }
     }
 
     @Test
-    fun `a basket with nothing itemised shows its total without an empty band above it`() {
-        val sale = sale(enteredCents = 850, sats = 10_109, basket = cinnamonBuns(quantity = 2))
+    fun `a Lightning payment has the bolt, other payments keep the card`() {
+        val sale = sale(enteredCents = 850, sats = 10_109, basket = null)
 
-        ActivityScenario.launch<TransactionDetailActivity>(
-            PaymentIntentFactory.createTransactionDetailIntent(context, sale),
-        ).use { scenario ->
-            scenario.onActivity { activity ->
-                assertEquals(View.GONE, activity.findViewById<View>(R.id.totals_divider).visibility)
-                assertEquals(
-                    View.GONE,
-                    activity.findViewById<View>(R.id.vat_breakdown_container).visibility,
-                )
-            }
+        details(sale.copy(paymentType = PaymentHistoryEntry.TYPE_LIGHTNING)) { activity ->
+            assertEquals(R.drawable.ic_lightning_bolt, paymentTypeIcon(activity))
+        }
+        details(sale.copy(paymentType = PaymentHistoryEntry.TYPE_CASHU)) { activity ->
+            assertEquals(R.drawable.ic_card, paymentTypeIcon(activity))
         }
     }
 
     @Test
-    fun `a tip shows on its own row, apart from the sale`() {
-        // $8.50 sale plus a 1,000 sat (12%) tip, paid at $80,000
-        val sale = sale(enteredCents = 850, sats = 11_000, basket = null, tipSats = 1_000, tipPercent = 12)
-
-        ActivityScenario.launch<TransactionDetailActivity>(
-            PaymentIntentFactory.createTransactionDetailIntent(context, sale),
-        ).use { scenario ->
-            scenario.onActivity { activity ->
-                assertEquals("$8.50", activity.findViewById<TextView>(R.id.detail_amount).text.toString())
-                assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.row_tip).visibility)
-                assertEquals("$0.80 · 12%", activity.findViewById<TextView>(R.id.detail_tip).text.toString())
-            }
+    fun `other sales show no BTCPay invoice`() {
+        details(sale(enteredCents = 850, sats = 10_109, basket = null)) { activity ->
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.row_btcpay_invoice).visibility)
+            assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.row_mint).visibility)
         }
     }
 
@@ -174,7 +406,7 @@ class TransactionDetailActivityTest {
                 assertEquals(View.VISIBLE, status.visibility)
                 assertEquals(activity.getString(R.string.history_row_status_expired), status.text.toString())
                 assertEquals(View.GONE, activity.findViewById<View>(R.id.btn_print_receipt).visibility)
-                assertEquals(View.GONE, activity.findViewById<View>(R.id.row_tip).visibility)
+                assertEquals(View.GONE, activity.findViewById<View>(R.id.sale_sums).visibility)
                 // It was never received, so it has no payment type to name
                 assertEquals(View.GONE, activity.findViewById<View>(R.id.row_transaction_type).visibility)
                 assertEquals(View.GONE, activity.findViewById<View>(R.id.row_mint).visibility)
@@ -240,25 +472,61 @@ class TransactionDetailActivityTest {
         tipPercentage = tipPercent,
     )
 
-    private fun cinnamonBuns(quantity: Int) = CheckoutBasket(
-        items = listOf(
-            CheckoutBasketItem(
-                itemId = "bun",
-                uuid = "bun-uuid",
-                name = "Cinnamon Bun",
-                quantity = quantity,
-                priceType = "FIAT",
-                netPriceCents = 425,
-                priceSats = 0,
-                priceCurrency = "USD",
-                vatEnabled = false,
-                vatRate = 0,
-            ),
-        ),
+    private fun cinnamonBuns(quantity: Int) = basketOf(item("Cinnamon Bun", cents = 425, quantity = quantity))
+
+    private fun basketOf(vararg items: CheckoutBasketItem) = CheckoutBasket(
+        items = items.toList(),
         currency = "USD",
         bitcoinPrice = 84_079.72,
         totalSatoshis = 10_109,
     )
+
+    private fun item(name: String, cents: Long = 0, sats: Long = 0, quantity: Int = 1, vatRate: Int = 0) =
+        CheckoutBasketItem(
+            itemId = name,
+            uuid = name,
+            name = name,
+            quantity = quantity,
+            priceType = if (sats > 0) "SATS" else "FIAT",
+            netPriceCents = cents,
+            priceSats = sats,
+            priceCurrency = "USD",
+            vatEnabled = vatRate > 0,
+            vatRate = vatRate,
+        )
+
+    private fun details(entry: PaymentHistoryEntry, check: (TransactionDetailActivity) -> Unit) {
+        ActivityScenario.launch<TransactionDetailActivity>(
+            PaymentIntentFactory.createTransactionDetailIntent(context, entry),
+        ).use { scenario -> scenario.onActivity(check) }
+    }
+
+    private fun textOf(activity: TransactionDetailActivity, id: Int): String =
+        activity.findViewById<TextView>(id).text.toString()
+
+    private fun copied(activity: TransactionDetailActivity): String {
+        val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        return clipboard.primaryClip?.getItemAt(0)?.text.toString()
+    }
+
+    private fun paymentTypeIcon(activity: TransactionDetailActivity): Int =
+        shadowOf(activity.findViewById<ImageView>(R.id.icon_payment_type).drawable).createdFromResId
+
+    private fun itemLines(activity: TransactionDetailActivity) = linesIn(activity.findViewById(R.id.sale_items))
+
+    private fun sums(activity: TransactionDetailActivity) = linesIn(activity.findViewById(R.id.sale_sums))
+
+    /** Each line as its visible texts, left to right */
+    private fun linesIn(parent: ViewGroup): List<String> = (0 until parent.childCount).map { index ->
+        texts(parent.getChildAt(index)).joinToString(" | ")
+    }
+
+    private fun texts(view: View): List<String> = when {
+        view.visibility != View.VISIBLE -> emptyList()
+        view is TextView -> listOf(view.text.toString()).filter { it.isNotEmpty() }
+        view is ViewGroup -> (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
+        else -> emptyList()
+    }
 
     private fun saveHistory(vararg entries: PaymentHistoryEntry) {
         context.getSharedPreferences("PaymentHistory", Context.MODE_PRIVATE).edit()
