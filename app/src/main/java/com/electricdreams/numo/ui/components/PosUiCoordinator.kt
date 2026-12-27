@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import androidx.appcompat.app.AppCompatActivity
 import androidx.constraintlayout.widget.ConstraintLayout
+import com.electricdreams.numo.PaymentReceivedActivity
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.util.MintManager
@@ -228,7 +229,7 @@ class PosUiCoordinator(
      * Unified success handler - plays feedback and shows success screen.
      * This is the single source of truth for all payment success handling.
      */
-    private fun showPaymentSuccess(token: String, amount: Long) {
+    private fun showPaymentSuccess(token: String, amount: Long, paymentId: String) {
         // Play success sound
         try {
             val mediaPlayer = android.media.MediaPlayer.create(activity, R.raw.success_sound)
@@ -247,11 +248,7 @@ class PosUiCoordinator(
         }
 
         // Show success screen
-        val successIntent = android.content.Intent(activity, com.electricdreams.numo.PaymentReceivedActivity::class.java).apply {
-            putExtra(com.electricdreams.numo.PaymentReceivedActivity.EXTRA_TOKEN, token)
-            putExtra(com.electricdreams.numo.PaymentReceivedActivity.EXTRA_AMOUNT, amount)
-        }
-        activity.startActivity(successIntent)
+        activity.startActivity(PaymentReceivedActivity.intent(activity, token, amount, paymentId))
     }
 
     /** Stop services */
@@ -315,9 +312,9 @@ class PosUiCoordinator(
                     token, 
                     amountDisplayManager.requestedAmount, 
                     amountDisplayManager.isUsdInputMode
-                ) { resultToken, resultAmount ->
+                ) { resultToken, resultAmount, paymentId ->
                     // Use unified success handler
-                    showPaymentSuccess(resultToken, resultAmount)
+                    showPaymentSuccess(resultToken, resultAmount, paymentId)
                     resetToInputMode()
                 }
             },

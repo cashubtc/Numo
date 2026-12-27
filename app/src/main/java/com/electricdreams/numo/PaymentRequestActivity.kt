@@ -3207,8 +3207,10 @@ class PaymentRequestActivity : AppCompatActivity() {
             }
         )
 
-        animationViewDetailsButton.visibility = View.VISIBLE
-        animationViewDetailsButton.isEnabled = true
+        // An expired or invalid invoice ends its sale, so there is nothing left to try again
+        val canAct = mode == OverlayActionMode.SUCCESS || currentSale()?.isPending() == true
+        animationViewDetailsButton.isVisible = canAct
+        animationViewDetailsButton.isEnabled = canAct
         animationCloseButton.visibility = View.VISIBLE
         animationCloseButton.isEnabled = true
 
@@ -3474,32 +3476,32 @@ class PaymentRequestActivity : AppCompatActivity() {
 
     private fun onOverlaySecondaryActionPressed() {
         if (currentOverlayActionMode == OverlayActionMode.ERROR) {
-            retryLatestPendingPayment()
+            retryPayment()
         } else {
-            openLatestTransactionDetails()
+            openTransactionDetails()
         }
     }
 
-    private fun retryLatestPendingPayment() {
-        val history = PaymentsHistoryActivity.getPaymentHistory(this)
-        val latestPending: PaymentHistoryEntry? = history
-            .filter { it.isPending() }
-            .maxByOrNull { it.date.time }
+    /** The sale on this screen. Not always the newest one: Activity can resume an older sale. */
+    private fun currentSale(): PaymentHistoryEntry? =
+        pendingPaymentId?.let { PaymentsHistoryActivity.getPaymentEntryById(this, it) }
 
-        if (latestPending == null) {
+    private fun retryPayment() {
+        val sale = currentSale()?.takeIf { it.isPending() }
+
+        if (sale == null) {
             Toast.makeText(this, R.string.payment_failure_error_no_pending, Toast.LENGTH_SHORT).show()
             return
         }
 
-        startActivity(PaymentIntentFactory.createResumePaymentIntent(this, latestPending))
+        startActivity(PaymentIntentFactory.createResumePaymentIntent(this, sale))
         cleanupAndFinish()
     }
 
-    private fun openLatestTransactionDetails() {
-        val history = PaymentsHistoryActivity.getPaymentHistory(this)
-        val entry = history.lastOrNull()
+    private fun openTransactionDetails() {
+        val sale = currentSale()
 
-        if (entry == null) {
+        if (sale == null) {
             Toast.makeText(this, R.string.payment_received_error_no_details, Toast.LENGTH_SHORT).show()
             return
         }
@@ -3507,7 +3509,7 @@ class PaymentRequestActivity : AppCompatActivity() {
         startActivity(
             PaymentIntentFactory.createTransactionDetailIntent(
                 context = this,
-                entry = entry,
+                entry = sale,
             ),
         )
     }
