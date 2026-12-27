@@ -42,26 +42,52 @@ class SeedWordEditText @JvmOverloads constructor(
      */
     var onWordCompleteListener: (() -> Unit)? = null
 
+    private var isInternalTextChange = false
+    private var pendingWordComplete: Runnable? = null
+
     init {
         addTextChangedListener(object : TextWatcher {
-            private var textGrew = false
+            private var insertedCount = 0
 
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
 
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                textGrew = count > before
+                insertedCount = if (!isInternalTextChange && count > before) count - before else 0
             }
 
             override fun afterTextChanged(s: Editable?) {
-                if (!textGrew || s == null || !hasFocus()) return
-                textGrew = false
-                handleTypedText(s)
+                val added = insertedCount
+                insertedCount = 0
+                if (isInternalTextChange) return
+                if (added <= 0) {
+                    cancelPendingWordComplete()
+                    return
+                }
+                if (s == null || !hasFocus()) return
+                handleTypedText(s, added)
             }
         })
     }
 
-    private fun handleTypedText(s: Editable) {
-        val listener = onWordCompleteListener ?: return
+    override fun setText(text: CharSequence?, type: BufferType?) {
+        cancelPendingWordComplete()
+        withInternalTextChange {
+            super.setText(text, type)
+        }
+    }
+
+    private fun handleTypedText(s: Editable, addedCount: Int) {
+        // Strip leading whitespace immediately so a habitual space typed right
+        // after auto-advancing into this field is absorbed cleanly.
+        val leadingSpaces = s.indexOfFirst { !it.isWhitespace() }.let {
+            if (it == -1) s.length else it
+        }
+        if (leadingSpaces > 0) {
+            withInternalTextChange { s.delete(0, leadingSpaces) }
+            if (s.isEmpty() || leadingSpaces >= addedCount) return
+        }
+
+        if (onWordCompleteListener == null) return
         val raw = s.toString()
         val word = raw.trim().lowercase(Locale.ROOT)
         if (word.isEmpty() || word.any { it.isWhitespace() }) return
@@ -74,11 +100,37 @@ class SeedWordEditText @JvmOverloads constructor(
         }
         if (!complete) return
 
-        if (endsWithSpace) {
-            // Drop the trailing space the user typed to confirm the word.
-            s.replace(0, s.length, word)
+        if (raw != word) {
+            // Normalize case and drop the trailing space typed to confirm the word.
+            withInternalTextChange { s.replace(0, s.length, word) }
         }
-        post { listener() }
+        scheduleWordComplete()
+    }
+
+    private inline fun withInternalTextChange(block: () -> Unit) {
+        isInternalTextChange = true
+        try {
+            block()
+        } finally {
+            isInternalTextChange = false
+        }
+    }
+
+    private fun scheduleWordComplete() {
+        cancelPendingWordComplete()
+        val runnable = Runnable {
+            pendingWordComplete = null
+            if (hasFocus()) {
+                onWordCompleteListener?.invoke()
+            }
+        }
+        pendingWordComplete = runnable
+        post(runnable)
+    }
+
+    private fun cancelPendingWordComplete() {
+        pendingWordComplete?.let { removeCallbacks(it) }
+        pendingWordComplete = null
     }
 
     override fun onTextContextMenuItem(id: Int): Boolean {

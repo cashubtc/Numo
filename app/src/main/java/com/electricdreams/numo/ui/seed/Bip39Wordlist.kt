@@ -270,6 +270,19 @@ object Bip39Wordlist {
         "yellow", "you", "young", "youth", "zebra", "zero", "zone", "zoo"
     )
 
+    private val prefixWords: Set<String> by lazy {
+        buildSet {
+            for (word in words) {
+                for (len in 1 until word.length) {
+                    val prefix = word.substring(0, len)
+                    if (prefix in words) {
+                        add(prefix)
+                    }
+                }
+            }
+        }
+    }
+
     fun isValid(word: String): Boolean = word.lowercase() in words
 
     /**
@@ -279,8 +292,7 @@ object Bip39Wordlist {
      */
     fun isUnambiguousWord(word: String): Boolean {
         val normalized = word.lowercase(Locale.ROOT)
-        return normalized in words &&
-            words.none { it != normalized && it.startsWith(normalized) }
+        return normalized in words && normalized !in prefixWords
     }
 
     fun isValidMnemonic(mnemonic: String): Boolean {
