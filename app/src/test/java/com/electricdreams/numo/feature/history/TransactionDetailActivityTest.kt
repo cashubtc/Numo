@@ -255,6 +255,14 @@ class TransactionDetailActivityTest {
     }
 
     @Test
+    fun `the back arrow closes the details`() {
+        details(sale(enteredCents = 850, sats = 10_109, basket = null)) { activity ->
+            activity.findViewById<View>(R.id.top_bar_back).performClick()
+            assertTrue(activity.isFinishing)
+        }
+    }
+
+    @Test
     fun `tapping anywhere on a row copies it, and only its own icon shows a check`() {
         val sale = sale(enteredCents = 850, sats = 10_109, basket = null).copy(
             paymentType = PaymentHistoryEntry.TYPE_LIGHTNING, btcPayInvoiceId = "8fK2mQz5Lw7RtYvN3xPbAd",

@@ -34,7 +34,6 @@ import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import com.electricdreams.numo.databinding.ActivityHistoryBinding
 import com.google.android.material.appbar.AppBarLayout
 import com.electricdreams.numo.ui.components.EmptyStateHelper
-import com.electricdreams.numo.ui.util.TransactionTransitions
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
 import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
 import com.electricdreams.numo.feature.insights.SaleSummaries
@@ -73,7 +72,6 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        TransactionTransitions.prepareList(this)
         super.onCreate(savedInstanceState)
         binding = ActivityHistoryBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -91,8 +89,8 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
 
         // Setup RecyclerView
         adapter = PaymentsHistoryAdapter().apply {
-            setOnItemClickListener { entry, _, row ->
-                handleEntryClick(entry, row)
+            setOnItemClickListener { entry, _ ->
+                handleEntryClick(entry)
             }
             setOnItemDeleteListener { entry, position ->
                 handleDeleteClick(entry, position)
@@ -204,7 +202,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
         }
     }
 
-    private fun handleEntryClick(entry: HistoryEntry, row: View) {
+    private fun handleEntryClick(entry: HistoryEntry) {
         when (entry) {
             is PaymentHistoryEntry -> {
                 when {
@@ -228,15 +226,15 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                             // Entries without Lightning, Nostr, or a saved card attempt cannot
                             // resume without creating a new invoice, so just show details.
                             entry.lightningQuoteId == null && entry.nostrNprofile == null &&
-                                entry.cardPaymentClientSecret == null -> showTransactionDetails(entry, row)
+                                entry.cardPaymentClientSecret == null -> showTransactionDetails(entry)
                             offline && !canResumeOffline -> OfflineExplainerActivity.start(this)
                             else -> resumePendingPayment(entry)
                         }
                     }
-                    else -> showTransactionDetails(entry, row)
+                    else -> showTransactionDetails(entry)
                 }
             }
-            is WithdrawHistoryEntry -> showTransactionDetails(entry, row)
+            is WithdrawHistoryEntry -> showTransactionDetails(entry)
         }
     }
 
@@ -284,8 +282,8 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
     }
 
     // Details delete by id themselves; onResume reloads the list
-    private fun showTransactionDetails(entry: HistoryEntry, row: View) {
-        TransactionTransitions.open(this, row, PaymentIntentFactory.createTransactionDetailIntent(this, entry))
+    private fun showTransactionDetails(entry: HistoryEntry) {
+        startActivity(PaymentIntentFactory.createTransactionDetailIntent(this, entry))
     }
 
     private fun openPaymentWithApp(token: String) {
