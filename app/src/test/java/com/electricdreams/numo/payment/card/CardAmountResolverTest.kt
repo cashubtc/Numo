@@ -133,4 +133,15 @@ class CardAmountResolverTest {
 
         assertNull(result)
     }
+
+    @Test
+    fun `a charge reads back in Numo's own units`() {
+        fun shown(minorUnits: Long, currency: String) =
+            CardAmountResolver.toAmount(CardAmountResolver.CardAmount(minorUnits, currency))
+
+        assertEquals(Amount(4_370L, Currency.USD), shown(4_370L, "usd"))
+        // Stripe charges whole yen, while Numo keeps ¥1,500 as 150000
+        assertEquals(Amount(150_000L, Currency.JPY), shown(1_500L, "jpy"))
+        assertNull(shown(100L, "not-a-currency"))
+    }
 }

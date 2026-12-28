@@ -60,9 +60,10 @@
     <!-- Transaction detail: redesigned screen -->
     <string name="transaction_detail_overflow_menu">Weitere Optionen</string>
     <string name="transaction_detail_exchange_rate_label">Wechselkurs</string>
-    <string name="transaction_detail_invoice_label">Rechnung</string>
+    <string name="transaction_detail_invoice_label">Lightning-Rechnung</string>
+    <string name="transaction_detail_btcpay_invoice_label">BTCPay-Rechnung</string>
     <string name="transaction_detail_transaction_id_label">Transaktions-ID</string>
-    <string name="transaction_detail_print_receipt">Beleg</string>
+    <string name="transaction_detail_print_receipt">Beleg drucken</string>
     <string name="transaction_detail_menu_label">Transaktion beschriften</string>
     <string name="transaction_detail_menu_copy_id">Transaktions-ID kopieren</string>
     <string name="transaction_detail_menu_delete">Transaktion löschen</string>

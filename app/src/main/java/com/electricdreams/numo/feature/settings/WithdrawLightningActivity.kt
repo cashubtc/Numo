@@ -344,6 +344,7 @@ class WithdrawLightningActivity : AppCompatActivity() {
                 val preparedSend = withContext(Dispatchers.IO) {
                     mintWallet.prepareSend(amount, options)
                 }
+                val feeSats = preparedSend.fee().value.toLong()
 
                 // Confirm and get token
                 val token = withContext(Dispatchers.IO) {
@@ -358,7 +359,7 @@ class WithdrawLightningActivity : AppCompatActivity() {
                 autoWithdrawManager.addManualWithdrawalEntry(
                     mintUrl = mintUrl,
                     amountSats = amountSats,
-                    feeSats = 0L,
+                    feeSats = feeSats,
                     destination = getString(R.string.withdraw_cashu_result_title),
                     destinationType = "manual_token",
                     status = com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry.STATUS_COMPLETED,
@@ -436,7 +437,11 @@ class WithdrawLightningActivity : AppCompatActivity() {
             while (isActive) {
                 val frame = withContext(Dispatchers.Default) {
                     QrCodeGenerator.generate(
-                        encoder.nextPart(), 512, foregroundColor, backgroundColor, roundedDots = false
+                        encoder.nextPart(),
+                        512,
+                        foregroundColor,
+                        backgroundColor,
+                        style = QrCodeGenerator.ModuleStyle.SQUARES,
                     )
                 }
                 tokenQrCode.setImageBitmap(frame)

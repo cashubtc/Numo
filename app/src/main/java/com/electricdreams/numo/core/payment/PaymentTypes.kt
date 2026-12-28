@@ -35,5 +35,7 @@ data class RedeemResult(
     /** Amount received in satoshis */
     val amount: Satoshis,
     /** Number of proofs received */
-    val proofsCount: Int
+    val proofsCount: Int,
+    /** Resulting payment state (e.g. PAID when already settled, PENDING while awaiting settlement). */
+    val paymentState: PaymentState = PaymentState.PENDING,
 )

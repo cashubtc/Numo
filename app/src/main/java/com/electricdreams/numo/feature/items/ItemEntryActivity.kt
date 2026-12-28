@@ -27,6 +27,7 @@ import com.electricdreams.numo.feature.items.handlers.ItemBuilder
 import com.electricdreams.numo.feature.items.handlers.ItemFormValidator
 import com.electricdreams.numo.feature.items.handlers.PricingHandler
 import com.electricdreams.numo.feature.items.handlers.SkuHandler
+import com.electricdreams.numo.feature.items.handlers.TakePictureWithUriGrants
 import com.electricdreams.numo.ui.util.applySettingsWindowInsets
 
 /**
@@ -78,7 +79,7 @@ class ItemEntryActivity : AppCompatActivity() {
         }
 
     private val takePictureLauncher: ActivityResultLauncher<Uri> =
-        registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        registerForActivityResult(TakePictureWithUriGrants()) { success ->
             imageHandler.handleCameraResult(success)
         }
 

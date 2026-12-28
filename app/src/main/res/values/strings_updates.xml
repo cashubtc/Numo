@@ -8,6 +8,7 @@
     <string name="update_version">Version %1$s</string>
     <string name="update_download">Download update</string>
     <string name="update_downloading">Downloading update… %1$d%%</string>
+    <string name="update_downloading_action">Downloading…</string>
     <string name="update_ready">Update ready to install</string>
     <string name="update_install">Install update</string>
     <string name="update_installing">Preparing installation…</string>

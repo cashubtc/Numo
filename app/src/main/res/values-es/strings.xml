@@ -341,13 +341,11 @@ Estos términos pueden actualizarse. El uso continuado implica la aceptación.
     <string name="transaction_detail_entered_as_label">Introducido como</string>
     <string name="transaction_detail_entered_amount_label">Cantidad introducida</string>
     <string name="transaction_detail_bitcoin_price_label">Precio de Bitcoin</string>
-    <string name="transaction_detail_tip_label">Propina</string>
     <string name="transaction_detail_tip_equivalent_label">  (equivalente)</string>
     <string name="transaction_detail_total_paid_label">Total pagado</string>
     <string name="transaction_detail_mint_label_short">Mint</string>
     <string name="transaction_detail_lightning_invoice_header">FACTURA LIGHTNING</string>
     <string name="transaction_detail_lightning_invoice_placeholder">lnbc...</string>
-    <string name="transaction_detail_copy_invoice_hint">Toca para copiar la factura</string>
     <string name="transaction_detail_token_header">TOKEN CASHU</string>
     <string name="transaction_detail_token_placeholder">cashuA...</string>
     <string name="transaction_detail_payment_request_header">SOLICITUD DE PAGO</string>

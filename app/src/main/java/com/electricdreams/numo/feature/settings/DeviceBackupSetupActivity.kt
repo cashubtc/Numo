@@ -1,6 +1,8 @@
 package com.electricdreams.numo.feature.settings
 
+import android.graphics.Rect
 import android.os.Bundle
+import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 
 import com.electricdreams.numo.R
@@ -30,6 +32,32 @@ class DeviceBackupSetupActivity : AppCompatActivity() {
             enableBackup()
             true
         }
+        binding.passwordInput.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) scrollFieldIntoView(binding.passwordLayout)
+        }
+        binding.confirmationInput.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) scrollFieldIntoView(binding.confirmationLayout)
+        }
+        binding.setupScroll.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top < oldBottom - oldTop) {
+                focusedFieldContainer()?.let { scrollFieldIntoView(it) }
+            }
+        }
+    }
+
+    private fun focusedFieldContainer(): View? = when {
+        binding.confirmationInput.hasFocus() -> binding.confirmationLayout
+        binding.passwordInput.hasFocus() -> binding.passwordLayout
+        else -> null
+    }
+
+    private fun scrollFieldIntoView(field: View) {
+        binding.setupScroll.post {
+            val rect = Rect()
+            field.getDrawingRect(rect)
+            rect.bottom += resources.getDimensionPixelSize(R.dimen.space_l)
+            binding.setupScroll.requestChildRectangleOnScreen(field, rect, false)
+        }
     }
 
     private fun enableBackup() {
@@ -41,9 +69,11 @@ class DeviceBackupSetupActivity : AppCompatActivity() {
         when {
             password.length < MIN_PASSWORD_LENGTH -> {
                 binding.passwordLayout.error = getString(R.string.security_settings_device_backup_password_short)
+                scrollFieldIntoView(binding.passwordLayout)
             }
             password != confirmation -> {
                 binding.confirmationLayout.error = getString(R.string.security_settings_device_backup_password_mismatch)
+                scrollFieldIntoView(binding.confirmationLayout)
             }
             else -> {
                 try {

@@ -27,6 +27,7 @@ import java.util.Collections
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.model.Item
 import com.electricdreams.numo.core.util.ItemManager
+import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.databinding.ActivityItemListBinding
 import com.electricdreams.numo.feature.items.CsvImportHelper
 import com.electricdreams.numo.ui.util.DialogHelper
@@ -412,8 +413,11 @@ class ItemListActivity : AppCompatActivity() {
                 }
 
                 // Price
-                val currencyCode = com.electricdreams.numo.core.util.MintManager.getActiveCurrencyCode(itemView.context)
-                priceView.text = item.getFormattedPrice(currencyCode)
+                val currencyCode = MintManager.getActiveCurrencyCode(itemView.context)
+                val isCustomUnit = !MintManager.getInstance(itemView.context)
+                    .getPreferredUnit()
+                    .equals("sat", ignoreCase = true)
+                priceView.text = item.getFormattedPrice(currencyCode, isCustomUnit)
 
                 // Stock quantity (only if tracking inventory)
                 if (item.trackInventory) {

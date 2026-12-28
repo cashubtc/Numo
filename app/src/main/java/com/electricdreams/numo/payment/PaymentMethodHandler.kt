@@ -77,10 +77,17 @@ class PaymentMethodHandler(
         try {
             service.setPaymentRequest(paymentRequest, amount)
             service.setPaymentCallback(object : NdefHostCardEmulationService.CashuPaymentCallback {
+                override fun onPaymentRequestPayloadReceived(payloadJson: String) {
+                    activity.runOnUiThread {
+                        onComplete()
+                        // Handle PaymentRequestPayload received - delegate to PaymentResultHandler
+                    }
+                }
+
                 override fun onCashuTokenReceived(token: String) {
                     activity.runOnUiThread {
                         onComplete()
-                        // Handle token received - delegate to PaymentResultHandler
+                        // Handle legacy token received - delegate to PaymentResultHandler
                     }
                 }
 

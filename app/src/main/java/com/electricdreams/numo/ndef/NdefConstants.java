@@ -59,7 +59,10 @@ public class NdefConstants {
     public static final byte TNF_WELL_KNOWN = 0x01;
     public static final byte TNF_MIME_MEDIA = 0x02;
     
-    // MIME type for binary-encoded Cashu tokens transported via NDEF
+    // MIME type for NUT-18 PaymentRequestPayload JSON transported via NDEF.
+    public static final String JSON_MIME_TYPE = "application/json";
+
+    // MIME type for binary-encoded Cashu tokens transported via NDEF (legacy/backwards compatibility)
     // The raw payload is interpreted using org.cashudevkit.Token.from_raw_bytes
     // and then re-encoded as a canonical string (e.g., crawB...).
     // Using application/octet-stream keeps the on-tag representation generic
@@ -68,6 +71,7 @@ public class NdefConstants {
     
     // Header flags
     public static final byte SHORT_RECORD_FLAG = 0x10; // SR flag
+    public static final byte ID_LENGTH_FLAG = 0x08;    // IL flag
     public static final byte TNF_MASK = 0x07;          // Type Name Format mask
     public static final byte LANGUAGE_CODE_MASK = 0x3F; // Lower 6 bits for language code length
     

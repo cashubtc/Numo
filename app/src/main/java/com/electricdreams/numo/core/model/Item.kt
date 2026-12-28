@@ -1,10 +1,8 @@
 package com.electricdreams.numo.core.model
 
 import android.os.Parcelable
-import com.electricdreams.numo.core.util.CurrencyManager
 import kotlinx.parcelize.Parcelize
 import java.util.UUID
-import kotlin.math.roundToLong
 
 /**
  * Enum representing the price type for an item.
@@ -119,25 +117,24 @@ data class Item(
      * - USD, GBP: period decimal (e.g., $4.20, £4.20)
      * - EUR: comma decimal (e.g., €4,20)
      * - JPY: no decimals (e.g., ¥420)
-     * - BTC: comma thousand separator (e.g., ₿1,000)
+     * - BTC: comma thousand separator (e.g., 1,000 sat)
+     *
+     * @param currencyCode Active fiat currency code in standard sat mode (e.g., "GBP"),
+     *                     or the active custom ecash unit when [isCustomUnit] is true.
+     * @param isCustomUnit Whether a non-sat custom ecash base unit is active.
      */
-    fun getFormattedPrice(currencyCode: String): String {
-        val lowerCurrency = currencyCode.lowercase()
-        val isCustomUnit = lowerCurrency != "sat"
-        
+    fun getFormattedPrice(currencyCode: String, isCustomUnit: Boolean = false): String {
         return if (isCustomUnit) {
             val displayPrice = if (priceType == PriceType.FIAT) getGrossPrice() else priceSats.toDouble()
-            val currency = Amount.Currency.fromCode(lowerCurrency)
+            val currency = Amount.Currency.fromCode(currencyCode)
             Amount.fromMajorUnits(displayPrice, currency).toString()
         } else {
             when (priceType) {
                 PriceType.SATS -> Amount(priceSats, Amount.Currency.BTC).toString()
                 PriceType.FIAT -> {
                     // Use gross price (including VAT) for customer-facing display
-                    val displayPrice = getGrossPrice()
-                    val minorUnits = (displayPrice * 100).roundToLong()
                     val currency = Amount.Currency.fromCode(currencyCode)
-                    Amount(minorUnits, currency).toString()
+                    Amount.fromMajorUnits(getGrossPrice(), currency).toString()
                 }
             }
         }

@@ -31,6 +31,7 @@ import com.electricdreams.numo.core.model.Item
 import com.electricdreams.numo.core.util.BasketManager
 import com.electricdreams.numo.core.util.CurrencyManager
 import com.electricdreams.numo.core.util.ItemManager
+import com.electricdreams.numo.core.util.MintManager
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -372,8 +373,11 @@ class CheckoutScannerActivity : AppCompatActivity() {
             itemVariation.visibility = View.GONE
         }
 
-        val currencyCode = com.electricdreams.numo.core.util.MintManager.getActiveCurrencyCode(this)
-        itemPrice.text = item.getFormattedPrice(currencyCode)
+        val currencyCode = MintManager.getActiveCurrencyCode(this)
+        val isCustomUnit = !MintManager.getInstance(this)
+            .getPreferredUnit()
+            .equals("sat", ignoreCase = true)
+        itemPrice.text = item.getFormattedPrice(currencyCode, isCustomUnit)
 
         updateQuantityDisplay()
 

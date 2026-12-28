@@ -9,8 +9,9 @@ package com.electricdreams.numo.core.dev
 
 import android.content.Context
 import com.electricdreams.numo.AppGlobals
+import com.electricdreams.numo.core.data.SavedDateAdapter
 import com.electricdreams.numo.core.data.model.WalletLogEntry
-import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
 import java.util.Date
 import java.util.UUID
@@ -21,7 +22,9 @@ object WalletLogStore {
     private const val KEY_LOGS = "logs"
     private const val MAX_ENTRIES = 500
 
-    private val gson = Gson()
+    private val gson = GsonBuilder()
+        .registerTypeAdapter(Date::class.java, SavedDateAdapter())
+        .create()
 
     private val context: Context
         get() = AppGlobals.getAppContext()
