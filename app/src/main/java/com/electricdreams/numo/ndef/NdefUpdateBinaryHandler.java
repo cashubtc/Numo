@@ -53,9 +53,6 @@ public class NdefUpdateBinaryHandler {
         }
         
         Log.d(TAG, "UPDATE BINARY storing " + dataLength + " bytes at offset " + offset);
-        if (dataLength > 0) {
-            logDataContent(data);
-        }
         
         // Store the data
         System.arraycopy(data, 0, ndefData, offset, dataLength);
@@ -73,18 +70,6 @@ public class NdefUpdateBinaryHandler {
     }
     
     /**
-     * Log data content for debugging
-     */
-    private void logDataContent(byte[] data) {
-        try {
-            Log.d(TAG, "Data (if text): " + new String(data, "UTF-8"));
-        } catch (Exception e) {
-            // Ignore if not valid UTF-8
-        }
-        Log.d(TAG, "Data (hex): " + NdefUtils.bytesToHex(data));
-    }
-    
-    /**
      * Handle updates to the length header
      */
     private byte[] handleLengthHeaderUpdate(byte[] ndefData, int offset, int dataLength) {
@@ -94,18 +79,19 @@ public class NdefUpdateBinaryHandler {
         if (newLength > 0) {
             Log.d(TAG, "NDEF message length updated: " + newLength + " bytes");
             stateManager.setExpectedNdefLength(newLength);
-            
-            // Check if we have any non-zero data beyond the header
-            boolean hasData = hasNonZeroData(ndefData, newLength);
-            
-            if (hasData) {
-                Log.d(TAG, "Length header updated and there appears to be data already in buffer. Processing message.");
+
+            // Single-shot write containing both NLEN and the complete NDEF body
+            if (offset + dataLength >= newLength + 2) {
+                Log.d(TAG, "Length header updated and we have enough data to process the message");
                 return processMessageAndReset(ndefData);
             }
-            
-            // Original check for cases where data is provided with the header
-            else if (stateManager.getExpectedNdefLength() > 0 && offset + dataLength >= stateManager.getExpectedNdefLength() + 2) {
-                Log.d(TAG, "Length header updated and we have enough data to process the message");
+
+            // Pattern B (NLEN=0, body chunks, then final 2-byte NLEN write):
+            // Only treat existing buffer contents as a completed body when this APDU
+            // updated the 2-byte NLEN header itself, not when it is merely the first
+            // chunk of a multi-chunk write starting at offset 0.
+            if (dataLength == 2 && hasNonZeroData(ndefData, newLength)) {
+                Log.d(TAG, "Length header updated and there appears to be data already in buffer. Processing message.");
                 return processMessageAndReset(ndefData);
             }
         } else if (newLength == 0) {
@@ -123,7 +109,8 @@ public class NdefUpdateBinaryHandler {
      * Check if there's non-zero data in the buffer
      */
     private boolean hasNonZeroData(byte[] ndefData, int expectedLength) {
-        for (int i = 2; i < expectedLength + 2; i++) {
+        int limit = Math.min(expectedLength + 2, ndefData.length);
+        for (int i = 2; i < limit; i++) {
             if (ndefData[i] != 0) {
                 return true;
             }

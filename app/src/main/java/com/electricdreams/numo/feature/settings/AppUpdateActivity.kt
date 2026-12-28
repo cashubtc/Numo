@@ -65,7 +65,7 @@ class AppUpdateActivity : AppCompatActivity() {
         controller.check()
     }
 
-    private fun render(state: UpdateState) {
+    internal fun render(state: UpdateState) {
         binding.status.text = when (state.phase) {
             UpdatePhase.IDLE, UpdatePhase.ERROR -> getString(R.string.update_check)
             UpdatePhase.CHECKING -> getString(R.string.update_checking)
@@ -85,11 +85,13 @@ class AppUpdateActivity : AppCompatActivity() {
         binding.action.isEnabled = state.phase !in listOf(UpdatePhase.CHECKING, UpdatePhase.DOWNLOADING) &&
             (state.phase != UpdatePhase.INSTALLING || state.canCancelInstall)
         binding.action.setText(when (state.phase) {
+            UpdatePhase.CHECKING -> R.string.update_checking
             UpdatePhase.AVAILABLE -> R.string.update_download
+            UpdatePhase.DOWNLOADING -> R.string.update_downloading_action
             UpdatePhase.READY -> R.string.update_install
             UpdatePhase.INSTALLING -> if (state.canCancelInstall) R.string.update_cancel_install
                 else R.string.update_installing
-            else -> R.string.update_check
+            UpdatePhase.IDLE, UpdatePhase.CURRENT, UpdatePhase.ERROR -> R.string.update_check
         })
     }
 

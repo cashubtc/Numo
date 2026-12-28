@@ -116,6 +116,7 @@ object PaymentIntentFactory {
             putExtra(TransactionDetailActivity.EXTRA_TRANSACTION_ID, entry.id)
             putExtra(TransactionDetailActivity.EXTRA_TRANSACTION_LABEL, entry.label)
             putExtra(TransactionDetailActivity.EXTRA_TRANSACTION_STATUS, entry.status)
+            putExtra(TransactionDetailActivity.EXTRA_BTCPAY_INVOICE_ID, entry.btcPayInvoiceId)
         }
     }
 }

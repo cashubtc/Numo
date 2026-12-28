@@ -60,6 +60,10 @@ class NostrPaymentHandler(
     var paymentRequestBech32: String? = null
         private set
 
+    /** The NUT-18 request ID (`i`) embedded in the active payment request */
+    var paymentRequestId: String? = null
+        private set
+
     /**
      * Start a new Nostr payment flow with fresh keys.
      *
@@ -142,6 +146,10 @@ class NostrPaymentHandler(
         val mintsForPaymentRequest =
             if (mintManager.isSwapFromUnknownMintsEnabled()) null else allowedMints
 
+        // Derive a stable 8-char request ID (`i`) from the ephemeral pubkey so both fresh and
+        // resumed checkouts using the same Nostr identity share the same NUT-18 request ID.
+        val requestId = nostrPubHex.take(8)
+
         // Create payment request with Nostr transport
         val request = CashuPaymentHelper.createPaymentRequestWithNostr(
             paymentAmount,
@@ -149,6 +157,7 @@ class NostrPaymentHandler(
             mintsForPaymentRequest,
             profile,
             paymentUnit = paymentUnit,
+            requestId = requestId,
         )
 
         if (request == null) {
@@ -159,7 +168,8 @@ class NostrPaymentHandler(
 
         paymentRequest = request.original
         paymentRequestBech32 = request.bech32
-        Log.d(TAG, "Created payment request with Nostr: ${request.original}")
+        paymentRequestId = request.id ?: CashuPaymentHelper.getId(request.original)
+        Log.d(TAG, "Created payment request with Nostr: ${request.original} (id=$paymentRequestId)")
         callback.onPaymentRequestReady(request.original)
 
         // Stop any existing listener
@@ -180,6 +190,7 @@ class NostrPaymentHandler(
                 }
             },
             paymentUnit,
+            paymentRequestId,
         ).also { it.start() }
 
         Log.d(TAG, "Nostr payment listener started")

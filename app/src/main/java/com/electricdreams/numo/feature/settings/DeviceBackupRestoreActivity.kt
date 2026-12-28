@@ -3,6 +3,8 @@ package com.electricdreams.numo.feature.settings
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 
@@ -33,13 +35,28 @@ class DeviceBackupRestoreActivity : AppCompatActivity() {
 
         binding.topBar.onNavClick { finish() }
         binding.unlockBackupButton.setOnClickListener { unlockBackup() }
-        binding.passwordInput.setOnEditorActionListener { _, _, _ ->
-            unlockBackup()
-            true
+        binding.passwordInput.setOnEditorActionListener { _, actionId, event ->
+            val isEnterKey = event != null && (
+                event.keyCode == KeyEvent.KEYCODE_ENTER ||
+                    event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                )
+            when {
+                event == null && actionId == EditorInfo.IME_ACTION_DONE -> {
+                    unlockBackup()
+                    true
+                }
+                isEnterKey && event.action == KeyEvent.ACTION_DOWN -> true
+                isEnterKey && event.action == KeyEvent.ACTION_UP -> {
+                    unlockBackup()
+                    true
+                }
+                else -> false
+            }
         }
     }
 
     private fun unlockBackup() {
+        if (isFinishing) return
         binding.passwordLayout.error = null
         try {
             val data = DeviceRecoveryBackup.decrypt(

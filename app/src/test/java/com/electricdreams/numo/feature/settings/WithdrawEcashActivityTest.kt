@@ -12,9 +12,12 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.cashu.CashuWalletManager
+import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
+import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import org.cashudevkit.Amount
 import org.cashudevkit.PreparedSend
 import org.cashudevkit.Token
 import org.cashudevkit.Wallet
@@ -96,10 +99,46 @@ class WithdrawEcashActivityTest {
         }
     }
 
-    /** A wallet whose mint makes [encoded] once [mint] opens. */
-    private fun withMintMaking(encoded: String) {
+    @Test
+    fun `an ecash withdrawal saves the fee the mint charged`() {
+        val saved = withdrawEcash()
+
+        assertEquals(1_500L, saved.amountSats)
+        assertEquals(3L, saved.feeSats)
+        assertEquals(TOKEN, saved.token)
+    }
+
+    @Test
+    fun `a token is saved even when the activity log cannot be`() {
+        // Its amount has already left the wallet, so losing the token would lose the money.
+        context.getSharedPreferences("WalletActivityLogs", Context.MODE_PRIVATE).edit()
+            .putString("logs", """[{"id":"1","timestamp":"not a date","direction":"IN","amount":1}]""").commit()
+
+        assertEquals(TOKEN, withdrawEcash().token)
+    }
+
+    /** Withdraws 1,500 sat as ecash from a wallet whose mint charges 3 sat, and returns the record. */
+    private fun withdrawEcash(): WithdrawHistoryEntry {
+        withMintMaking(TOKEN, feeSats = 3)
+        val withdrawals = AutoWithdrawManager.getInstance(context)
+        withdrawals.clearHistory()
+        val intent = Intent(context, WithdrawEcashActivity::class.java)
+            .putExtra(WithdrawEcashActivity.EXTRA_MINT_URL, MINT)
+            .putExtra(WithdrawEcashActivity.EXTRA_AMOUNT, 1_500L)
+        ActivityScenario.launch<WithdrawEcashActivity>(intent).use {
+            mint.countDown()
+            settle()
+        }
+        return withdrawals.getHistory().single()
+    }
+
+    /** A wallet whose mint makes [encoded] for [feeSats] once [mint] opens. */
+    private fun withMintMaking(encoded: String, feeSats: Long = 0) {
         val token = mock<Token> { on { encode() } doReturn encoded }
-        val prepared = mock<PreparedSend> { onBlocking { confirm(anyOrNull()) } doReturn token }
+        val prepared = mock<PreparedSend> {
+            on { fee() } doReturn Amount(feeSats.toULong())
+            onBlocking { confirm(anyOrNull()) } doReturn token
+        }
         val wallet = mock<Wallet> {
             onBlocking { prepareSend(any(), any()) } doAnswer {
                 mint.await(5, TimeUnit.SECONDS)

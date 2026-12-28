@@ -39,10 +39,11 @@ class KeypadManager(
         for (label in buttonLabels) {
             val button = inflater.inflate(R.layout.keypad_button_green_screen, keypad, false) as Button
             button.text = label
-            button.setOnClickListener { 
+            val press = {
                 vibrateKeypad()
                 onKeyPressed(label)
             }
+            if (label == "<") button.repeatWhileHeld(press) else button.setOnClickListener { press() }
             val params = GridLayout.LayoutParams().apply {
                 width = 0
                 height = 0

@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/payment_request_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/color_bg_white">
+    android:background="@color/color_bg_white"
+    android:clipChildren="false">
 
     <!-- Caps the QR height on compact POS displays without anchoring it to dynamic text below,
          so status / error height changes never shift the QR while a customer is scanning it. -->
@@ -13,7 +15,38 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        app:layout_constraintGuide_percent="0.54" />
+        app:layout_constraintGuide_percent="0.62" />
+
+    <!-- The tap to pay symbol, centred in the space between the QR and the card controls. First in
+         the drawing order, so its pulses pass under everything else. Hidden while a tap can't pay;
+         draws nothing where the space is too short for it. -->
+    <com.electricdreams.numo.ui.animation.TapToPayHintView
+        android:id="@+id/tap_to_pay_hint"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:importantForAccessibility="no"
+        app:layout_constraintBottom_toTopOf="@id/card_controls_top"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/payment_status_text" />
+
+    <!-- The top of the card controls, or the screen's bottom margin when there are none -->
+    <Space
+        android:id="@+id/card_controls_floor"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginBottom="@dimen/space_xl"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
+    <androidx.constraintlayout.widget.Barrier
+        android:id="@+id/card_controls_top"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        app:barrierAllowsGoneWidgets="false"
+        app:barrierDirection="top"
+        app:constraint_referenced_ids="card_message_text,card_pay_button,card_controls_floor" />
 
     <!-- Top Bar -->
     <ImageButton
@@ -70,25 +103,77 @@
             android:textSize="14sp" />
     </LinearLayout>
 
-    <!-- QR code: leads the screen at full width in light mode and inside a rounded white quiet
+    <!-- Amount first: the customer reads what they pay, then scans. One caption block in two
+         type sizes, all set before the QR appears, so it never moves the QR. -->
+    <TextView
+        android:id="@+id/large_amount_display"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="@dimen/space_xl"
+        android:layout_marginTop="@dimen/space_s"
+        android:fontFamily="@font/inter_semi_bold"
+        android:gravity="center"
+        android:letterSpacing="-0.03"
+        android:maxLines="1"
+        android:text="₿ 0"
+        android:textColor="@color/color_text_primary"
+        android:textSize="40sp"
+        app:autoSizeMaxTextSize="40sp"
+        app:autoSizeMinTextSize="24sp"
+        app:autoSizeStepGranularity="2sp"
+        app:autoSizeTextType="uniform"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/close_button" />
+
+    <TextView
+        android:id="@+id/converted_amount_display"
+        style="@style/Text.PaymentCaption"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text=""
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/large_amount_display" />
+
+    <!-- Tip Info Text (shown when tip was added) -->
+    <TextView
+        android:id="@+id/tip_info_text"
+        style="@style/Text.PaymentCaption"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text=""
+        android:textColor="@color/color_success_green"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/converted_amount_display" />
+
+    <!-- QR code: under the amount at full width in light mode and inside a rounded white quiet
          zone in dark mode. Top-biased against a fixed height guideline so nothing below can
-         shift it while it is being scanned, yet compact POS screens never collide at the foot. -->
+         shift it while it is being scanned, yet compact POS screens never collide at the foot.
+         Its description tells screen readers whether a tap can pay too. -->
     <FrameLayout
         android:id="@+id/qr_card"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginTop="@dimen/space_m"
+        android:layout_marginTop="@dimen/space_l"
         android:layout_marginHorizontal="@dimen/space_xl"
         android:background="@drawable/bg_qr_surface"
+        android:contentDescription="@string/payment_request_instruction_scan_or_tap"
+        android:importantForAccessibility="yes"
         android:padding="@dimen/payment_qr_surface_padding"
+        android:screenReaderFocusable="true"
         app:layout_constrainedHeight="true"
         app:layout_constraintBottom_toTopOf="@id/qr_bottom_guideline"
         app:layout_constraintDimensionRatio="1:1"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/close_button"
+        app:layout_constraintTop_toBottomOf="@id/tip_info_text"
         app:layout_constraintVertical_bias="0"
-        app:layout_constraintWidth_max="@dimen/payment_qr_max_size">
+        app:layout_constraintWidth_max="@dimen/payment_qr_max_size"
+        tools:ignore="UnusedAttribute">
 
         <FrameLayout
             android:id="@+id/lightning_qr_container"
@@ -200,68 +285,6 @@
         </FrameLayout>
     </FrameLayout>
 
-    <!-- Amount and instructions: one caption block beneath the QR, in two type sizes -->
-    <TextView
-        android:id="@+id/large_amount_display"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="@dimen/space_xl"
-        android:layout_marginTop="@dimen/space_xl"
-        android:fontFamily="@font/inter_semi_bold"
-        android:gravity="center"
-        android:letterSpacing="-0.03"
-        android:maxLines="1"
-        android:text="₿ 0"
-        android:textColor="@color/color_text_primary"
-        android:textSize="40sp"
-        app:autoSizeMaxTextSize="40sp"
-        app:autoSizeMinTextSize="24sp"
-        app:autoSizeStepGranularity="2sp"
-        app:autoSizeTextType="uniform"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/qr_card" />
-
-    <TextView
-        android:id="@+id/converted_amount_display"
-        style="@style/Text.PaymentCaption"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text=""
-        android:visibility="gone"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/large_amount_display" />
-
-    <!-- Tip Info Text (shown when tip was added) -->
-    <TextView
-        android:id="@+id/tip_info_text"
-        style="@style/Text.PaymentCaption"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text=""
-        android:textColor="@color/color_success_green"
-        android:visibility="gone"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/converted_amount_display" />
-
-    <TextView
-        android:id="@+id/instruction_text"
-        style="@style/Text.PaymentCaption"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="@dimen/space_xl"
-        android:layout_marginTop="@dimen/space_s"
-        app:fontFamily="@font/inter_medium"
-        android:gravity="center"
-        android:text="@string/payment_request_instruction_scan_or_tap"
-        android:textColor="@color/color_text_primary"
-        app:layout_constrainedWidth="true"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/tip_info_text" />
-
     <!-- Status Text (Hidden) -->
     <TextView
         android:id="@+id/payment_status_text"
@@ -273,14 +296,16 @@
         android:breakStrategy="balanced"
         android:gravity="center"
         app:layout_constrainedWidth="true"
+        android:layout_marginTop="@dimen/space_l"
         android:text="@string/payment_request_status_waiting_for_payment"
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/instruction_text" />
+        app:layout_constraintTop_toBottomOf="@id/qr_card" />
 
     <!-- Card payment (Stripe Tap to Pay). Shown only when card payments are set up.
-         Both views are pinned to the bottom so nothing above can move them. -->
+         Both views are pinned to the bottom so nothing above can move them. The message takes
+         no room until there is something to say. -->
     <TextView
         android:id="@+id/card_message_text"
         android:layout_width="0dp"
@@ -293,7 +318,6 @@
         android:fontFamily="@font/inter_regular"
         android:gravity="bottom|center_horizontal"
         android:maxLines="4"
-        android:minLines="2"
         android:textColor="@color/color_text_secondary"
         android:textSize="14sp"
         android:visibility="gone"

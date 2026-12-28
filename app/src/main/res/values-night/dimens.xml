@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Quiet-zone padding inside the rounded white QR plate in dark mode -->
-    <dimen name="payment_qr_surface_padding">12dp</dimen>
+    <!-- White padding inside the QR plate in dark mode. With the QR's own one-module margin it
+         keeps the standard four-module quiet zone, even on a 400dp plate where modules are largest. -->
+    <dimen name="payment_qr_surface_padding">16dp</dimen>
 </resources>

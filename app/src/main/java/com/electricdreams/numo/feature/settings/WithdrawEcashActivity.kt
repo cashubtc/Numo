@@ -154,17 +154,20 @@ class WithdrawEcashActivity : AppCompatActivity() {
 
     private suspend fun createAndSave(): String {
         val wallet = CashuWalletManager.getWallet() ?: throw IllegalStateException("Wallet not initialized")
-        val encoded = withContext(Dispatchers.IO) {
+        val (encoded, feeSats) = withContext(Dispatchers.IO) {
             val unit = MintManager.getInstance(applicationContext).getPreferredUnit()
             val mintWallet = wallet.getWallet(MintUrl(mintUrl), CashuWalletManager.getCurrencyUnit(unit))
                 ?: throw IllegalStateException("No wallet for mint $mintUrl")
-            mintWallet.prepareSend(org.cashudevkit.Amount(amount.toULong()), sendOptions()).confirm(null).encode()
+            val prepared = mintWallet.prepareSend(org.cashudevkit.Amount(amount.toULong()), sendOptions())
+            // Read before confirming, so nothing can go wrong between spending and saving.
+            val fee = prepared.fee().value.toLong()
+            prepared.confirm(null).encode() to fee
         }
         WalletLogger.log("OUT", amount, mintUrl, "Token created (export)")
         AutoWithdrawManager.getInstance(applicationContext).addManualWithdrawalEntry(
             mintUrl = mintUrl,
             amountSats = amount,
-            feeSats = 0L,
+            feeSats = feeSats,
             destination = getString(R.string.withdraw_recent_token),
             destinationType = "manual_token",
             status = WithdrawHistoryEntry.STATUS_COMPLETED,
@@ -215,16 +218,13 @@ class WithdrawEcashActivity : AppCompatActivity() {
         renderQr(encoded)
     }
 
-    /**
-     * Checkout's QR: square modules, dark on white in both themes (an inverted code is
-     * rejected by many scanners). Tokens too large for one code fall back to an animated QR.
-     */
+    /** Tokens too large for one code fall back to an animated QR. */
     private fun renderQr(encoded: String) {
         animatedQrJob?.cancel()
         lifecycleScope.launch {
             val bitmap: Bitmap? = withContext(Dispatchers.Default) {
                 try {
-                    QrCodeGenerator.generate(encoded, QR_SIZE_PX, Color.BLACK, Color.WHITE, roundedDots = false)
+                    drawQr(encoded, QR_SIZE_PX)
                 } catch (e: Exception) {
                     Log.d(TAG, "Token too large for a single QR code; animating", e)
                     null
@@ -239,7 +239,15 @@ class WithdrawEcashActivity : AppCompatActivity() {
         }
     }
 
-    /** Draws a code; the first one is revealed as checkout reveals its QR. */
+    /**
+     * On checkout's plate, dark on white in both themes (an inverted code is rejected by many
+     * scanners), but with square modules: a token is far denser than checkout's code.
+     */
+    private fun drawQr(text: String, size: Int): Bitmap = QrCodeGenerator.generate(
+        text, size, Color.BLACK, Color.WHITE, style = QrCodeGenerator.ModuleStyle.SQUARES,
+    )
+
+    /** Shows a code; the first one is revealed as checkout reveals its QR. */
     private fun showQrFrame(frame: Bitmap) {
         binding.tokenQr.setImageBitmap(frame)
         binding.fullscreenQr.setImageBitmap(frame)
@@ -279,7 +287,7 @@ class WithdrawEcashActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     val frame = withContext(Dispatchers.Default) {
-                        QrCodeGenerator.generate(encoder.nextPart(), ANIMATED_QR_SIZE_PX, Color.BLACK, Color.WHITE, roundedDots = false)
+                        drawQr(encoder.nextPart(), ANIMATED_QR_SIZE_PX)
                     }
                     showQrFrame(frame)
                     delay(QR_SPEEDS[qrSpeedIndex].second)

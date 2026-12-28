@@ -64,6 +64,18 @@ public class NdefHostCardEmulationService extends HostApduService {
      * Callback interface for Cashu payments
      */
     public interface CashuPaymentCallback {
+        /**
+         * Called when a NUT-18 PaymentRequestPayload JSON is received over NDEF
+         * (the specification-compliant response format).
+         */
+        default void onPaymentRequestPayloadReceived(String payloadJson) {
+            onCashuTokenReceived(payloadJson);
+        }
+
+        /**
+         * Called when a legacy naked Cashu token (cashuA/cashuB/crawB) is received over NDEF
+         * (retained for backwards compatibility).
+         */
         void onCashuTokenReceived(String token);
         void onCashuPaymentError(String errorMessage);
         void onNfcReadingStarted();
@@ -120,36 +132,7 @@ public class NdefHostCardEmulationService extends HostApduService {
             ndefProcessor = new NdefProcessor(new NdefProcessor.NdefMessageCallback() {
                 @Override
                 public void onNdefMessageReceived(String message) {
-                    try {
-                        // Log all NDEF messages at the INFO level to ensure visibility
-                        Log.i(TAG, "========== RECEIVED NDEF MESSAGE ==========");
-                        Log.i(TAG, "Message content: " + message);
-                        
-                        // Stop NFC reading indicator since we received the complete message
-                        stopNfcReading(true);
-                        
-                        // First try to extract a Cashu token from the message
-                        String cashuToken = CashuPaymentHelper.extractCashuToken(message);
-
-                        if (cashuToken != null) {
-                            Log.i(TAG, "Extracted Cashu token: " + cashuToken);
-
-                            // HCE layer should only extract and forward the token.
-                            // Validation, swap-to-Lightning-mint, and redemption are
-                            // handled at a higher level (CashuPaymentHelper / Kotlin).
-
-                            if (paymentCallback != null) {
-                                Log.i(TAG, "Forwarding raw Cashu token to payment callback");
-                                paymentCallback.onCashuTokenReceived(cashuToken);
-                            } else {
-                                Log.e(TAG, "Payment callback is null, can't deliver raw Cashu token");
-                            }
-                        } else {
-                            Log.i(TAG, "No Cashu token found in received message");
-                        }
-                    } catch (Exception e) {
-                        Log.e(TAG, "Error in onNdefMessageReceived: " + e.getMessage(), e);
-                    }
+                    handleReceivedNdefMessage(message);
                 }
                 
                 @Override
@@ -197,10 +180,9 @@ public class NdefHostCardEmulationService extends HostApduService {
             if (updateOperation == null) return STATUS_FAILED;
         }
         try {
-            // Log all incoming APDUs at INFO level for visibility
+            // Log incoming APDU metadata only (never log raw payload bytes)
             Log.i(TAG, "=== Received APDU command ===");
-            Log.i(TAG, "Hex: " + bytesToHex(commandApdu));
-            if (commandApdu.length > 0) {
+            if (commandApdu != null && commandApdu.length > 0) {
                 String description = "";
                 if (commandApdu.length >= 2) {
                     byte ins = commandApdu[1];
@@ -211,7 +193,7 @@ public class NdefHostCardEmulationService extends HostApduService {
                         default: description = "UNKNOWN";
                     }
                 }
-                Log.i(TAG, "Command: " + description);
+                Log.i(TAG, "Command: " + description + " (" + commandApdu.length + " bytes)");
             }
             
             // Start or reset NFC reading indicator only while actively expecting a payment
@@ -234,8 +216,7 @@ public class NdefHostCardEmulationService extends HostApduService {
             byte[] response = ndefProcessor.processCommandApdu(commandApdu);
             
             if (response != NdefConstants.NDEF_RESPONSE_ERROR) {
-                Log.i(TAG, "NDEF processor handled command successfully");
-                Log.i(TAG, "Response: " + bytesToHex(response));
+                Log.i(TAG, "NDEF processor handled command successfully (" + response.length + " bytes)");
                 return response;
             }
             
@@ -246,7 +227,8 @@ public class NdefHostCardEmulationService extends HostApduService {
             }
             
             // Unknown command
-            Log.w(TAG, "Unknown command not handled by NDEF processor: " + bytesToHex(commandApdu));
+            Log.w(TAG, "Unknown command not handled by NDEF processor (" +
+                    (commandApdu != null ? commandApdu.length : 0) + " bytes)");
             return STATUS_FAILED;
         } catch (Exception e) {
             Log.e(TAG, "Error processing APDU command: " + e.getMessage(), e);
@@ -357,17 +339,6 @@ public class NdefHostCardEmulationService extends HostApduService {
     }
     
     /**
-     * Convert a byte array to a hex string
-     */
-    private String bytesToHex(byte[] bytes) {
-        StringBuilder sb = new StringBuilder();
-        for (byte b : bytes) {
-            sb.append(String.format("%02X", b));
-        }
-        return sb.toString();
-    }
-    
-    /**
      * Static method to check if HCE is available on this device
      */
     public static boolean isHceAvailable(android.content.Context context) {
@@ -470,13 +441,76 @@ public class NdefHostCardEmulationService extends HostApduService {
             nfcTimeoutHandler.removeCallbacks(nfcTimeoutRunnable);
             
             // Notify callback ONLY if it's NOT a success.
-            // If it is a success, the higher-level logic handles the UI transition via onCashuTokenReceived.
+            // If it is a success, the higher-level logic handles the UI transition via
+            // onPaymentRequestPayloadReceived / onCashuTokenReceived.
             if (paymentCallback != null && !isSuccess) {
                 paymentCallback.onNfcReadingStopped(isNfcWriting);
             }
             
             // Reset writing flag for next session
             isNfcWriting = false;
+        }
+    }
+
+    /**
+     * Dispatch a decoded incoming NDEF payload to the active payment callback.
+     * Checks for a NUT-18 PaymentRequestPayload JSON first (rejecting spec-violating
+     * payloads such as mixed token + legacy fields without falling back), then falls back
+     * to legacy naked Cashu token extraction for backwards compatibility.
+     */
+    void handleReceivedNdefMessage(String message) {
+        try {
+            // Log message metadata only (never log raw payment payloads or tokens)
+            Log.i(TAG, "========== RECEIVED NDEF MESSAGE ==========");
+            Log.i(TAG, "Received NDEF message (" + (message != null ? message.length() : 0) + " chars)");
+
+            // Stop NFC reading indicator since we received the complete message
+            stopNfcReading(true);
+
+            // 1. Primary (NUT-18 spec-compliant): parse PaymentRequestPayload JSON
+            CashuPaymentHelper.ParsedPaymentRequestPayload parsedPayload =
+                    CashuPaymentHelper.parsePaymentRequestPayload(message);
+            if (parsedPayload instanceof CashuPaymentHelper.ParsedPaymentRequestPayload.Invalid) {
+                String reason = ((CashuPaymentHelper.ParsedPaymentRequestPayload.Invalid) parsedPayload).getReason();
+                Log.w(TAG, "Rejecting invalid NUT-18 PaymentRequestPayload: " + reason);
+                if (paymentCallback != null) {
+                    paymentCallback.onCashuPaymentError(reason);
+                } else {
+                    Log.e(TAG, "Payment callback is null, can't report invalid PaymentRequestPayload");
+                }
+                return;
+            }
+            if (parsedPayload != null) {
+                String normalizedPayload = message.trim();
+                Log.i(TAG, "Extracted NUT-18 PaymentRequestPayload from NDEF message");
+                if (paymentCallback != null) {
+                    Log.i(TAG, "Forwarding PaymentRequestPayload to payment callback");
+                    paymentCallback.onPaymentRequestPayloadReceived(normalizedPayload);
+                } else {
+                    Log.e(TAG, "Payment callback is null, can't deliver PaymentRequestPayload");
+                }
+                return;
+            }
+
+            // 2. Legacy / backwards-compatible fallback: extract a naked Cashu token
+            String cashuToken = CashuPaymentHelper.extractCashuToken(message);
+            if (cashuToken != null) {
+                Log.i(TAG, "Extracted legacy Cashu token (" + cashuToken.length() + " chars)");
+
+                // HCE layer should only extract and forward the token.
+                // Validation, swap-to-Lightning-mint, and redemption are
+                // handled at a higher level (CashuPaymentHelper / Kotlin).
+                if (paymentCallback != null) {
+                    Log.i(TAG, "Forwarding raw Cashu token to payment callback");
+                    paymentCallback.onCashuTokenReceived(cashuToken);
+                } else {
+                    Log.e(TAG, "Payment callback is null, can't deliver raw Cashu token");
+                }
+            } else {
+                Log.i(TAG, "No PaymentRequestPayload or Cashu token found in received message");
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "Error in onNdefMessageReceived: " + e.getMessage(), e);
         }
     }
 

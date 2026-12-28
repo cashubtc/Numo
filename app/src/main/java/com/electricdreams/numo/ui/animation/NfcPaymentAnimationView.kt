@@ -772,17 +772,16 @@ class NfcPaymentAnimationView @JvmOverloads constructor(
      * waiting for its turn rests behind the ring.
      */
     private fun drawPulses(canvas: Canvas) {
-        val elapsedMs = burstPhase * PULSE_PERIOD_MS
         pulsePaint.color = colorForeground
-        for (i in 0 until PULSE_COUNT) {
-            val t = max(0f, elapsedMs - i * PULSE_STAGGER_MS)
-            val fade = max(0f, 1f - t / PULSE_FADE_MS)
-            val alpha = PULSE_ALPHA * fade * fade * fade * fade
-            if (alpha <= 0f) continue
-            val travelled = 1f - max(0f, 1f - t / PULSE_GROWTH_MS).pow(PULSE_GROWTH_POWER)
-            pulsePaint.alpha = alphaOf(waitAlpha * pulseAlpha * alpha)
-            canvas.drawCircle(centerX, centerY, discRadius * (1f + PULSE_GROWTH * travelled), pulsePaint)
-        }
+        drawPulseBurst(
+            canvas,
+            pulsePaint,
+            centerX,
+            centerY,
+            discRadius,
+            burstPhase * PULSE_PERIOD_MS,
+            waitAlpha * pulseAlpha,
+        )
     }
 
     /** The contactless symbol's waves, at the size they have inside the card tap symbol. */
@@ -861,6 +860,31 @@ class NfcPaymentAnimationView @JvmOverloads constructor(
     }
 
     companion object {
+        /**
+         * Draws one burst of the tap screen's pulses around a ring of [ringRadius], [elapsedMs]
+         * into the burst, with their alpha scaled by [alphaScale]. [TapToPayHintView] draws
+         * the same pulses under the checkout QR.
+         */
+        internal fun drawPulseBurst(
+            canvas: Canvas,
+            paint: Paint,
+            centerX: Float,
+            centerY: Float,
+            ringRadius: Float,
+            elapsedMs: Float,
+            alphaScale: Float,
+        ) {
+            for (i in 0 until PULSE_COUNT) {
+                val t = max(0f, elapsedMs - i * PULSE_STAGGER_MS)
+                val fade = max(0f, 1f - t / PULSE_FADE_MS)
+                val alpha = PULSE_ALPHA * fade * fade * fade * fade
+                if (alpha <= 0f) continue
+                val travelled = 1f - max(0f, 1f - t / PULSE_GROWTH_MS).pow(PULSE_GROWTH_POWER)
+                paint.alpha = (alphaScale * alpha * 255).toInt().coerceIn(0, 255)
+                canvas.drawCircle(centerX, centerY, ringRadius * (1f + PULSE_GROWTH * travelled), paint)
+            }
+        }
+
         // Geometry comes from the layouts Stripe's Tap to Pay SDK ships; timing and curves were
         // measured frame by frame from its running tap screen. Sizes are fractions of the
         // view's width or multiples of the ring's radius.
@@ -868,12 +892,12 @@ class NfcPaymentAnimationView @JvmOverloads constructor(
         private const val DISC_RADIUS = 0.26f
 
         /** The disc's radius inside the ring while waiting. */
-        private const val DISC_INNER = 0.9f
+        internal const val DISC_INNER = 0.9f
         private const val DISC_OUTLINE_ALPHA = 0.2f
         private const val DISC_OUTLINE_ALPHA_ACTIVE = 0.1f
         private const val DISC_SHADOW_BLUR = 0.09f
-        private const val DISC_SHADOW_OFFSET = 0.03f
-        private const val DISC_SHADOW_ALPHA = 0.22f
+        internal const val DISC_SHADOW_OFFSET = 0.03f
+        internal const val DISC_SHADOW_ALPHA = 0.22f
         private const val RESULT_ICON_STROKE = 0.075f
 
         private const val PROCESSING_GROW_MS = 440L
@@ -881,7 +905,7 @@ class NfcPaymentAnimationView @JvmOverloads constructor(
         private const val GLOW_RADIUS = 2.5f
         private const val GLOW_ALPHA = 0.2f
 
-        private const val PULSE_PERIOD_MS = 2600L
+        internal const val PULSE_PERIOD_MS = 2600L
         private const val PULSE_COUNT = 3
         private const val PULSE_STAGGER_MS = 230f
         private const val PULSE_ALPHA = 0.25f
@@ -903,12 +927,12 @@ class NfcPaymentAnimationView @JvmOverloads constructor(
         private const val ORBIT_FADE_IN_MS = 240L
         private const val ORBIT_FADE_IN_DELAY_MS = 120L
 
-        private const val WAVE_COUNT = 4
+        internal const val WAVE_COUNT = 4
         private const val WAVE_ORIGIN_OFFSET = 0.217f
         private const val WAVE_FIRST_RADIUS = 0.13f
         private const val WAVE_SPACING = 0.061f
         private const val WAVE_STROKE = 0.041f
-        private const val WAVE_HALF_SWEEP = 38.5f
+        internal const val WAVE_HALF_SWEEP = 38.5f
 
         // Numo's own motion, around the parts that mirror Stripe's screen.
         private const val ENTER_MS = 180L
