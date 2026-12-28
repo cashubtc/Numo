@@ -1094,7 +1094,7 @@
     <string name="offline_status_paused">Paused</string>
     <string name="payment_request_instruction_scan">Scan to pay</string>
     <string name="payment_request_offline_note">If the customer pays, Numo will confirm it once you\'re back online.</string>
-    <string name="payment_request_payment_unconfirmed">Couldn\'t confirm the payment yet. The customer may have paid already, so don\'t ask them to pay again. Tap the button to check.</string>
+    <string name="payment_request_payment_unconfirmed">Payment not confirmed yet\nThe customer may have paid already, so don\'t ask them to pay again.</string>
     <string name="payment_request_check_payment">Check payment</string>
     <string name="payment_request_checking_payment">Checking payment…</string>
     <string name="payment_request_payment_not_sent">The earlier payment didn\'t go through. The customer can pay again.</string>

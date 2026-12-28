@@ -828,7 +828,7 @@ Estes termos podem ser atualizados. O uso continuado implica aceitação.
     <string name="offline_status_paused">Pausado</string>
     <string name="payment_request_instruction_scan">Escaneie para pagar</string>
     <string name="payment_request_offline_note">Se o cliente pagar, o Numo vai confirmar assim que você estiver online de novo.</string>
-    <string name="payment_request_payment_unconfirmed">Ainda não foi possível confirmar o pagamento. O cliente pode já ter pago, então não peça para pagar de novo. Toque no botão para verificar.</string>
+    <string name="payment_request_payment_unconfirmed">Pagamento ainda não confirmado\nO cliente pode já ter pago, então não peça para pagar de novo.</string>
     <string name="payment_request_check_payment">Verificar pagamento</string>
     <string name="payment_request_checking_payment">Verificando pagamento…</string>
     <string name="payment_request_payment_not_sent">O pagamento anterior não foi concluído. O cliente pode pagar de novo.</string>

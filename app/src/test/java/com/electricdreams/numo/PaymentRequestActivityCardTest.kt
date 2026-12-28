@@ -462,6 +462,36 @@ class PaymentRequestActivityCardTest {
     }
 
     @Test
+    fun `an unconfirmed card payment takes the place of the QR until it is settled`() {
+        addPendingPayment()
+        val content = LayoutInflater.from(ContextThemeWrapper(activity, R.style.Theme_Numo))
+            .inflate(R.layout.activity_payment_request, null)
+        activity.window.setContentView(content)
+        val lock = content.findViewById<View>(R.id.payment_lock)
+        val title = content.findViewById<TextView>(R.id.payment_lock_title)
+        cardButton.visibility = View.VISIBLE
+
+        showCardIdle(activity.getString(R.string.card_payment_status_cancelled))
+        assertEquals(View.VISIBLE, cardMessage.visibility)
+        assertEquals(View.GONE, lock.visibility)
+
+        setReviewRequired(true)
+        showCardIdle(activity.getString(R.string.card_payment_status_unresolved))
+        assertEquals(View.VISIBLE, lock.visibility)
+        assertEquals(View.GONE, cardMessage.visibility)
+        assertEquals(
+            activity.getString(R.string.card_payment_status_unresolved).substringBefore("\n"), title.text.toString(),
+        )
+        call("showCardBusy")
+        assertEquals("it stays while checking", View.VISIBLE, lock.visibility)
+
+        activity.handlePreviousCardPaymentOutcome(StripeTerminalManager.PreviousPaymentOutcome.FailedAndDiscarded)
+        assertEquals(View.GONE, lock.visibility)
+        assertEquals(View.VISIBLE, cardMessage.visibility)
+        assertEquals(activity.getString(R.string.card_payment_status_not_charged), cardMessage.text.toString())
+    }
+
+    @Test
     fun `clearing discarded card intent removes saved reference from pending payment`() {
         val paymentId = addPendingPayment()
         assertTrue(

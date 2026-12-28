@@ -2,6 +2,7 @@ package com.electricdreams.numo
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Looper
 import android.view.View
@@ -16,6 +17,7 @@ import com.electricdreams.numo.feature.history.TransactionDetailActivity
 import com.electricdreams.numo.payment.PaymentIntentFactory
 import com.electricdreams.numo.payment.PaymentWebhookDispatcher
 import com.google.android.material.button.MaterialButton
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.cashudevkit.Amount
@@ -38,6 +40,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.doSuspendableAnswer
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
@@ -52,6 +55,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowToast
 import org.robolectric.util.ReflectionHelpers
 import java.io.IOException
+import java.util.Locale
 
 /** A customer whose ecash may have been sent must never be asked to pay again. */
 @RunWith(RobolectricTestRunner::class)
@@ -163,6 +167,41 @@ class PaymentRequestActivityUnconfirmedEcashTest {
         assertLocked(checkout)
         assertFalse(ReflectionHelpers.getField(checkout, "hasTerminalOutcome"))
         assertEquals(View.GONE, checkout.findViewById<View>(R.id.nfc_animation_container).visibility)
+    }
+
+    @Test
+    fun `checkout says why it is locked while it checks too`() {
+        val answer = CompletableDeferred<MintQuote>()
+        kotlinx.coroutines.runBlocking {
+            whenever(wallet.checkMintQuote(any())).doSuspendableAnswer { answer.await() }
+        }
+
+        val checkout = reopen().get()
+
+        assertEquals(
+            context.getString(R.string.payment_request_checking_payment), checkButton(checkout).text.toString(),
+        )
+        assertSaysWhy(checkout)
+        answer.completeExceptionally(IOException("Mint unavailable"))
+        awaitCheck(checkout)
+        assertLocked(checkout)
+    }
+
+    @Test
+    fun `every language has a headline and an explanation for a locked checkout`() {
+        for (language in listOf("en", "de", "es", "ja", "ko", "pt")) {
+            val config = Configuration(context.resources.configuration).apply { setLocale(Locale(language)) }
+            val localized = context.createConfigurationContext(config)
+            for (message in listOf(
+                R.string.payment_request_payment_unconfirmed,
+                R.string.card_payment_status_unresolved,
+                R.string.card_payment_status_processing,
+            )) {
+                val lines = localized.getString(message).split("\n")
+                assertEquals("$language: $lines", 2, lines.size)
+                assertTrue("$language: $lines", lines.all { it.isNotBlank() })
+            }
+        }
     }
 
     @Test
@@ -384,9 +423,18 @@ class PaymentRequestActivityUnconfirmedEcashTest {
         val button = checkButton(checkout)
         assertTrue(button.isShown && button.isEnabled)
         assertEquals(context.getString(R.string.payment_request_check_payment), button.text.toString())
-        val message = checkout.findViewById<TextView>(R.id.card_message_text)
-        assertEquals(context.getString(R.string.payment_request_payment_unconfirmed), message.text.toString())
-        assertEquals("cut short with large text", Int.MAX_VALUE, message.maxLines)
+        assertSaysWhy(checkout)
+    }
+
+    /** In the place of the QR, not in small print above the button */
+    private fun assertSaysWhy(checkout: PaymentRequestActivity) {
+        val (title, text) = context.getString(R.string.payment_request_payment_unconfirmed).split("\n")
+        for ((id, expected) in listOf(R.id.payment_lock_title to title, R.id.payment_lock_text to text)) {
+            val view = checkout.findViewById<TextView>(id)
+            assertTrue(view.isShown)
+            assertEquals(expected, view.text.toString())
+        }
+        assertEquals(View.GONE, checkout.findViewById<View>(R.id.card_message_text).visibility)
     }
 
     /** The sale waits for ecash from our own mint, and the wallet has [status] on record for it. */

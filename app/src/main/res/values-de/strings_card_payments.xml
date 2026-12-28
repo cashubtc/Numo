@@ -17,8 +17,8 @@
     <string name="card_payment_status_cancelled">Kartenzahlung abgebrochen</string>
     <string name="card_payment_status_failed">Kartenzahlung fehlgeschlagen: %1$s</string>
     <string name="card_payment_status_not_charged">Die vorherige Kartenzahlung wurde nicht durchgeführt.</string>
-    <string name="card_payment_status_processing">Die Kartenzahlung wird noch verarbeitet. Tippe auf die Schaltfläche, um erneut zu prüfen; die Karte wird nicht doppelt belastet.</string>
-    <string name="card_payment_status_unresolved">Die Kartenzahlung konnte nicht bestätigt werden. Tippe auf die Schaltfläche, um den Status zu prüfen; die Karte wird nicht doppelt belastet.</string>
+    <string name="card_payment_status_processing">Die Kartenzahlung wird noch verarbeitet\nTippe auf die Schaltfläche, um erneut zu prüfen; die Karte wird nicht doppelt belastet.</string>
+    <string name="card_payment_status_unresolved">Die Kartenzahlung konnte nicht bestätigt werden\nTippe auf die Schaltfläche, um den Status zu prüfen; die Karte wird nicht doppelt belastet.</string>
     <string name="card_payment_status_amount_too_small">%1$s liegt unter dem Mindestbetrag von Stripe für Kartenzahlungen. Nimm diesen Verkauf stattdessen mit Bitcoin an.</string>
     <string name="card_payment_status_currency_not_supported">Dein Stripe-Konto kann keine Kartenzahlungen in %1$s annehmen. Stelle die Währung in Numo auf die Währung deines Stripe-Kontos um.</string>
     <string name="card_payment_status_location_not_supported">Dein Stripe-Standort liegt in einem Land, in dem dein Konto keine Kartenzahlungen annehmen kann. Wähle unter Einstellungen, Kartenzahlungen einen Standort im Land deines Kontos.</string>

@@ -1087,7 +1087,7 @@
     <string name="offline_status_paused">Pausiert</string>
     <string name="payment_request_instruction_scan">Scannen zum Bezahlen</string>
     <string name="payment_request_offline_note">Wenn der Kunde bezahlt, bestätigt Numo die Zahlung, sobald du wieder online bist.</string>
-    <string name="payment_request_payment_unconfirmed">Die Zahlung konnte noch nicht bestätigt werden. Vielleicht wurde schon bezahlt, also bitte nicht erneut zur Zahlung auffordern. Tippe auf die Schaltfläche, um den Status zu prüfen.</string>
+    <string name="payment_request_payment_unconfirmed">Zahlung noch nicht bestätigt\nVielleicht wurde schon bezahlt, also bitte nicht erneut zur Zahlung auffordern.</string>
     <string name="payment_request_check_payment">Zahlung prüfen</string>
     <string name="payment_request_checking_payment">Zahlung wird geprüft…</string>
     <string name="payment_request_payment_not_sent">Die frühere Zahlung ist nicht durchgegangen. Es kann erneut bezahlt werden.</string>

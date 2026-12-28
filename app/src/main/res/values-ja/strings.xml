@@ -988,7 +988,7 @@
     <string name="offline_status_paused">一時停止中</string>
     <string name="payment_request_instruction_scan">スキャンして支払う</string>
     <string name="payment_request_offline_note">お客様が支払った場合、オンラインに戻った時点でNumoが確認します。</string>
-    <string name="payment_request_payment_unconfirmed">支払いをまだ確認できません。すでに支払い済みの可能性があるため、もう一度支払いを求めないでください。ボタンをタップして確認できます。</string>
+    <string name="payment_request_payment_unconfirmed">支払いをまだ確認できません\nすでに支払い済みの可能性があるため、もう一度支払いを求めないでください。</string>
     <string name="payment_request_check_payment">支払いを確認</string>
     <string name="payment_request_checking_payment">支払いを確認中…</string>
     <string name="payment_request_payment_not_sent">前回の支払いは完了していません。もう一度お支払いいただけます。</string>

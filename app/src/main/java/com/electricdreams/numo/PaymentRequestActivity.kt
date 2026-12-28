@@ -1906,13 +1906,12 @@ class PaymentRequestActivity : AppCompatActivity() {
      */
     private fun resumeUnconfirmedEcash() {
         lockUntilEcashIsConfirmed()
+        showEcashUnconfirmed()
         checkUnconfirmedEcash()
     }
 
     private fun lockUntilEcashIsConfirmed() {
         isEcashUnconfirmed = true
-        // No QR to make room for, so this message is never cut short, however large the text
-        cardMessageText.maxLines = Int.MAX_VALUE
         cardPayButton.isVisible = true
         // Offline, a note may still say what happens if the customer pays
         showWaitingStatus()
@@ -1923,7 +1922,6 @@ class PaymentRequestActivity : AppCompatActivity() {
         val saleId = pendingPaymentId ?: return
         if (hasTerminalOutcome || ecashCheckJob?.isActive == true) return
 
-        setCardMessage("")
         cardPayButton.isEnabled = false
         cardPayButton.text = getString(R.string.payment_request_checking_payment)
         cardPayButton.icon = buttonSpinner()
@@ -1989,7 +1987,7 @@ class PaymentRequestActivity : AppCompatActivity() {
             StripeTerminalManager.isDeviceSupported(this) &&
             StripeCardSettings.getInstance(this).isReady()
         cardPayButton.visibility = if (available) View.VISIBLE else View.GONE
-        cardMessageText.isVisible = available && cardMessageText.text.isNotEmpty()
+        placeCardMessage()
         // Without the card button there is no way to check on an attempt, so bitcoin stays on offer.
         if (!available) return
 
@@ -2100,13 +2098,14 @@ class PaymentRequestActivity : AppCompatActivity() {
     /**
      * Takes bitcoin off the screen and off NFC while a payment's outcome is unknown, and puts it
      * back once the status check settles it. The views are hidden in place, so nothing else on
-     * the screen moves.
+     * the screen moves, and the message takes the place of the QR.
      */
     private fun applyPaymentLock() {
         if (isFinishing || isDestroyed) return
         val locked = isPaymentUnconfirmed
         val bitcoin = if (locked) View.INVISIBLE else View.VISIBLE
         findViewById<View>(R.id.qr_card)?.visibility = bitcoin
+        if (::cardMessageText.isInitialized) placeCardMessage()
         updateTapHint()
         if (::shareButton.isInitialized) shareButton.visibility = bitcoin
         refreshQrBrightness()
@@ -2434,10 +2433,28 @@ class PaymentRequestActivity : AppCompatActivity() {
         ViewCompat.requestApplyInsets(nfcAnimationContainer)
     }
 
-    /** The message above the card button takes no room until there is something to say. */
     private fun setCardMessage(message: CharSequence) {
+        // A locked checkout goes on saying why while it checks
+        if (message.isEmpty() && isPaymentUnconfirmed) return
         cardMessageText.text = message
-        cardMessageText.isVisible = message.isNotEmpty() && cardPayButton.isVisible
+        placeCardMessage()
+    }
+
+    /**
+     * The message sits above the card button, where it takes no room until there is something to
+     * say. While checkout is locked it takes the place of the QR, its first line as the headline.
+     */
+    private fun placeCardMessage() {
+        val message = cardMessageText.text
+        val locked = isPaymentUnconfirmed
+        cardMessageText.isVisible = !locked && message.isNotEmpty() && cardPayButton.isVisible
+
+        findViewById<View>(R.id.payment_lock)?.isVisible = locked && message.isNotEmpty()
+        findViewById<TextView>(R.id.payment_lock_title)?.text = message.toString().substringBefore('\n')
+        findViewById<TextView>(R.id.payment_lock_text)?.apply {
+            text = message.toString().substringAfter('\n', "")
+            isVisible = text.isNotEmpty()
+        }
     }
 
     /**
