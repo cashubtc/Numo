@@ -77,7 +77,9 @@ import com.electricdreams.numo.payment.NostrPaymentHandler
 import com.electricdreams.numo.payment.PaymentIntentFactory
 import com.electricdreams.numo.payment.PaymentTabManager
 import com.electricdreams.numo.payment.PaymentWebhookDispatcher
+import com.electricdreams.numo.payment.EcashStatus
 import com.electricdreams.numo.payment.SwapToLightningMintManager
+import com.electricdreams.numo.payment.UnconfirmedEcash
 import com.electricdreams.numo.payment.card.CardAmountResolver
 import com.electricdreams.numo.payment.card.StripeCardSettings
 import com.electricdreams.numo.payment.card.StripeTerminalManager
@@ -479,14 +481,12 @@ class PaymentRequestActivity : AppCompatActivity() {
         setupTipDisplay()
 
         val resumedSale = if (isResumingPayment) savedSale() else null
-        if (resumedSale?.unfinishedSwap() != null) {
+        if (resumedSale?.isWaitingForEcash() == true) {
             resumeUnconfirmedEcash()
             return
         }
         if (resumedSale != null && !resumedSale.isPending()) {
-            // Settled in the meantime, so there is nothing left to pay
-            startActivity(PaymentIntentFactory.createTransactionDetailIntent(this, resumedSale))
-            finish()
+            showSettledSale(resumedSale)
             return
         }
 
@@ -501,13 +501,19 @@ class PaymentRequestActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         // Once ecash may be on its way, a checkout rebuilt by the system must come back to this
         // sale instead of starting a second one.
-        if (isEcashUnconfirmed || isProcessingNfcPayment) {
+        if (isEcashUnconfirmed || isProcessingNfcPayment || savedSale()?.isWaitingForEcash() == true) {
             outState.putString(STATE_SALE_ID, pendingPaymentId)
         }
     }
 
     private fun savedSale(): PaymentHistoryEntry? =
         pendingPaymentId?.let { PaymentsHistoryActivity.getPaymentEntryById(this, it) }
+
+    /** Settled in the meantime, so there is nothing left to pay. */
+    private fun showSettledSale(sale: PaymentHistoryEntry) {
+        startActivity(PaymentIntentFactory.createTransactionDetailIntent(this, sale))
+        cleanupAndFinish()
+    }
 
     /**
      * Read tip info from intent extras.
@@ -1107,6 +1113,10 @@ class PaymentRequestActivity : AppCompatActivity() {
                     }
                 }
                 launch { OfflineStripController.stripMode.collect(::renderOfflinePill) }
+                launch {
+                    // Back online, a payment that couldn't be confirmed is checked without a tap
+                    online.collect { if (it && isEcashUnconfirmed) checkUnconfirmedEcash() }
+                }
             }
         }
     }
@@ -1746,7 +1756,8 @@ class PaymentRequestActivity : AppCompatActivity() {
                     paymentId = paymentId,
                     amountSats = paymentAmount,
                     unit = paymentUnit,
-                    isWanted = { !hasTerminalOutcome && !isDestroyed },
+                    isWanted = { !isClosed },
+                    paymentRequest = cashuPaymentRequest(),
                 )
 
                 val mintManager = MintManager.getInstance(this@PaymentRequestActivity)
@@ -1828,9 +1839,44 @@ class PaymentRequestActivity : AppCompatActivity() {
         }
     }
 
-    /** Ecash from an unknown mint is swapped and arrives over Lightning, so it has no [token]. */
+    private val isClosed: Boolean
+        get() = hasTerminalOutcome || isDestroyed
+
+    /** The Cashu request on offer, kept with the sale once somebody pays it. */
+    private fun cashuPaymentRequest(): String? = nostrHandler?.paymentRequestBech32
+        ?: hcePaymentRequestBech32 ?: btcPayCashuPRBech32 ?: btcPayCashuPR ?: hcePaymentRequest
+
+    /**
+     * The customer's ecash is in the wallet. Ecash from an unknown mint was swapped and arrived
+     * over Lightning, so it has no [token].
+     *
+     * It pays the sale once, even if this checkout was closed or the sale was opened again since.
+     */
     private fun handleEcashReceived(token: String) {
-        if (token.isNotEmpty()) handlePaymentSuccess(token) else handleSwapReceived()
+        // Only another checkout of the same sale can have completed it before this one
+        val sale = if (isClosed || isResumingPayment) savedSale() else null
+        when {
+            sale?.isCompleted() == true -> if (!isClosed) showSettledSale(sale)
+            !isClosed -> if (token.isNotEmpty()) handlePaymentSuccess(token) else handleSwapReceived()
+            sale?.isPending() == true -> recordLateEcash(token)
+        }
+    }
+
+    /** Ecash that arrives after checkout was closed still pays its sale, like a late card payment. */
+    private fun recordLateEcash(token: String) {
+        Log.w(TAG, "Recording ecash that arrived after checkout closed")
+        val mintUrl = if (token.isNotEmpty()) {
+            CashuPaymentHelper.extractMintUrl(token).also { recordCashuPayment(token, it) }
+        } else {
+            useSwapQuote()
+            lightningMintUrl.also {
+                recordLightningPayment(PaymentHistoryEntry.TYPE_LIGHTNING, it, paidBySwap = true)
+            }
+        }
+        triggerPostPaymentOperations(token, mintUrl)
+        Toast.makeText(
+            applicationContext, R.string.transaction_detail_type_payment_received, Toast.LENGTH_LONG,
+        ).show()
     }
 
     // ============================================================
@@ -1868,6 +1914,8 @@ class PaymentRequestActivity : AppCompatActivity() {
         // No QR to make room for, so this message is never cut short, however large the text
         cardMessageText.maxLines = Int.MAX_VALUE
         cardPayButton.isVisible = true
+        // Offline, a note may still say what happens if the customer pays
+        showWaitingStatus()
         applyPaymentLock()
     }
 
@@ -1881,14 +1929,15 @@ class PaymentRequestActivity : AppCompatActivity() {
         cardPayButton.icon = buttonSpinner()
 
         // Runs outside lifecycleScope, so that collecting the payment isn't cut off halfway. If
-        // checkout is closed meanwhile, the sale keeps its swap and is settled when reopened.
+        // checkout is closed meanwhile, a payment that arrives still completes the sale.
         ecashCheckJob = uiScope.launchPaymentOperation {
-            val status = SwapToLightningMintManager.settlePendingSwap(applicationContext, saleId)
-            if (hasTerminalOutcome || isDestroyed) return@launchPaymentOperation
-            when (status) {
-                SwapToLightningMintManager.SwapStatus.ARRIVED -> handleSwapReceived()
-                SwapToLightningMintManager.SwapStatus.NOT_SENT -> reopenCheckout()
-                SwapToLightningMintManager.SwapStatus.UNKNOWN -> showEcashUnconfirmed()
+            val status = UnconfirmedEcash.settle(applicationContext, saleId)
+            when {
+                status == EcashStatus.ARRIVED ->
+                    handleEcashReceived(savedSale()?.unfinishedRedemption()?.token.orEmpty())
+                isClosed -> Unit
+                status == EcashStatus.NOT_SENT -> reopenCheckout()
+                else -> showEcashUnconfirmed()
             }
         }
     }
@@ -1901,13 +1950,17 @@ class PaymentRequestActivity : AppCompatActivity() {
         updateCardButtonLabel()
     }
 
-    /** The money came in on the swap's own mint, whichever one this checkout made its invoice at. */
     private fun handleSwapReceived() {
+        useSwapQuote()
+        handleLightningPaymentSuccess(paidBySwap = true)
+    }
+
+    /** The money came in on the swap's own mint, whichever one this checkout made its invoice at. */
+    private fun useSwapQuote() {
         savedSale()?.unfinishedSwap()?.let { swap ->
             lightningMintUrl = swap.lightningMintUrl
             lightningQuoteId = lightningQuoteId ?: swap.lightningQuoteId
         }
-        handleLightningPaymentSuccess(paidBySwap = true)
     }
 
     /** Nothing was sent, so the sale can be paid after all. Its checkout starts from scratch. */
@@ -2519,24 +2572,7 @@ class PaymentRequestActivity : AppCompatActivity() {
 
         // Extract mint URL from token or PaymentRequestPayload JSON
         val mintUrl = CashuPaymentHelper.extractMintUrl(token)
-
-        // Update pending payment to completed (Cashu payment path)
-        pendingPaymentId?.let { paymentId ->
-            PaymentsHistoryActivity.completePendingPayment(
-                context = this,
-                paymentId = paymentId,
-                token = token,
-                paymentType = PaymentHistoryEntry.TYPE_CASHU,
-                paymentRequest = nostrHandler?.paymentRequestBech32 ?: hcePaymentRequestBech32
-                    ?: btcPayCashuPRBech32 ?: btcPayCashuPR ?: hcePaymentRequest,
-                mintUrl = mintUrl,
-                lightningInvoice = lightningInvoice,
-                lightningQuoteId = lightningQuoteId,
-                lightningMintUrl = lightningMintUrl,
-            )
-        }
-
-        dispatchPaymentReceivedWebhook()
+        recordCashuPayment(token, mintUrl)
 
         val resultIntent = Intent().apply {
             putExtra(RESULT_EXTRA_TOKEN, token)
@@ -2545,6 +2581,25 @@ class PaymentRequestActivity : AppCompatActivity() {
         setResult(Activity.RESULT_OK, resultIntent)
 
         showPaymentSuccess(token, paymentAmount, mintUrl)
+    }
+
+    /** Update pending payment to completed (Cashu payment path) */
+    private fun recordCashuPayment(token: String, mintUrl: String?) {
+        pendingPaymentId?.let { paymentId ->
+            PaymentsHistoryActivity.completePendingPayment(
+                context = this,
+                paymentId = paymentId,
+                token = token,
+                paymentType = PaymentHistoryEntry.TYPE_CASHU,
+                paymentRequest = cashuPaymentRequest(),
+                mintUrl = mintUrl,
+                lightningInvoice = lightningInvoice,
+                lightningQuoteId = lightningQuoteId,
+                lightningMintUrl = lightningMintUrl,
+            )
+        }
+
+        dispatchPaymentReceivedWebhook()
     }
 
     /**
@@ -2573,7 +2628,24 @@ class PaymentRequestActivity : AppCompatActivity() {
         statusText.visibility = View.VISIBLE
         statusText.text = getString(R.string.payment_request_status_success)
 
-        // Update pending payment to completed with Lightning info
+        recordLightningPayment(paymentType, paidMint, btcPayInvoiceId, paidBySwap)
+
+        val resultIntent = Intent().apply {
+            putExtra(RESULT_EXTRA_TOKEN, "")
+            putExtra(RESULT_EXTRA_AMOUNT, paymentAmount)
+        }
+        setResult(Activity.RESULT_OK, resultIntent)
+
+        showPaymentSuccess("", paymentAmount, paidMint)
+    }
+
+    /** Update pending payment to completed with Lightning info */
+    private fun recordLightningPayment(
+        paymentType: String,
+        paidMint: String?,
+        btcPayInvoiceId: String? = null,
+        paidBySwap: Boolean = false,
+    ) {
         pendingPaymentId?.let { paymentId ->
             PaymentsHistoryActivity.completePendingPayment(
                 context = this,
@@ -2590,14 +2662,6 @@ class PaymentRequestActivity : AppCompatActivity() {
         }
 
         dispatchPaymentReceivedWebhook()
-
-        val resultIntent = Intent().apply {
-            putExtra(RESULT_EXTRA_TOKEN, "")
-            putExtra(RESULT_EXTRA_AMOUNT, paymentAmount)
-        }
-        setResult(Activity.RESULT_OK, resultIntent)
-
-        showPaymentSuccess("", paymentAmount, paidMint)
     }
 
     /**

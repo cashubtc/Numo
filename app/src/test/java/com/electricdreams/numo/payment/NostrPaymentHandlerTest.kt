@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.electricdreams.numo.ndef.CashuPaymentHelper
 import com.electricdreams.numo.nostr.NostrPaymentListener
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mockConstruction
@@ -27,12 +28,16 @@ class NostrPaymentHandlerTest {
 
     @Test
     fun `a payment over nostr belongs to its sale, new or resumed`() {
+        val requests = mutableListOf<String?>()
         val sales = listenerArguments { handler ->
             handler.start(100, "new-sale", callback)
+            requests += handler.paymentRequestBech32
             handler.resume(100, "resumed-sale", requireNotNull(handler.currentSecretHex), "nprofile", callback)
-        }.map { it.last() }
+            requests += handler.paymentRequestBech32
+        }.map { it.takeLast(2) }
 
-        assertEquals(listOf("new-sale", "resumed-sale"), sales)
+        assertEquals(listOf("new-sale", "resumed-sale").zip(requests) { sale, request -> listOf(sale, request) }, sales)
+        assertTrue(requests.none { it.isNullOrEmpty() })
     }
 
     @Test

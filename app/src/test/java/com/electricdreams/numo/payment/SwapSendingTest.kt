@@ -123,7 +123,7 @@ class SwapSendingTest {
         assertEquals("swap-quote", sale(paid).getSwapLightningQuoteId())
 
         val notSent = pendingSale().also { PaymentsHistoryActivity.savePendingSwap(context, it, swap) }
-        assertTrue(PaymentsHistoryActivity.clearPendingSwap(context, notSent))
+        assertTrue(PaymentsHistoryActivity.clearPendingEcash(context, notSent))
         assertNull(sale(notSent).unfinishedSwap())
     }
 

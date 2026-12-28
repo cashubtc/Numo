@@ -2,7 +2,6 @@ package com.electricdreams.numo.payment
 
 import android.util.Log
 import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
-import com.electricdreams.numo.payment.SwapToLightningMintManager.SwapStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -199,7 +198,7 @@ class SwapToLightningMintManagerTest {
         receivingMintSays(QuoteState.PAID)
         collectingReturns(proof())
 
-        assertEquals(SwapStatus.ARRIVED, settle(customersMint = { fail("Not needed"); null }))
+        assertEquals(EcashStatus.ARRIVED, settle(customersMint = { fail("Not needed"); null }))
         verify(wallet).mint(eq(quoteId), any(), anyOrNull())
     }
 
@@ -207,7 +206,7 @@ class SwapToLightningMintManagerTest {
     fun `a payment collected earlier has arrived, and isn't collected again`() = runTest(testDispatcher) {
         receivingMintSays(QuoteState.ISSUED)
 
-        assertEquals(SwapStatus.ARRIVED, settle(customersMint = { null }))
+        assertEquals(EcashStatus.ARRIVED, settle(customersMint = { null }))
         verify(wallet, never()).mint(any(), any(), anyOrNull())
     }
 
@@ -216,7 +215,7 @@ class SwapToLightningMintManagerTest {
         receivingMintSays(QuoteState.PAID, QuoteState.ISSUED)
         whenever(wallet.mint(any(), any(), anyOrNull())).thenAnswer { throw IOException("Connection lost") }
 
-        assertEquals(SwapStatus.ARRIVED, settle(customersMint = { null }))
+        assertEquals(EcashStatus.ARRIVED, settle(customersMint = { null }))
     }
 
     @Test
@@ -225,17 +224,17 @@ class SwapToLightningMintManagerTest {
             receivingMintSays(QuoteState.PAID)
             whenever(wallet.mint(any(), any(), anyOrNull())).thenAnswer { throw IOException("Mint error") }
 
-            assertEquals(SwapStatus.UNKNOWN, settle(customersMint = { QuoteState.UNPAID }))
+            assertEquals(EcashStatus.UNKNOWN, settle(customersMint = { QuoteState.UNPAID }))
         }
 
     @Test
     fun `ecash the customer's mint never sent frees the sale`() = runTest(testDispatcher) {
         receivingMintSays(QuoteState.UNPAID)
-        assertEquals(SwapStatus.NOT_SENT, settle(customersMint = { QuoteState.UNPAID }))
+        assertEquals(EcashStatus.NOT_SENT, settle(customersMint = { QuoteState.UNPAID }))
 
         // Our mint being down changes nothing: the customer still has their ecash
         whenever(wallet.checkMintQuote(quoteId)).thenAnswer { throw IOException("Mint unavailable") }
-        assertEquals(SwapStatus.NOT_SENT, settle(customersMint = { QuoteState.UNPAID }))
+        assertEquals(EcashStatus.NOT_SENT, settle(customersMint = { QuoteState.UNPAID }))
         verify(wallet, never()).mint(any(), any(), anyOrNull())
     }
 
@@ -244,10 +243,10 @@ class SwapToLightningMintManagerTest {
         for (customersMint in listOf(QuoteState.PAID, QuoteState.PENDING, null)) {
             reset(wallet)
             receivingMintSays(QuoteState.UNPAID)
-            assertEquals("customer's mint: $customersMint", SwapStatus.UNKNOWN, settle { customersMint })
+            assertEquals("customer's mint: $customersMint", EcashStatus.UNKNOWN, settle { customersMint })
 
             whenever(wallet.checkMintQuote(quoteId)).thenAnswer { throw IOException("Mint unavailable") }
-            assertEquals("ours down, customer's: $customersMint", SwapStatus.UNKNOWN, settle { customersMint })
+            assertEquals("ours down, customer's: $customersMint", EcashStatus.UNKNOWN, settle { customersMint })
         }
     }
 
@@ -256,7 +255,7 @@ class SwapToLightningMintManagerTest {
         receivingMintSays(QuoteState.UNPAID, QuoteState.UNPAID, QuoteState.PAID)
         collectingReturns(proof())
 
-        assertEquals(SwapStatus.ARRIVED, settle(customersMint = { QuoteState.PAID }))
+        assertEquals(EcashStatus.ARRIVED, settle(customersMint = { QuoteState.PAID }))
     }
 
     @Test
@@ -264,11 +263,11 @@ class SwapToLightningMintManagerTest {
         val now = System.currentTimeMillis() / 1_000L
         val minutesAgo = quote(QuoteState.UNPAID, expiry = now - 5 * 60)
         whenever(wallet.checkMintQuote(quoteId)).thenReturn(minutesAgo)
-        assertEquals(SwapStatus.UNKNOWN, settle(customersMint = { null }))
+        assertEquals(EcashStatus.UNKNOWN, settle(customersMint = { null }))
 
         val yesterday = quote(QuoteState.UNPAID, expiry = now - 24 * 60 * 60)
         whenever(wallet.checkMintQuote(quoteId)).thenReturn(yesterday)
-        assertEquals(SwapStatus.NOT_SENT, settle(customersMint = { null }))
+        assertEquals(EcashStatus.NOT_SENT, settle(customersMint = { null }))
     }
 
     private suspend fun settle(customersMint: suspend () -> QuoteState?) =

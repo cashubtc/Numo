@@ -222,7 +222,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                             entry.lightningInvoice != null && entry.lightningMintUrl != null
                         when {
                             // It may already be paid, which checkout has to find out online first
-                            entry.cardPaymentReviewRequired || entry.unfinishedSwap() != null ->
+                            entry.cardPaymentReviewRequired || entry.isWaitingForEcash() ->
                                 if (offline) OfflineExplainerActivity.start(this) else resumePendingPayment(entry)
                             // Entries without Lightning, Nostr, or a saved card attempt cannot
                             // resume without creating a new invoice, so just show details.
@@ -555,7 +555,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
      * ([PaymentHistoryEntry.cardPaymentReviewRequired]). Numo sets that flag before Stripe
      * confirms a charge and clears it once the attempt settles or is discarded, so only
      * attempts whose outcome could not be confirmed stay pending until checked at Stripe.
-     * The same goes for a sale waiting for a swap: the customer may already have paid it.
+     * The same goes for a sale waiting for ecash: the customer may already have paid it.
      */
     private fun expireStaleBtcPayEntries() {
         val appContext = applicationContext
@@ -566,7 +566,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
         var modified = false
         history.forEachIndexed { index, entry ->
             if (entry.isPending() && !entry.cardPaymentReviewRequired &&
-                entry.unfinishedSwap() == null && (
+                !entry.isWaitingForEcash() && (
                 // Ark addresses can still receive funds after quote expiry.
                 // Keep their pending entries resumable so late payments can be claimed.
                 (entry.date.time < cutoff && entry.arkoorQuoteId == null) ||
@@ -683,10 +683,14 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
 
             if (index >= 0) {
                 val existing = history[index]
+                // The request the ecash was sent for: checkout may have been reopened without one
+                val redemption = existing.unfinishedRedemption()
+                    ?.takeIf { paymentType == PaymentHistoryEntry.TYPE_CASHU }
                 val updated = existing.copy(
                     token = token,
                     mintUrl = mintUrl ?: existing.mintUrl,
-                    paymentRequest = paymentRequest ?: existing.paymentRequest,
+                    paymentRequest = redemption?.paymentRequest ?: paymentRequest
+                        ?: existing.paymentRequest,
                     cardPaymentIntentId = if (paymentType == PaymentHistoryEntry.TYPE_CARD) {
                         paymentRequest ?: existing.cardPaymentIntentId
                     } else {
@@ -703,6 +707,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                     btcPayInvoiceId = btcPayInvoiceId ?: existing.btcPayInvoiceId,
                     // A swap that failed before the sale was paid another way says nothing about it
                     swapToLightningMintJson = existing.swapToLightningMintJson.takeIf { paidBySwap },
+                    redemptionJson = null,
                     paidAt = Date(),
                 )
                 history[index] = updated
@@ -804,7 +809,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
 
         /**
          * Saves a swap on its sale synchronously, before any of the customer's ecash is sent.
-         * Returns false when it wasn't saved, also because the sale already waits for a swap:
+         * Returns false when it wasn't saved, also because the sale already waits for ecash:
          * replacing that record would lose track of the first payment.
          */
         @JvmStatic
@@ -812,17 +817,30 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
             context: Context,
             paymentId: String,
             swap: PaymentHistoryEntry.Companion.SwapToLightningMintFrame,
-        ): Boolean = updatePendingSwap(context, paymentId) { sale ->
-            if (sale.unfinishedSwap() != null) null
+        ): Boolean = updatePendingEcash(context, paymentId) { sale ->
+            if (sale.isWaitingForEcash()) null
             else sale.copy(swapToLightningMintJson = Gson().toJson(swap))
         }
 
-        /** Forgets a swap that sent nothing, so its sale can be paid again. */
+        /** Like [savePendingSwap], for ecash from one of our own mints. */
         @JvmStatic
-        fun clearPendingSwap(context: Context, paymentId: String): Boolean =
-            updatePendingSwap(context, paymentId) { it.copy(swapToLightningMintJson = null) }
+        fun savePendingRedemption(
+            context: Context,
+            paymentId: String,
+            redemption: PaymentHistoryEntry.Companion.RedemptionFrame,
+        ): Boolean = updatePendingEcash(context, paymentId) { sale ->
+            if (sale.isWaitingForEcash()) null
+            else sale.copy(redemptionJson = Gson().toJson(redemption))
+        }
 
-        private fun updatePendingSwap(
+        /** Forgets ecash that never left the customer, so its sale can be paid again. */
+        @JvmStatic
+        fun clearPendingEcash(context: Context, paymentId: String): Boolean =
+            updatePendingEcash(context, paymentId) {
+                it.copy(swapToLightningMintJson = null, redemptionJson = null)
+            }
+
+        private fun updatePendingEcash(
             context: Context,
             paymentId: String,
             update: (PaymentHistoryEntry) -> PaymentHistoryEntry?,

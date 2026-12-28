@@ -202,6 +202,7 @@ class NostrPaymentHandler(
             paymentUnit,
             paymentRequestId,
             pendingPaymentId,
+            paymentRequestBech32,
         ).also { it.start() }
 
         Log.d(TAG, "Nostr payment listener started")

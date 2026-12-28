@@ -759,8 +759,11 @@ class PaymentsHistoryActivityTest {
     }
 
     @Test
-    fun `an old sale waiting for a swap stays pending, as it may be paid already`() {
-        val waiting = pendingSale().also { PaymentsHistoryActivity.savePendingSwap(context, it, swap) }
+    fun `an old sale waiting for ecash stays pending, as it may be paid already`() {
+        val waitingForSwap = pendingSale().also { PaymentsHistoryActivity.savePendingSwap(context, it, swap) }
+        val redemption = PaymentHistoryEntry.Companion.RedemptionFrame("id", "https://our.mint", "cashuB")
+        val waiting = pendingSale()
+            .also { PaymentsHistoryActivity.savePendingRedemption(context, it, redemption) }
         val unpaid = pendingSale()
         val threeHoursAgo = java.util.Date(java.util.Date().time - 3 * 60 * 60 * 1000L)
         val aged = PaymentsHistoryActivity.getPaymentHistory(context).map { it.copy(date = threeHoursAgo) }
@@ -769,7 +772,9 @@ class PaymentsHistoryActivityTest {
 
         val controller = Robolectric.buildActivity(PaymentsHistoryActivity::class.java).setup()
 
-        assertTrue(PaymentsHistoryActivity.getPaymentEntryById(context, waiting)?.isPending() == true)
+        for (id in listOf(waitingForSwap, waiting)) {
+            assertTrue(PaymentsHistoryActivity.getPaymentEntryById(context, id)?.isWaitingForEcash() == true)
+        }
         assertTrue(PaymentsHistoryActivity.getPaymentEntryById(context, unpaid)?.isExpired() == true)
         controller.pause().stop().destroy()
     }

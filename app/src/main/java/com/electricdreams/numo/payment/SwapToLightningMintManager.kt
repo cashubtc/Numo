@@ -2,7 +2,6 @@ package com.electricdreams.numo.payment
 
 import android.util.Log
 import com.electricdreams.numo.core.cashu.CashuWalletManager
-import com.electricdreams.numo.core.cashu.WalletState
 import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
 import com.electricdreams.numo.core.dev.WalletLogger
 import com.electricdreams.numo.core.update.withPaymentOperation
@@ -12,13 +11,10 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.cashudevkit.MeltConfirmOptions
 import org.cashudevkit.MeltQuote
@@ -26,8 +22,6 @@ import org.cashudevkit.MintQuote
 import org.cashudevkit.MintUrl
 import org.cashudevkit.QuoteState
 import org.cashudevkit.WalletInterface
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import org.cashudevkit.Amount as CdkAmount
 
 /**
@@ -45,7 +39,7 @@ import org.cashudevkit.Amount as CdkAmount
  * 7. Collect the payment on the Lightning mint once it reports the invoice as paid.
  *
  * The swap is saved on its sale right before step 6. From then on the customer's ecash may be
- * gone, so the sale takes no other payment until [settlePendingSwap] knows how the swap ended.
+ * gone, so the sale takes no other payment until [UnconfirmedEcash] knows how the swap ended.
  */
 object SwapToLightningMintManager {
 
@@ -59,17 +53,8 @@ object SwapToLightningMintManager {
 
     /** How long past its expiry an unpaid invoice counts as certain not to be paid. */
     private const val EXPIRY_MARGIN_S = 60 * 60L
-    private const val WALLET_WAIT_MS = 10_000L
     private const val QUOTE_CHECK_TIMEOUT_MS = 15_000L
     private const val MAX_QUOTE_BYTES = 64 * 1024L
-
-    /** For one sale, sending ecash and finding out what became of it never overlap. */
-    private val saleLocks = ConcurrentHashMap<String, Mutex>()
-    private fun lockOf(saleId: String?) = saleLocks.getOrPut(saleId.orEmpty()) { Mutex() }
-
-    private val httpClient by lazy {
-        OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build()
-    }
 
     /**
      * Result of attempting to swap a payment from an unknown mint.
@@ -83,20 +68,8 @@ object SwapToLightningMintManager {
         /** Nothing was sent, so the customer still has their ecash and can pay again. */
         data class Failure(val errorMessage: String) : SwapResult()
 
-        /** The ecash may have been sent but hasn't arrived. [settlePendingSwap] finds out later. */
+        /** The ecash may have been sent but hasn't arrived. [UnconfirmedEcash] finds out later. */
         data class Unconfirmed(val errorMessage: String) : SwapResult()
-    }
-
-    /** How a swap ended, once the customer's ecash may have been sent. */
-    enum class SwapStatus {
-        /** The payment is in the merchant's wallet. */
-        ARRIVED,
-
-        /** No ecash was sent, or it can't arrive any more. */
-        NOT_SENT,
-
-        /** The ecash is on its way, or a mint that would know can't be asked. */
-        UNKNOWN,
     }
 
     /**
@@ -105,12 +78,15 @@ object SwapToLightningMintManager {
      *
      * [isWanted] is asked on the main thread right before any ecash is sent. A checkout that was
      * closed answers no: its sale may be open again, asking for a new payment.
+     *
+     * [paymentRequest] is the Cashu request the customer pays, for the sale's records.
      */
     data class PaymentContext @JvmOverloads constructor(
         val paymentId: String?,
         val amountSats: Long,
         val unit: String? = null,
         val isWanted: () -> Boolean = { true },
+        val paymentRequest: String? = null,
     )
 
     /**
@@ -148,9 +124,9 @@ object SwapToLightningMintManager {
 
         val saleId = paymentContext.paymentId
         if (saleId != null &&
-            PaymentsHistoryActivity.getPaymentEntryById(appContext, saleId)?.unfinishedSwap() != null
+            PaymentsHistoryActivity.getPaymentEntryById(appContext, saleId)?.isWaitingForEcash() == true
         ) {
-            Log.w(TAG, "swapFromUnknownMint: sale $saleId is still waiting for an earlier swap")
+            Log.w(TAG, "swapFromUnknownMint: sale $saleId is still waiting for an earlier payment")
             return@withPaymentOperation SwapResult.Unconfirmed("An earlier payment is still unconfirmed")
         }
 
@@ -343,7 +319,7 @@ object SwapToLightningMintManager {
             lightningMintUrl = lightningMintUrl,
             lightningQuoteId = finalMintQuote.id,
         )
-        lockOf(saleId).withLock {
+        UnconfirmedEcash.lockOf(saleId).withLock {
             val problem = try {
                 sendEcash(appContext, paymentContext, swap, tempWallet, proofs, quoteAmount)
             } catch (notSent: EcashNotSentException) {
@@ -363,15 +339,15 @@ object SwapToLightningMintManager {
                 settle(swap, lightningWallet)
             }
             when (status) {
-                SwapStatus.ARRIVED -> {
+                EcashStatus.ARRIVED -> {
                     Log.d(TAG, "Swap for sale $saleId arrived on $lightningMintUrl")
                     SwapResult.Success(lightningMintUrl = lightningMintUrl, amountSats = expectedAmount)
                 }
-                SwapStatus.NOT_SENT -> {
-                    forgetSwap(appContext, saleId)
+                EcashStatus.NOT_SENT -> {
+                    UnconfirmedEcash.forget(appContext, saleId)
                     SwapResult.Failure(problem ?: "The payment did not go through")
                 }
-                SwapStatus.UNKNOWN -> {
+                EcashStatus.UNKNOWN -> {
                     Log.w(TAG, "Swap for sale $saleId is unconfirmed: ${problem ?: "not arrived yet"}")
                     SwapResult.Unconfirmed(problem ?: "The payment has not arrived yet")
                 }
@@ -428,44 +404,6 @@ object SwapToLightningMintManager {
         }
     }
 
-    private suspend fun forgetSwap(appContext: android.content.Context, saleId: String?) {
-        if (saleId == null) return
-        withContext(Dispatchers.Main) { PaymentsHistoryActivity.clearPendingSwap(appContext, saleId) }
-    }
-
-    /**
-     * Finds out how the swap that sale [saleId] is waiting for ended, and collects the payment if
-     * it arrived; completing the sale is up to the caller. When nothing was sent, the swap is
-     * removed from the sale so it can be paid again.
-     */
-    suspend fun settlePendingSwap(
-        appContext: android.content.Context,
-        saleId: String,
-    ): SwapStatus = withPaymentOperation(Dispatchers.IO) {
-        // A swap that is still being sent has to finish first, or it could look like it never was.
-        lockOf(saleId).withLock {
-            val sale = PaymentsHistoryActivity.getPaymentEntryById(appContext, saleId)
-            val swap = sale?.unfinishedSwap() ?: return@withPaymentOperation SwapStatus.NOT_SENT
-            val status = try {
-                // Right after the app starts, the wallet may still be loading.
-                withTimeoutOrNull(WALLET_WAIT_MS) {
-                    CashuWalletManager.walletState.first { it == WalletState.READY }
-                }
-                val unit = CashuWalletManager.getCurrencyUnit(sale.getUnit())
-                val wallet = CashuWalletManager.getWallet()?.getWallet(MintUrl(swap.lightningMintUrl), unit)
-                if (wallet == null) SwapStatus.UNKNOWN else settle(swap, wallet)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (t: Throwable) {
-                Log.w(TAG, "Could not check the swap for sale $saleId", t)
-                SwapStatus.UNKNOWN
-            }
-            Log.d(TAG, "settlePendingSwap: sale $saleId is $status")
-            if (status == SwapStatus.NOT_SENT) forgetSwap(appContext, saleId)
-            status
-        }
-    }
-
     /**
      * Asks both mints how [swap] ended. The receiving mint decides whether the payment arrived.
      * Only the customer's own mint saying the ecash was never sent, or an invoice that expired
@@ -475,17 +413,17 @@ object SwapToLightningMintManager {
         swap: PaymentHistoryEntry.Companion.SwapToLightningMintFrame,
         lightningWallet: WalletInterface,
         askCustomersMint: suspend () -> QuoteState? = { sendState(swap) },
-    ): SwapStatus {
+    ): EcashStatus {
         val quoteId = swap.lightningQuoteId
         receivedStatus(swap, lightningWallet, checkQuote { lightningWallet.checkMintQuote(quoteId) })
             ?.let { return it }
 
-        if (askCustomersMint() == QuoteState.UNPAID) return SwapStatus.NOT_SENT
+        if (askCustomersMint() == QuoteState.UNPAID) return EcashStatus.NOT_SENT
 
         val quote = checkQuote { checkLightningMintQuoteWithRetry(lightningWallet, quoteId) }
         receivedStatus(swap, lightningWallet, quote)?.let { return it }
 
-        return if (quote != null && isLongExpired(quote)) SwapStatus.NOT_SENT else SwapStatus.UNKNOWN
+        return if (quote != null && isLongExpired(quote)) EcashStatus.NOT_SENT else EcashStatus.UNKNOWN
     }
 
     /** What the receiving mint's [quote] settles: null while it hasn't seen the payment. */
@@ -493,11 +431,11 @@ object SwapToLightningMintManager {
         swap: PaymentHistoryEntry.Companion.SwapToLightningMintFrame,
         lightningWallet: WalletInterface,
         quote: MintQuote?,
-    ): SwapStatus? = when (quote?.state) {
-        QuoteState.ISSUED -> SwapStatus.ARRIVED
+    ): EcashStatus? = when (quote?.state) {
+        QuoteState.ISSUED -> EcashStatus.ARRIVED
         // It is here, so asking the customer again is out of the question, collected or not.
         QuoteState.PAID ->
-            if (collect(swap, lightningWallet)) SwapStatus.ARRIVED else SwapStatus.UNKNOWN
+            if (collect(swap, lightningWallet)) EcashStatus.ARRIVED else EcashStatus.UNKNOWN
         else -> null
     }
 
@@ -550,7 +488,8 @@ object SwapToLightningMintManager {
                 .addPathSegments("v1/melt/quote/bolt11")
                 .addPathSegment(swap.meltQuoteId)
                 .build()
-            httpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            val request = Request.Builder().url(url).build()
+            UnconfirmedEcash.mintClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@withContext null
                 val body = response.peekBody(MAX_QUOTE_BYTES).string()
                 val state = JsonParser.parseString(body).asJsonObject.get("state")?.asString

@@ -145,6 +145,13 @@ data class PaymentHistoryEntry(
      */
     @SerializedName("paidAt")
     val paidAt: Date? = null,
+
+    /**
+     * Ecash Numo has started to redeem for this sale, until it is known whether it arrived. A
+     * [RedemptionFrame] serialized as JSON.
+     */
+    @SerializedName("redemptionJson")
+    val redemptionJson: String? = null,
 ) : HistoryEntry {
 
     /** Migrate requests saved by the first Arkoor-only build. */
@@ -260,15 +267,22 @@ data class PaymentHistoryEntry(
      */
     fun getSwapLightningQuoteId(): String? = swap()?.lightningQuoteId
 
-    /**
-     * The swap this sale is still waiting for. The customer's ecash may already have been sent,
-     * so the sale can't ask for another payment until the swap is settled.
-     */
+    /** The customer may have paid already, so the sale can't ask for another payment yet. */
+    fun isWaitingForEcash(): Boolean = unfinishedSwap() != null || unfinishedRedemption() != null
+
+    /** The swap of ecash from an unknown mint that this sale is still waiting for. */
     fun unfinishedSwap(): SwapToLightningMintFrame? = if (isPending()) swap() else null
 
-    private fun swap(): SwapToLightningMintFrame? = swapToLightningMintJson?.let { json ->
+    /** The redemption of ecash from one of our own mints that this sale is still waiting for. */
+    fun unfinishedRedemption(): RedemptionFrame? =
+        if (isPending()) frame(redemptionJson, RedemptionFrame::class.java) else null
+
+    private fun swap(): SwapToLightningMintFrame? =
+        frame(swapToLightningMintJson, SwapToLightningMintFrame::class.java)
+
+    private fun <T> frame(json: String?, type: Class<T>): T? = json?.let {
         try {
-            com.google.gson.Gson().fromJson(json, SwapToLightningMintFrame::class.java)
+            com.google.gson.Gson().fromJson(it, type)
         } catch (e: Exception) {
             null
         }
@@ -315,6 +329,17 @@ data class PaymentHistoryEntry(
             val meltQuoteId: String,
             val lightningMintUrl: String,
             val lightningQuoteId: String,
+        )
+
+        /**
+         * Ecash from one of our own mints, with what the sale records once it has arrived. [id]
+         * marks the wallet's own record of the redemption, which tells how it ended.
+         */
+        data class RedemptionFrame(
+            val id: String,
+            val mintUrl: String,
+            val token: String,
+            val paymentRequest: String? = null,
         )
 
         /**

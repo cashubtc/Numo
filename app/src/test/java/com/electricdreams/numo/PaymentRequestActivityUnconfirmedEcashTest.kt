@@ -9,19 +9,22 @@ import android.widget.TextView
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.cashu.WalletState
 import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
+import com.electricdreams.numo.core.network.ConnectivityMonitor
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
 import com.electricdreams.numo.feature.history.PaymentsHistoryActivity
 import com.electricdreams.numo.feature.history.TransactionDetailActivity
 import com.electricdreams.numo.payment.PaymentIntentFactory
+import com.electricdreams.numo.payment.PaymentWebhookDispatcher
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.cashudevkit.Amount
-import org.cashudevkit.CurrencyUnit
 import org.cashudevkit.MintQuote
-import org.cashudevkit.MintUrl
 import org.cashudevkit.Proof
+import org.cashudevkit.PublicKey
 import org.cashudevkit.QuoteState
+import org.cashudevkit.Transaction
+import org.cashudevkit.TransactionStatus
 import org.cashudevkit.Wallet
 import org.cashudevkit.WalletRepository
 import org.junit.After
@@ -36,6 +39,9 @@ import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -43,10 +49,11 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 import org.robolectric.util.ReflectionHelpers
 import java.io.IOException
 
-/** A customer whose ecash was sent but hasn't arrived must never be asked to pay again. */
+/** A customer whose ecash may have been sent must never be asked to pay again. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class PaymentRequestActivityUnconfirmedEcashTest {
@@ -55,6 +62,8 @@ class PaymentRequestActivityUnconfirmedEcashTest {
     private val wallet = mock<Wallet>()
     private val walletState: MutableStateFlow<WalletState> =
         ReflectionHelpers.getStaticField(CashuWalletManager::class.java, "_walletState")
+    private val withdrawals = mock<AutoWithdrawManager>()
+    private val webhooks = mock<PaymentWebhookDispatcher>()
     private lateinit var saleId: String
     private val opened = mutableListOf<ActivityController<PaymentRequestActivity>>()
 
@@ -64,7 +73,8 @@ class PaymentRequestActivityUnconfirmedEcashTest {
         whenever(repository.getWalletBlocking()).thenReturn(wallet)
         ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", repository)
         walletState.value = WalletState.READY
-        ReflectionHelpers.setStaticField(AutoWithdrawManager::class.java, "instance", mock<AutoWithdrawManager>())
+        ReflectionHelpers.setStaticField(AutoWithdrawManager::class.java, "instance", withdrawals)
+        ReflectionHelpers.setStaticField(PaymentWebhookDispatcher::class.java, "instance", webhooks)
         saleId = PaymentsHistoryActivity.addPendingPayment(
             context = context, amount = 100L, entryUnit = "sat", enteredAmount = 100L,
             bitcoinPrice = null, paymentRequest = null, formattedAmount = "100 sat",
@@ -86,6 +96,8 @@ class PaymentRequestActivityUnconfirmedEcashTest {
         ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", null)
         walletState.value = WalletState.UNINITIALIZED
         ReflectionHelpers.setStaticField(AutoWithdrawManager::class.java, "instance", null)
+        ReflectionHelpers.setStaticField(PaymentWebhookDispatcher::class.java, "instance", null)
+        ReflectionHelpers.setStaticField(ConnectivityMonitor::class.java, "instance", null)
     }
 
     @Test
@@ -154,6 +166,26 @@ class PaymentRequestActivityUnconfirmedEcashTest {
     }
 
     @Test
+    fun `offline, the note about paying later gives way to the one about this payment`() {
+        val monitor = mock<ConnectivityMonitor>()
+        whenever(monitor.isOnline).thenReturn(MutableStateFlow(false))
+        whenever(monitor.isOnlineNow()).thenReturn(false)
+        ReflectionHelpers.setStaticField(ConnectivityMonitor::class.java, "instance", monitor)
+        ourMintIsDown()
+        val checkout = reopen().get()
+        awaitCheck(checkout)
+        val note = checkout.findViewById<TextView>(R.id.payment_status_text)
+        ReflectionHelpers.setField(checkout, "isEcashUnconfirmed", false)
+        ReflectionHelpers.callInstanceMethod<Any?>(checkout, "showWaitingStatus")
+        assertEquals(context.getString(R.string.payment_request_offline_note), note.text.toString())
+
+        ReflectionHelpers.callInstanceMethod<Any?>(checkout, "onEcashUnconfirmed")
+
+        assertLocked(checkout)
+        assertEquals(View.GONE, note.visibility)
+    }
+
+    @Test
     fun `checkout rebuilt by the system comes back to the same sale`() {
         ourMintIsDown()
         val before = reopen()
@@ -199,6 +231,152 @@ class PaymentRequestActivityUnconfirmedEcashTest {
         assertNull(ReflectionHelpers.getField<Any?>(checkout, "nostrHandler"))
     }
 
+    @Test
+    fun `ecash from our own mint completes the sale as if it had never been late`() {
+        saleWaitsForOurOwnEcash(TransactionStatus.COMPLETED)
+
+        val checkout = reopen().get()
+        awaitCheck(checkout)
+
+        assertPaidWithOurOwnEcash()
+        assertEquals(Activity.RESULT_OK, shadowOf(checkout).resultCode)
+        verify(webhooks).dispatchPaymentReceived(any<PaymentHistoryEntry>())
+    }
+
+    @Test
+    fun `while our own mint can't be asked checkout is locked too`() {
+        saleWaitsForOurOwnEcash(TransactionStatus.PENDING)
+
+        val checkout = reopen().get()
+        awaitCheck(checkout)
+
+        assertLocked(checkout)
+        assertNotNull(sale().unfinishedRedemption())
+    }
+
+    @Test
+    fun `ecash the wallet never sent gives the customer a fresh checkout`() {
+        saleWaitsForOurOwnEcash(null)
+
+        val checkout = reopen().get()
+        awaitCheck(checkout)
+
+        assertFalse(sale().isWaitingForEcash())
+        val next = shadowOf(checkout).nextStartedActivity
+        assertEquals(PaymentRequestActivity::class.java.name, next?.component?.className)
+        assertEquals(saleId, next?.getStringExtra(PaymentRequestActivity.EXTRA_RESUME_PAYMENT_ID))
+    }
+
+    @Test
+    fun `ecash that arrives after checkout was closed still pays the sale, once`() {
+        saleWaitsForOurOwnEcash(TransactionStatus.PENDING)
+        val checkout = reopen().get()
+        awaitCheck(checkout)
+        close(checkout)
+
+        ecashArrives(checkout, PAYLOAD)
+        ecashArrives(checkout, PAYLOAD)
+
+        assertPaidWithOurOwnEcash()
+        verify(webhooks, times(1)).dispatchPaymentReceived(any<PaymentHistoryEntry>())
+        verify(withdrawals, times(1)).onPaymentReceived(PAYLOAD, OUR_MINT)
+        assertEquals(
+            context.getString(R.string.transaction_detail_type_payment_received),
+            ShadowToast.getTextOfLatestToast(),
+        )
+    }
+
+    @Test
+    fun `a swap that arrives after checkout was closed still pays the sale`() {
+        ourMintIsDown()
+        val checkout = reopen().get()
+        awaitCheck(checkout)
+        close(checkout)
+
+        ecashArrives(checkout, "")
+
+        assertTrue(sale().isCompleted())
+        assertEquals(PaymentHistoryEntry.TYPE_LIGHTNING, sale().paymentType)
+        assertEquals(OUR_MINT, sale().mintUrl)
+        assertEquals("swap-quote", sale().getSwapLightningQuoteId())
+        verify(webhooks).dispatchPaymentReceived(any<PaymentHistoryEntry>())
+        verify(withdrawals).onPaymentReceived("", OUR_MINT)
+    }
+
+    @Test
+    fun `the sale opened again shows what its closed checkout recorded`() {
+        saleWaitsForOurOwnEcash(TransactionStatus.PENDING)
+        val first = reopen().get()
+        awaitCheck(first)
+        close(first)
+        val second = reopen().get()
+        awaitCheck(second)
+
+        ecashArrives(first, PAYLOAD)
+        checkButton(second).performClick()
+        awaitCheck(second)
+
+        val shown = shadowOf(second).nextStartedActivity
+        assertEquals(TransactionDetailActivity::class.java.name, shown?.component?.className)
+        assertTrue(second.isFinishing)
+        verify(webhooks, times(1)).dispatchPaymentReceived(any<PaymentHistoryEntry>())
+    }
+
+    @Test
+    fun `ecash for a sale that was deleted isn't announced as a payment`() {
+        saleWaitsForOurOwnEcash(TransactionStatus.PENDING)
+        val checkout = reopen().get()
+        awaitCheck(checkout)
+        close(checkout)
+        PaymentsHistoryActivity.deletePayment(context, saleId)
+
+        ecashArrives(checkout, PAYLOAD)
+
+        verify(webhooks, never()).dispatchPaymentReceived(any<PaymentHistoryEntry>())
+        verify(withdrawals, never()).onPaymentReceived(any(), anyOrNull())
+        assertNull(ShadowToast.getLatestToast())
+    }
+
+    @Test
+    fun `back online an unconfirmed payment is checked without a tap`() {
+        val online = MutableStateFlow(false)
+        val monitor = mock<ConnectivityMonitor>()
+        whenever(monitor.isOnline).thenReturn(online)
+        ReflectionHelpers.setStaticField(ConnectivityMonitor::class.java, "instance", monitor)
+        saleWaitsForOurOwnEcash(TransactionStatus.PENDING)
+        val checkout = reopen().get()
+        awaitCheck(checkout)
+        assertLocked(checkout)
+
+        walletRecords(TransactionStatus.COMPLETED)
+        online.value = true
+        awaitCheck(checkout)
+
+        assertPaidWithOurOwnEcash()
+    }
+
+    @Test
+    fun `checkout rebuilt while a scanned payment is on its way comes back to the same sale`() {
+        ourMintIsDown()
+        val checkout = reopen()
+        awaitCheck(checkout.get())
+        // As when a wallet pays over Nostr: nothing on this screen shows it yet
+        ReflectionHelpers.setField(checkout.get(), "isEcashUnconfirmed", false)
+
+        assertEquals(saleId, Bundle().also { checkout.saveInstanceState(it) }.getString("sale_id"))
+    }
+
+    private fun assertPaidWithOurOwnEcash() {
+        val sale = sale()
+        assertTrue(sale.isCompleted())
+        assertEquals(PaymentHistoryEntry.TYPE_CASHU, sale.paymentType)
+        assertEquals(PAYLOAD, sale.token)
+        assertEquals(OUR_MINT, sale.mintUrl)
+        assertEquals("creqA", sale.paymentRequest)
+        assertNull(sale.redemptionJson)
+        assertNotNull(sale.paidAt)
+    }
+
     private fun assertLocked(checkout: PaymentRequestActivity) {
         assertEquals(View.INVISIBLE, checkout.findViewById<View>(R.id.qr_card).visibility)
         assertEquals(View.INVISIBLE, checkout.findViewById<View>(R.id.tap_to_pay_hint).visibility)
@@ -210,6 +388,39 @@ class PaymentRequestActivityUnconfirmedEcashTest {
         assertEquals(context.getString(R.string.payment_request_payment_unconfirmed), message.text.toString())
         assertEquals("cut short with large text", Int.MAX_VALUE, message.maxLines)
     }
+
+    /** The sale waits for ecash from our own mint, and the wallet has [status] on record for it. */
+    private fun saleWaitsForOurOwnEcash(status: TransactionStatus?) {
+        PaymentsHistoryActivity.clearPendingEcash(context, saleId)
+        assertTrue(
+            PaymentsHistoryActivity.savePendingRedemption(
+                context, saleId,
+                PaymentHistoryEntry.Companion.RedemptionFrame("ours", UNREACHABLE_MINT, PAYLOAD, "creqA"),
+            ),
+        )
+        walletRecords(status)
+    }
+
+    private fun walletRecords(status: TransactionStatus?) = kotlinx.coroutines.runBlocking {
+        val record = mock<Transaction>()
+        whenever(record.metadata).thenReturn(mapOf("numo_redemption" to "ours"))
+        whenever(record.status).thenReturn(status)
+        whenever(record.ys).thenReturn(listOf(PublicKey("y")))
+        whenever(wallet.listTransactions(any())).thenReturn(if (status == null) emptyList() else listOf(record))
+        Unit
+    }
+
+    /** As the redemption does that this checkout started before it was closed */
+    private fun ecashArrives(checkout: PaymentRequestActivity, token: String) {
+        ReflectionHelpers.callInstanceMethod<Any?>(
+            checkout, "handleEcashReceived",
+            ReflectionHelpers.ClassParameter.from(String::class.java, token),
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun close(checkout: PaymentRequestActivity) = checkout.onBackPressed()
 
     private fun checkButton(checkout: PaymentRequestActivity): MaterialButton =
         checkout.findViewById(R.id.card_pay_button)
@@ -250,9 +461,13 @@ class PaymentRequestActivityUnconfirmedEcashTest {
     }
 
     private fun WalletRepository.getWalletBlocking(): Wallet? =
-        kotlinx.coroutines.runBlocking { getWallet(MintUrl(OUR_MINT), CurrencyUnit.Sat) }
+        kotlinx.coroutines.runBlocking { getWallet(any(), any()) }
 
     companion object {
         private const val OUR_MINT = "https://our.mint"
+
+        /** Refuses every connection at once */
+        private const val UNREACHABLE_MINT = "http://127.0.0.1:1"
+        private const val PAYLOAD = """{"mint":"$OUR_MINT","unit":"sat","proofs":[]}"""
     }
 }
