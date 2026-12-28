@@ -7,10 +7,15 @@ import com.electricdreams.numo.core.dev.WalletLogger
 import com.electricdreams.numo.core.update.withPaymentOperation
 import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.feature.history.PaymentsHistoryActivity
+import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import org.cashudevkit.FinalizedMelt
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
 import org.cashudevkit.MeltConfirmOptions
 import org.cashudevkit.MeltQuote
 import org.cashudevkit.MintQuote
@@ -31,10 +36,10 @@ import org.cashudevkit.Amount as CdkAmount
  * 4. Request a melt quote from the unknown mint to pay that Lightning invoice.
  * 5. Enforce a maximum fee reserve of 5% of the quote amount.
  * 6. Execute the melt and fetch the final melt quote state.
- * 7. Verify that the payment preimage returned by the unknown mint hashes
- *    to the payment hash encoded in the BOLT11 invoice.
- * 8. Rely on the existing LightningMintHandler flow to mint proofs on the
- *    Lightning mint once the invoice is paid.
+ * 7. Collect the payment on the Lightning mint once it reports the invoice as paid.
+ *
+ * The swap is saved on its sale right before step 6. From then on the customer's ecash may be
+ * gone, so the sale takes no other payment until [UnconfirmedEcash] knows how the swap ended.
  */
 object SwapToLightningMintManager {
 
@@ -46,6 +51,11 @@ object SwapToLightningMintManager {
     private const val LIGHTNING_QUOTE_MAX_ATTEMPTS = 5
     private const val LIGHTNING_QUOTE_RETRY_DELAY_MS = 1_000L
 
+    /** How long past its expiry an unpaid invoice counts as certain not to be paid. */
+    private const val EXPIRY_MARGIN_S = 60 * 60L
+    private const val QUOTE_CHECK_TIMEOUT_MS = 15_000L
+    private const val MAX_QUOTE_BYTES = 64 * 1024L
+
     /**
      * Result of attempting to swap a payment from an unknown mint.
      */
@@ -55,17 +65,28 @@ object SwapToLightningMintManager {
             val amountSats: Long
         ) : SwapResult()
 
+        /** Nothing was sent, so the customer still has their ecash and can pay again. */
         data class Failure(val errorMessage: String) : SwapResult()
+
+        /** The ecash may have been sent but hasn't arrived. [UnconfirmedEcash] finds out later. */
+        data class Unconfirmed(val errorMessage: String) : SwapResult()
     }
 
     /**
      * Lightweight appContext for a POS payment used to associate Lightning
      * invoices and quotes with the payment history entry.
+     *
+     * [isWanted] is asked on the main thread right before any ecash is sent. A checkout that was
+     * closed answers no: its sale may be open again, asking for a new payment.
+     *
+     * [paymentRequest] is the Cashu request the customer pays, for the sale's records.
      */
-    data class PaymentContext(
+    data class PaymentContext @JvmOverloads constructor(
         val paymentId: String?,
         val amountSats: Long,
         val unit: String? = null,
+        val isWanted: () -> Boolean = { true },
+        val paymentRequest: String? = null,
     )
 
     /**
@@ -100,6 +121,14 @@ object SwapToLightningMintManager {
                 "paymentContext.amountSats=${paymentContext.amountSats}, " +
                 "proofsCount=${proofs.size}"
         )
+
+        val saleId = paymentContext.paymentId
+        if (saleId != null &&
+            PaymentsHistoryActivity.getPaymentEntryById(appContext, saleId)?.isWaitingForEcash() == true
+        ) {
+            Log.w(TAG, "swapFromUnknownMint: sale $saleId is still waiting for an earlier payment")
+            return@withPaymentOperation SwapResult.Unconfirmed("An earlier payment is still unconfirmed")
+        }
 
         // 1) Create a temporary single-mint Wallet and receive the payer's
         //    token so that it holds the proofs we want to melt. This wallet
@@ -284,149 +313,192 @@ object SwapToLightningMintManager {
             return@withPaymentOperation SwapResult.Failure(msg)
         }
 
-        // 4) At this point we have:
-        //    - A Lightning mint quote (LightningMintInvoiceManager)
-        //    - An unknown-mint melt quote from the temporary wallet
-        //    We now record this as a SwapToLightningMint frame in
-        //    PaymentHistory so it can be inspected later.
-        if (paymentContext.paymentId != null) {
-            try {
-                val frame = PaymentHistoryEntry.Companion.SwapToLightningMintFrame(
-                    unknownMintUrl = unknownMintUrl,
-                    meltQuoteId = meltQuote.id,
-                    lightningMintUrl = lightningMintUrl,
-                    lightningQuoteId = finalMintQuote.id,
-                )
-                val frameJson = com.google.gson.Gson().toJson(frame)
+        val swap = PaymentHistoryEntry.Companion.SwapToLightningMintFrame(
+            unknownMintUrl = unknownMintUrl,
+            meltQuoteId = meltQuote.id,
+            lightningMintUrl = lightningMintUrl,
+            lightningQuoteId = finalMintQuote.id,
+        )
+        UnconfirmedEcash.lockOf(saleId).withLock {
+            val problem = try {
+                sendEcash(appContext, paymentContext, swap, tempWallet, proofs, quoteAmount)
+            } catch (notSent: EcashNotSentException) {
+                Log.e(TAG, "Swap stopped before sending any ecash", notSent)
+                return@withPaymentOperation SwapResult.Failure(notSent.message.orEmpty())
+            } finally {
+                try {
+                    tempWallet.close()
+                } catch (_: Throwable) {
+                }
+            }
 
-                PaymentsHistoryActivity
-                    .updatePendingWithLightningInfo(
-                        context = appContext,
-                        paymentId = paymentContext.paymentId,
-                        swapToLightningMintJson = frameJson,
-                    )
-            } catch (t: Throwable) {
-                Log.w(TAG, "Failed to store SwapToLightningMint frame for paymentId=${paymentContext.paymentId}", t)
+            // A mint that just confirmed sending the ecash doesn't have to be asked again.
+            val status = if (problem == null) {
+                settle(swap, lightningWallet) { QuoteState.PAID }
+            } else {
+                settle(swap, lightningWallet)
+            }
+            when (status) {
+                EcashStatus.ARRIVED -> {
+                    Log.d(TAG, "Swap for sale $saleId arrived on $lightningMintUrl")
+                    SwapResult.Success(lightningMintUrl = lightningMintUrl, amountSats = expectedAmount)
+                }
+                EcashStatus.NOT_SENT -> {
+                    UnconfirmedEcash.forget(appContext, saleId)
+                    SwapResult.Failure(problem ?: "The payment did not go through")
+                }
+                EcashStatus.UNKNOWN -> {
+                    Log.w(TAG, "Swap for sale $saleId is unconfirmed: ${problem ?: "not arrived yet"}")
+                    SwapResult.Unconfirmed(problem ?: "The payment has not arrived yet")
+                }
             }
         }
+    }
 
-        // 5) Execute melt on unknown mint using the temporary single-mint wallet.
-        val finalized: FinalizedMelt = try {
-            Log.d(
-                TAG,
-                "swapFromUnknownMint: executing melt on unknown mint: " +
-                    "meltQuoteId=${meltQuote.id}, proofsCount=${proofs.size}, totalMeltRequired=$totalMeltRequired"
-            )
-            
-            val prepared = tempWallet.prepareMeltProofs(meltQuote.id, proofs)
-            prepared.confirmWithOptions(MeltConfirmOptions (skipSwap = true))
+    /** Thrown while it is still certain that the customer kept their ecash. */
+    internal class EcashNotSentException(message: String, cause: Throwable? = null) :
+        Exception(message, cause)
+
+    /**
+     * Saves [swap] on its sale, then sends the customer's ecash. Whatever goes wrong while sending
+     * is returned rather than thrown, because the ecash may be gone all the same.
+     */
+    internal suspend fun sendEcash(
+        appContext: android.content.Context,
+        payment: PaymentContext,
+        swap: PaymentHistoryEntry.Companion.SwapToLightningMintFrame,
+        customerWallet: WalletInterface,
+        proofs: List<org.cashudevkit.Proof>,
+        amount: Long,
+    ): String? {
+        val prepared = try {
+            customerWallet.prepareMeltProofs(swap.meltQuoteId, proofs)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
-            val msg = "Melt execution failed on unknown mint: ${t.message}"
-            Log.e(TAG, msg, t)
-            return@withPaymentOperation SwapResult.Failure(msg)
-        } finally {
-            try {
-                tempWallet.close()
-            } catch (_: Throwable) {
-            }
+            throw EcashNotSentException("Could not prepare the ecash: ${t.message}", t)
         }
-
-        Log.d(TAG, "swapFromUnknownMint: melt result: state=${finalized.state}, feePaid=${finalized.feePaid.value}, preimage=${finalized.preimage}")
-
-        if (finalized.state != QuoteState.PAID) {
-            val msg = "Melt not paid on unknown mint: state=${finalized.state}"
-            Log.e(TAG, msg)
-            return@withPaymentOperation SwapResult.Failure(msg)
+        // On the main thread, like checkout's own updates of the sale, so none of them undoes this.
+        val saved = withContext(Dispatchers.Main) {
+            payment.isWanted() && (
+                payment.paymentId == null ||
+                    PaymentsHistoryActivity.savePendingSwap(appContext, payment.paymentId, swap)
+                )
         }
-        WalletLogger.log("OUT", quoteAmount, unknownMintUrl, "Melt successful during swap")
+        if (!saved) throw EcashNotSentException("The sale can't take this payment any more")
 
-        // 6) We no longer verify the preimage against the BOLT11 invoice
-        // payment hash here. The Lightning mint will only mint proofs if the
-        // invoice was actually paid, so a successful mint later implicitly
-        // confirms the payment. We rely on that instead of doing an explicit
-        // SHA-256(preimage) vs. payment_hash comparison.
-
-        // 7) Attempt to mint the Lightning mint quote so that the merchant
-        //    receives ecash on their Lightning mint. This is done
-        //    opportunistically as part of the swap flow; other components
-        //    (e.g. LightningMintHandler) may also mint the quote if they
-        //    were started from a separate Lightning-receive UI flow.
-        try {
-            Log.d(TAG, "Checking Lightning mint quote state for quoteId=${finalMintQuote.id}")
-            // Use checkMintQuote to verify quote is paid before minting
-            val checkedQuote = try {
-                checkLightningMintQuoteWithRetry(lightningWallet, finalMintQuote.id)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (checkError: Throwable) {
-                val msg = "Failed to check Lightning mint quote state for quoteId=${finalMintQuote.id}: ${checkError.message}"
-                Log.e(TAG, msg, checkError)
-                return@withPaymentOperation SwapResult.Failure(msg)
-            }
-            
-            Log.d(TAG, "Lightning mint quote state=${checkedQuote.state}")
-
-            when (checkedQuote.state) {
-                QuoteState.PAID -> {
-                    Log.d(TAG, "Lightning quote is PAID; attempting wallet.mint for quoteId=${finalMintQuote.id}")
-                    val mintedProofs = try {
-                        lightningWallet.mint(finalMintQuote.id, org.cashudevkit.SplitTarget.None, null)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (mintError: Throwable) {
-                        val msg = "Failed to mint proofs on Lightning mint for quoteId=${finalMintQuote.id}: ${mintError.message}"
-                        Log.e(TAG, msg, mintError)
-                        return@withPaymentOperation SwapResult.Failure(msg)
-                    }
-
-                    if (mintedProofs.isNotEmpty()) {
-                        val mintAmount = mintedProofs.map { it.amount.value.toLong() }.sum()
-                        WalletLogger.log("IN", mintAmount, lightningMintUrl, "Mint successful during swap")
-                    }
-
-                    if (mintedProofs.isEmpty()) {
-                        val msg = "Lightning mint returned no proofs for paid quoteId=${finalMintQuote.id}"
-                        Log.e(TAG, msg)
-                        return@withPaymentOperation SwapResult.Failure(msg)
-                    }
-
-                    Log.d(TAG, "Minted ${mintedProofs.size} proofs on Lightning mint as part of swap flow")
-                }
-                QuoteState.ISSUED -> {
-                    // Quote already issued/minted by another component (e.g. LightningMintHandler).
-                    // We consider this a success condition for the swap.
-                    Log.d(TAG, "Lightning mint quote already ISSUED; assuming proofs are available for quoteId=${finalMintQuote.id}")
-                }
-                else -> {
-                    val msg = "Lightning mint quote not paid after unknown-mint melt (state=${checkedQuote.state})"
-                    Log.w(TAG, msg)
-                    return@withPaymentOperation SwapResult.Failure(msg)
-                }
+        return try {
+            val finalized = prepared.confirmWithOptions(MeltConfirmOptions(skipSwap = true))
+            Log.d(TAG, "Melt result: state=${finalized.state}, feePaid=${finalized.feePaid.value}")
+            if (finalized.state == QuoteState.PAID) {
+                WalletLogger.log("OUT", amount, swap.unknownMintUrl, "Melt successful during swap")
+                null
+            } else {
+                "The customer's mint reports ${finalized.state}"
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
-            val msg = "Error while finalizing Lightning mint quote after swap: ${t.message}"
-            Log.w(TAG, msg, t)
-            return@withPaymentOperation SwapResult.Failure(msg)
+            Log.e(TAG, "Sending the ecash failed or its result was lost", t)
+            t.message ?: t.javaClass.simpleName
         }
+    }
 
-        // At this point, we know the unknown mint has paid the exact invoice
-        // we generated from our Lightning mint. The LightningMintHandler is
-        // responsible for monitoring the quote and minting proofs. From the
-        // POS perspective, we can treat the swap as successful and rely on
-        // the Lightning flow to finalize balances.
+    /**
+     * Asks both mints how [swap] ended. The receiving mint decides whether the payment arrived.
+     * Only the customer's own mint saying the ecash was never sent, or an invoice that expired
+     * unpaid, counts as not sent. No answer is no proof either way.
+     */
+    internal suspend fun settle(
+        swap: PaymentHistoryEntry.Companion.SwapToLightningMintFrame,
+        lightningWallet: WalletInterface,
+        askCustomersMint: suspend () -> QuoteState? = { sendState(swap) },
+    ): EcashStatus {
+        val quoteId = swap.lightningQuoteId
+        receivedStatus(swap, lightningWallet, checkQuote { lightningWallet.checkMintQuote(quoteId) })
+            ?.let { return it }
 
-        Log.d(
-            TAG,
-            "Swap from unknown mint completed successfully for paymentId=${paymentContext.paymentId} " +
-                "(unknownMintUrl=$unknownMintUrl, lightningMintUrl=$lightningMintUrl, amountSats=$expectedAmount)"
+        if (askCustomersMint() == QuoteState.UNPAID) return EcashStatus.NOT_SENT
+
+        val quote = checkQuote { checkLightningMintQuoteWithRetry(lightningWallet, quoteId) }
+        receivedStatus(swap, lightningWallet, quote)?.let { return it }
+
+        return if (quote != null && isLongExpired(quote)) EcashStatus.NOT_SENT else EcashStatus.UNKNOWN
+    }
+
+    /** What the receiving mint's [quote] settles: null while it hasn't seen the payment. */
+    private suspend fun receivedStatus(
+        swap: PaymentHistoryEntry.Companion.SwapToLightningMintFrame,
+        lightningWallet: WalletInterface,
+        quote: MintQuote?,
+    ): EcashStatus? = when (quote?.state) {
+        QuoteState.ISSUED -> EcashStatus.ARRIVED
+        // It is here, so asking the customer again is out of the question, collected or not.
+        QuoteState.PAID ->
+            if (collect(swap, lightningWallet)) EcashStatus.ARRIVED else EcashStatus.UNKNOWN
+        else -> null
+    }
+
+    private suspend fun collect(
+        swap: PaymentHistoryEntry.Companion.SwapToLightningMintFrame,
+        lightningWallet: WalletInterface,
+    ): Boolean = try {
+        val proofs = lightningWallet.mint(
+            swap.lightningQuoteId, org.cashudevkit.SplitTarget.None, null,
         )
+        if (proofs.isNotEmpty()) {
+            val amount = proofs.sumOf { it.amount.value.toLong() }
+            WalletLogger.log("IN", amount, swap.lightningMintUrl, "Mint successful during swap")
+        }
+        proofs.isNotEmpty()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (t: Throwable) {
+        // The mint may have issued the ecash and only its answer got lost. Checking the quote
+        // makes the wallet finish an interrupted collection.
+        Log.e(TAG, "Collecting quote ${swap.lightningQuoteId} failed", t)
+        checkQuote { lightningWallet.checkMintQuote(swap.lightningQuoteId) }?.state == QuoteState.ISSUED
+    }
 
-        return@withPaymentOperation SwapResult.Success(
-            lightningMintUrl = lightningMintUrl,
-            amountSats = expectedAmount
-        )
+    private suspend fun checkQuote(check: suspend () -> MintQuote): MintQuote? = try {
+        withTimeoutOrNull(QUOTE_CHECK_TIMEOUT_MS) { check() }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (t: Throwable) {
+        Log.w(TAG, "The receiving mint could not be asked", t)
+        null
+    }
+
+    /** An expired invoice can't be paid any more. The margin covers a payment already under way. */
+    private fun isLongExpired(quote: MintQuote): Boolean {
+        val expiry = quote.expiry.toLong()
+        val now = System.currentTimeMillis() / 1_000L
+        return quote.state == QuoteState.UNPAID && expiry > 0 && now > expiry + EXPIRY_MARGIN_S
+    }
+
+    /**
+     * What the customer's mint says about the ecash it was asked to send (NUT-05), or null when it
+     * can't be asked. The wallet that sent it is gone by now, so this asks the mint directly.
+     */
+    private suspend fun sendState(
+        swap: PaymentHistoryEntry.Companion.SwapToLightningMintFrame,
+    ): QuoteState? = withContext(Dispatchers.IO) {
+        try {
+            val url = swap.unknownMintUrl.toHttpUrl().newBuilder()
+                .addPathSegments("v1/melt/quote/bolt11")
+                .addPathSegment(swap.meltQuoteId)
+                .build()
+            val request = Request.Builder().url(url).build()
+            UnconfirmedEcash.mintClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@withContext null
+                val body = response.peekBody(MAX_QUOTE_BYTES).string()
+                val state = JsonParser.parseString(body).asJsonObject.get("state")?.asString
+                QuoteState.entries.firstOrNull { it.name == state }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "The customer's mint could not be asked", e)
+            null
+        }
     }
 
     internal suspend fun checkLightningMintQuoteWithRetry(
@@ -449,101 +521,5 @@ object SwapToLightningMintManager {
             quote = lightningWallet.checkMintQuote(quoteId)
         }
         return quote
-    }
-
-    /**
-     * Attempts to finalize a pending swap-to-Lightning-mint transaction by checking if the
-     * associated Lightning invoice has been paid.
-     *
-     * @return true if the payment was successfully finalized (minted), false otherwise.
-     */
-    suspend fun tryFinalizePendingSwap(
-        appContext: android.content.Context,
-        entry: PaymentHistoryEntry
-    ): Boolean = withPaymentOperation(Dispatchers.IO) {
-        val swapJson = entry.swapToLightningMintJson ?: return@withPaymentOperation false
-        val frame = try {
-            com.google.gson.Gson().fromJson(swapJson, PaymentHistoryEntry.Companion.SwapToLightningMintFrame::class.java)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to parse SwapToLightningMintFrame", e)
-            return@withPaymentOperation false
-        }
-
-        val lightningQuoteId = frame.lightningQuoteId
-        val lightningMintUrl = frame.lightningMintUrl
-        
-        Log.d(TAG, "tryFinalizePendingSwap: Checking status for quoteId=$lightningQuoteId on mint=$lightningMintUrl")
-
-        val wallet = CashuWalletManager.getWallet()
-        if (wallet == null) {
-            Log.e(TAG, "tryFinalizePendingSwap: Wallet not initialized")
-            return@withPaymentOperation false
-        }
-
-        try {
-            val mintUrl = MintUrl(lightningMintUrl)
-            val unit = CashuWalletManager.getCurrencyUnit(entry.getUnit())
-            val mintWallet = wallet.getWallet(mintUrl, unit)
-
-            val quote = mintWallet.checkMintQuote(lightningQuoteId)
-            
-            Log.d(TAG, "tryFinalizePendingSwap: Quote state is ${quote.state}")
-
-            when (quote.state) {
-                org.cashudevkit.QuoteState.PAID -> {
-                    Log.d(TAG, "tryFinalizePendingSwap: Quote PAID. Minting tokens...")
-                    val proofs = try {
-                        mintWallet.mint(lightningQuoteId, org.cashudevkit.SplitTarget.None, null)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "tryFinalizePendingSwap: Minting failed", e)
-                        emptyList()
-                    }
-                    
-                    if (proofs.isNotEmpty()) {
-                        Log.d(TAG, "tryFinalizePendingSwap: Mint successful. Updating history.")
-                        
-                        withPaymentOperation(Dispatchers.Main) {
-                            PaymentsHistoryActivity.completePendingPayment(
-                                context = appContext,
-                                paymentId = entry.id,
-                                token = "", // Lightning payments have no token string
-                                paymentType = PaymentHistoryEntry.TYPE_LIGHTNING,
-                                mintUrl = lightningMintUrl,
-                                lightningQuoteId = lightningQuoteId,
-                                lightningMintUrl = lightningMintUrl,
-                                paidBySwap = true,
-                            )
-                        }
-                        return@withPaymentOperation true
-                    } else {
-                        Log.e(TAG, "tryFinalizePendingSwap: Mint returned no proofs")
-                        return@withPaymentOperation false
-                    }
-                }
-                org.cashudevkit.QuoteState.ISSUED -> {
-                    Log.d(TAG, "tryFinalizePendingSwap: Quote already ISSUED. Marking as complete.")
-                     withPaymentOperation(Dispatchers.Main) {
-                        PaymentsHistoryActivity.completePendingPayment(
-                            context = appContext,
-                            paymentId = entry.id,
-                            token = "",
-                            paymentType = PaymentHistoryEntry.TYPE_LIGHTNING,
-                            mintUrl = lightningMintUrl,
-                            lightningQuoteId = lightningQuoteId,
-                            lightningMintUrl = lightningMintUrl,
-                            paidBySwap = true,
-                        )
-                    }
-                    return@withPaymentOperation true
-                }
-                else -> {
-                    Log.d(TAG, "tryFinalizePendingSwap: Quote state ${quote.state} is not terminal success.")
-                    return@withPaymentOperation false
-                }
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "tryFinalizePendingSwap: Error checking/minting quote", e)
-            return@withPaymentOperation false
-        }
     }
 }

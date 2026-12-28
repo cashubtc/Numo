@@ -426,7 +426,6 @@
 
     <string name="payment_history_title">Zahlung</string>
     <string name="payment_history_status_pending">Ausstehend</string>
-    <string name="history_checking_payment_status">Zahlungsstatus wird überprüft...</string>
 
     <string name="transaction_detail_toolbar_back">Zurück</string>
     <string name="transaction_detail_toolbar_title">Transaktionsdetails</string>
@@ -1088,6 +1087,10 @@
     <string name="offline_status_paused">Pausiert</string>
     <string name="payment_request_instruction_scan">Scannen zum Bezahlen</string>
     <string name="payment_request_offline_note">Wenn der Kunde bezahlt, bestätigt Numo die Zahlung, sobald du wieder online bist.</string>
+    <string name="payment_request_payment_unconfirmed">Zahlung noch nicht bestätigt\nVielleicht wurde schon bezahlt, also bitte nicht erneut zur Zahlung auffordern.</string>
+    <string name="payment_request_check_payment">Zahlung prüfen</string>
+    <string name="payment_request_checking_payment">Zahlung wird geprüft…</string>
+    <string name="payment_request_payment_not_sent">Die frühere Zahlung ist nicht durchgegangen. Es kann erneut bezahlt werden.</string>
     <string name="offline_strip_pane_title">%1$s. %2$s</string>
     <string name="offline_explainer_group_needs_internet">Braucht Internet</string>
     <string name="offline_explainer_group_works_offline">Funktioniert offline</string>

@@ -33,6 +33,8 @@ public final class NostrPaymentListener {
     private final long expectedAmount;
     private final String paymentUnit;
     private final String expectedRequestId;
+    private final String paymentId;
+    private final String paymentRequest;
     private final List<String> allowedMints;
     private final List<String> relays;
     private final SuccessHandler successHandler;
@@ -70,10 +72,17 @@ public final class NostrPaymentListener {
                 successHandler,
                 errorHandler,
                 paymentUnit,
+                null,
+                null,
                 null
         );
     }
 
+    /**
+     * @param paymentId The sale this payment is for, so that the customer's ecash is recorded on
+     *                  it before it is sent; null when there is none.
+     * @param paymentRequest The Cashu request the customer pays, for the sale's records.
+     */
     public NostrPaymentListener(byte[] secretKey32,
                                 String pubkeyHex,
                                 long expectedAmount,
@@ -82,7 +91,9 @@ public final class NostrPaymentListener {
                                 SuccessHandler successHandler,
                                 ErrorHandler errorHandler,
                                 String paymentUnit,
-                                String expectedRequestId) {
+                                String expectedRequestId,
+                                String paymentId,
+                                String paymentRequest) {
         if (secretKey32 == null || secretKey32.length != 32) {
             throw new IllegalArgumentException("secretKey32 must be 32 bytes");
         }
@@ -91,6 +102,8 @@ public final class NostrPaymentListener {
         this.expectedAmount = expectedAmount;
         this.paymentUnit = paymentUnit;
         this.expectedRequestId = expectedRequestId;
+        this.paymentId = paymentId;
+        this.paymentRequest = paymentRequest;
         this.allowedMints = allowedMints;
         this.relays = relays;
         this.successHandler = successHandler;
@@ -163,12 +176,9 @@ public final class NostrPaymentListener {
 
             Log.d(TAG, "Attempting PaymentRequestPayload redemption (with swap) from relay=" + relayUrl);
 
-            // For Nostr, we create a minimal PaymentContext that ties this
-            // redemption to the expected amount. There is no explicit
-            // paymentId here; higher-level callers can correlate via Nostr
-            // metadata if needed.
             SwapToLightningMintManager.PaymentContext paymentContext =
-                    new SwapToLightningMintManager.PaymentContext(null, expectedAmount, paymentUnit);
+                    new SwapToLightningMintManager.PaymentContext(
+                            paymentId, expectedAmount, paymentUnit, () -> !stopped, paymentRequest);
 
             // Call the high-level, swap-aware redemption helper so that
             // incoming ecash from unknown mints can be swapped to the

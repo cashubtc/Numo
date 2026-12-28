@@ -160,8 +160,8 @@
     <string name="card_payment_status_cancelled">Card payment cancelled</string>
     <string name="card_payment_status_failed">Card payment failed: %1$s</string>
     <string name="card_payment_status_not_charged">Previous card payment did not go through.</string>
-    <string name="card_payment_status_processing">Card payment is still processing. Tap the button to check again; the card won\'t be charged twice.</string>
-    <string name="card_payment_status_unresolved">Couldn\'t confirm the card payment. Tap the button to check its status; the card won\'t be charged twice.</string>
+    <string name="card_payment_status_processing">Card payment is still processing\nTap the button to check again; the card won\'t be charged twice.</string>
+    <string name="card_payment_status_unresolved">Couldn\'t confirm the card payment\nTap the button to check its status; the card won\'t be charged twice.</string>
     <string name="card_payment_status_amount_too_small">%1$s is below Stripe\'s minimum card payment. Take this sale with bitcoin instead.</string>
     <string name="card_payment_status_currency_not_supported">Your Stripe account can\'t take card payments in %1$s. Set Numo\'s currency to your Stripe account\'s currency.</string>
     <string name="card_payment_status_location_not_supported">Your Stripe location is in a country where your account can\'t take card payments. Choose a location in your account\'s country in Settings, under Card payments.</string>

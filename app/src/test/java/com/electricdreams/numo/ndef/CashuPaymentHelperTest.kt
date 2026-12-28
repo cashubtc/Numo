@@ -8,13 +8,16 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.electricdreams.numo.AppGlobals
 import com.electricdreams.numo.core.cashu.CashuWalletManager
+import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
 import com.electricdreams.numo.core.util.MintManager
+import com.electricdreams.numo.feature.history.PaymentsHistoryActivity
 import com.electricdreams.numo.payment.SwapToLightningMintManager
 import kotlinx.coroutines.runBlocking
 import org.cashudevkit.Amount
 import org.cashudevkit.CurrencyUnit
 import org.cashudevkit.MintUrl
 import org.cashudevkit.Proof
+import org.cashudevkit.ReceiveOptions
 import org.cashudevkit.Wallet
 import org.cashudevkit.WalletRepository
 import org.junit.Assert.assertEquals
@@ -28,6 +31,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.doSuspendableAnswer
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
@@ -70,6 +74,46 @@ class CashuPaymentHelperTest {
             ReflectionHelpers.setStaticField(MintManager::class.java, "instance", null)
             ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", previousWallet)
         }
+    }
+
+    @Test
+    fun `the wallet marks its record with the redemption its sale is waiting for`(): Unit = runBlocking {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        AppGlobals.init(context)
+        val mintUrl = "https://mint.test"
+        val saleId = PaymentsHistoryActivity.addPendingPayment(
+            context = context, amount = 1_000L, entryUnit = "sat", enteredAmount = 1_000L,
+            bitcoinPrice = null, paymentRequest = null, formattedAmount = null,
+        )
+        fun waitingFor() = PaymentsHistoryActivity.getPaymentEntryById(context, saleId)?.unfinishedRedemption()
+        var marked: String? = null
+        var saved: PaymentHistoryEntry.Companion.RedemptionFrame? = null
+        val wallet = mock<Wallet>()
+        whenever(wallet.receiveProofs(any(), any(), anyOrNull(), anyOrNull())).doSuspendableAnswer {
+            marked = it.getArgument<ReceiveOptions>(1).metadata["numo_redemption"]
+            saved = waitingFor()
+            Amount(1_000u)
+        }
+        val repository = mock<WalletRepository>()
+        whenever(repository.getWallet(MintUrl(mintUrl), CurrencyUnit.Sat)).thenReturn(wallet)
+        val previousWallet = CashuWalletManager.getWallet()
+        ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", repository)
+        val payload = """{"mint":"$mintUrl","unit":"sat","proofs":[]}"""
+
+        try {
+            CashuPaymentHelper.redeemProofsWithSwap(
+                context, emptyList(), mintUrl, "sat", 0L, listOf(mintUrl),
+                SwapToLightningMintManager.PaymentContext(saleId, 1_000L, unit = "sat", paymentRequest = "creqA"),
+                token = payload,
+            )
+        } finally {
+            ReflectionHelpers.setStaticField(CashuWalletManager::class.java, "wallet", previousWallet)
+        }
+
+        assertEquals(
+            PaymentHistoryEntry.Companion.RedemptionFrame(marked.orEmpty(), mintUrl, payload, "creqA"), saved,
+        )
+        assertFalse(marked.isNullOrEmpty())
     }
 
     @Test(expected = CashuPaymentHelper.RedemptionException::class)

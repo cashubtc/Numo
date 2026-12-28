@@ -28,6 +28,7 @@ import org.cashudevkit.WalletRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import org.cashudevkit.WalletSqliteDatabase
 import org.cashudevkit.WalletStore
 import org.cashudevkit.generateMnemonic
@@ -55,6 +56,9 @@ object CashuWalletManager : MintManager.MintChangeListener {
     private const val KEY_DATABASE_FILE = "wallet_database_file"
     private val walletMutex = Mutex()
     internal var repositoryFactory: (String, WalletStore) -> WalletRepository = ::WalletRepository
+
+    /** How long a mint may take over unfinished payments before the wallet loads without it. */
+    internal var recoveryLimitMs = 10_000L
 
     private fun databaseFileName(context: Context): String =
         PreferenceStore.wallet(context).getString(KEY_DATABASE_FILE) ?: DB_FILE_NAME
@@ -695,7 +699,9 @@ object CashuWalletManager : MintManager.MintChangeListener {
                     val mintWallet = newWallet.getWallet(MintUrl(url), unit)
                     try {
                         Log.i(TAG, "Recovering incomplete sagas for mint: $url")
-                        mintWallet.recoverIncompleteSagas()
+                        // The rest is recovered at the next start, or when its sale is checked
+                        withTimeoutOrNull(recoveryLimitMs) { mintWallet.recoverIncompleteSagas() }
+                            ?: Log.w(TAG, "Loading without waiting any longer for mint: $url")
                     } catch (e: Exception) {
                         Log.w(TAG, "Failed to recover incomplete sagas for mint: $url", e)
                     }

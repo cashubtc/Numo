@@ -1,6 +1,7 @@
 package com.electricdreams.numo.payment
 
 import android.util.Log
+import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -9,18 +10,26 @@ import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.cashudevkit.Amount
 import org.cashudevkit.MintQuote
+import org.cashudevkit.Proof
 import org.cashudevkit.QuoteState
 import org.cashudevkit.WalletInterface
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.mockito.MockedStatic
 import org.mockito.Mockito.mockStatic
+import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.reset
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -31,6 +40,10 @@ class SwapToLightningMintManagerTest {
     private val testDispatcher = StandardTestDispatcher(TestCoroutineScheduler())
     private val wallet = mock<WalletInterface>()
     private val quoteId = "swap-lightning-quote"
+    private val swap = PaymentHistoryEntry.Companion.SwapToLightningMintFrame(
+        unknownMintUrl = "https://customer.mint", meltQuoteId = "melt",
+        lightningMintUrl = "https://our.mint", lightningQuoteId = quoteId,
+    )
     private lateinit var logMock: MockedStatic<Log>
 
     @Before
@@ -180,7 +193,100 @@ class SwapToLightningMintManagerTest {
         verify(wallet).checkMintQuote(quoteId)
     }
 
-    private fun quote(state: QuoteState): MintQuote = mock<MintQuote>().also {
+    @Test
+    fun `a payment that arrived is collected without asking the customer's mint`() = runTest(testDispatcher) {
+        receivingMintSays(QuoteState.PAID)
+        collectingReturns(proof())
+
+        assertEquals(EcashStatus.ARRIVED, settle(customersMint = { fail("Not needed"); null }))
+        verify(wallet).mint(eq(quoteId), any(), anyOrNull())
+    }
+
+    @Test
+    fun `a payment collected earlier has arrived, and isn't collected again`() = runTest(testDispatcher) {
+        receivingMintSays(QuoteState.ISSUED)
+
+        assertEquals(EcashStatus.ARRIVED, settle(customersMint = { null }))
+        verify(wallet, never()).mint(any(), any(), anyOrNull())
+    }
+
+    @Test
+    fun `a payment whose collection lost its answer has arrived once the mint issued it`() = runTest(testDispatcher) {
+        receivingMintSays(QuoteState.PAID, QuoteState.ISSUED)
+        whenever(wallet.mint(any(), any(), anyOrNull())).thenAnswer { throw IOException("Connection lost") }
+
+        assertEquals(EcashStatus.ARRIVED, settle(customersMint = { null }))
+    }
+
+    @Test
+    fun `money waiting at our mint is never called unsent, even if it can't be collected yet`() =
+        runTest(testDispatcher) {
+            receivingMintSays(QuoteState.PAID)
+            whenever(wallet.mint(any(), any(), anyOrNull())).thenAnswer { throw IOException("Mint error") }
+
+            assertEquals(EcashStatus.UNKNOWN, settle(customersMint = { QuoteState.UNPAID }))
+        }
+
+    @Test
+    fun `ecash the customer's mint never sent frees the sale`() = runTest(testDispatcher) {
+        receivingMintSays(QuoteState.UNPAID)
+        assertEquals(EcashStatus.NOT_SENT, settle(customersMint = { QuoteState.UNPAID }))
+
+        // Our mint being down changes nothing: the customer still has their ecash
+        whenever(wallet.checkMintQuote(quoteId)).thenAnswer { throw IOException("Mint unavailable") }
+        assertEquals(EcashStatus.NOT_SENT, settle(customersMint = { QuoteState.UNPAID }))
+        verify(wallet, never()).mint(any(), any(), anyOrNull())
+    }
+
+    @Test
+    fun `ecash that was sent, is on its way or can't be traced stays unknown`() = runTest(testDispatcher) {
+        for (customersMint in listOf(QuoteState.PAID, QuoteState.PENDING, null)) {
+            reset(wallet)
+            receivingMintSays(QuoteState.UNPAID)
+            assertEquals("customer's mint: $customersMint", EcashStatus.UNKNOWN, settle { customersMint })
+
+            whenever(wallet.checkMintQuote(quoteId)).thenAnswer { throw IOException("Mint unavailable") }
+            assertEquals("ours down, customer's: $customersMint", EcashStatus.UNKNOWN, settle { customersMint })
+        }
+    }
+
+    @Test
+    fun `a payment our mint sees a moment later has arrived`() = runTest(testDispatcher) {
+        receivingMintSays(QuoteState.UNPAID, QuoteState.UNPAID, QuoteState.PAID)
+        collectingReturns(proof())
+
+        assertEquals(EcashStatus.ARRIVED, settle(customersMint = { QuoteState.PAID }))
+    }
+
+    @Test
+    fun `an unpaid invoice frees the sale only well after it expired`() = runTest(testDispatcher) {
+        val now = System.currentTimeMillis() / 1_000L
+        val minutesAgo = quote(QuoteState.UNPAID, expiry = now - 5 * 60)
+        whenever(wallet.checkMintQuote(quoteId)).thenReturn(minutesAgo)
+        assertEquals(EcashStatus.UNKNOWN, settle(customersMint = { null }))
+
+        val yesterday = quote(QuoteState.UNPAID, expiry = now - 24 * 60 * 60)
+        whenever(wallet.checkMintQuote(quoteId)).thenReturn(yesterday)
+        assertEquals(EcashStatus.NOT_SENT, settle(customersMint = { null }))
+    }
+
+    private suspend fun settle(customersMint: suspend () -> QuoteState?) =
+        SwapToLightningMintManager.settle(swap, wallet, customersMint)
+
+    private suspend fun receivingMintSays(first: QuoteState, vararg next: QuoteState) {
+        val quotes = next.map { quote(it) }.toTypedArray()
+        val firstQuote = quote(first)
+        whenever(wallet.checkMintQuote(quoteId)).thenReturn(firstQuote, *quotes)
+    }
+
+    private suspend fun collectingReturns(proof: Proof) {
+        whenever(wallet.mint(any(), any(), anyOrNull())).thenReturn(listOf(proof))
+    }
+
+    private fun proof(): Proof = mock<Proof>().also { whenever(it.amount).thenReturn(Amount(100u)) }
+
+    private fun quote(state: QuoteState, expiry: Long = 0): MintQuote = mock<MintQuote>().also {
         whenever(it.state).thenReturn(state)
+        whenever(it.expiry).thenReturn(expiry.toULong())
     }
 }

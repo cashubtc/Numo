@@ -285,6 +285,65 @@
         </FrameLayout>
     </FrameLayout>
 
+    <!-- Takes the place of the QR while checkout is locked, because nobody can say yet what became
+         of a payment. Centred between the amount and the button; it only scrolls when the text is
+         too large to fit. -->
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/payment_lock"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:fadingEdgeLength="@dimen/space_xl"
+        android:fillViewport="true"
+        android:paddingVertical="@dimen/space_s"
+        android:requiresFadingEdge="vertical"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/card_pay_button"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/tip_info_text">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/space_2xl">
+
+            <!-- The clock that marks a pending sale in Activity -->
+            <ImageView
+                android:id="@+id/payment_lock_icon"
+                android:layout_width="@dimen/space_5xl"
+                android:layout_height="@dimen/space_5xl"
+                android:background="@drawable/bg_status_badge_orange"
+                android:importantForAccessibility="no"
+                android:padding="@dimen/space_xl"
+                android:src="@drawable/ic_clock_small" />
+
+            <TextView
+                android:id="@+id/payment_lock_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_xl"
+                android:breakStrategy="balanced"
+                android:fontFamily="@font/inter_semi_bold"
+                android:gravity="center"
+                android:letterSpacing="-0.01"
+                android:textColor="@color/color_text_primary"
+                android:textSize="22sp"
+                tools:text="@string/payment_request_payment_unconfirmed" />
+
+            <TextView
+                android:id="@+id/payment_lock_text"
+                style="@style/Text.PaymentCaption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_s"
+                android:breakStrategy="balanced"
+                android:gravity="center" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+
     <!-- Status Text (Hidden) -->
     <TextView
         android:id="@+id/payment_status_text"

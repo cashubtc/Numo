@@ -65,6 +65,7 @@ class PaymentHistoryUpdatesTest {
         label = "Table 4",
         bitcoinPriceCurrency = "USD",
         paidAt = Date(1_766_518_060_000L),
+        redemptionJson = """{"id":"redemption","mintUrl":"https://mint.example","token":"token","paymentRequest":"creqA"}""",
     )
 
     @Before
@@ -107,6 +108,7 @@ class PaymentHistoryUpdatesTest {
         }
         assertOnlyChanges(
             "token", "status", "paymentType", "paidAt", "cardPaymentReviewRequired", "swapToLightningMintJson",
+            "redemptionJson",
         ) {
             PaymentsHistoryActivity.completePendingPayment(
                 context, "sale", "", PaymentHistoryEntry.TYPE_LIGHTNING, null,
@@ -116,7 +118,13 @@ class PaymentHistoryUpdatesTest {
 
     @Test
     fun `an unpaid sale expires with its label`() {
-        save(full.copy(cardPaymentReviewRequired = false, arkoorQuoteId = null))
+        // Without anything that may already have paid it, or still can
+        save(
+            full.copy(
+                cardPaymentReviewRequired = false, arkoorQuoteId = null,
+                swapToLightningMintJson = null, redemptionJson = null,
+            ),
+        )
 
         val controller = Robolectric.buildActivity(PaymentsHistoryActivity::class.java).setup()
 
@@ -203,6 +211,22 @@ class PaymentHistoryUpdatesTest {
             context, "sale", "", PaymentHistoryEntry.TYPE_CARD, null, paymentRequest = "pi_1",
         )
         assertNull(entry().getSwapLightningQuoteId())
+    }
+
+    @Test
+    fun `the request the ecash was sent for stays only when the ecash paid the sale`() {
+        save(full)
+        PaymentsHistoryActivity.completePendingPayment(
+            context, "sale", "token", PaymentHistoryEntry.TYPE_CASHU, "https://mint.example",
+        )
+        assertEquals("creqA", entry().paymentRequest)
+
+        // The ecash never arrived and the customer paid by card instead
+        save(full)
+        PaymentsHistoryActivity.completePendingPayment(
+            context, "sale", "", PaymentHistoryEntry.TYPE_CARD, null, paymentRequest = "pi_1",
+        )
+        assertEquals("pi_1", entry().paymentRequest)
     }
 
     private fun paidThroughBtcPay(): String {

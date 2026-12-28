@@ -6,6 +6,7 @@ import android.util.Log
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.dev.WalletLogger
 import com.electricdreams.numo.core.util.MintManager
+import com.electricdreams.numo.payment.EcashRedeemer
 import com.electricdreams.numo.payment.SwapToLightningMintManager
 import com.google.gson.*
 import org.json.JSONObject
@@ -831,14 +832,7 @@ object CashuPaymentHelper {
             val mintWallet = wallet.getWallet(cdkToken.mintUrl(), cdkToken.unit() ?: expectedUnit)
                 ?: throw RedemptionException("Failed to get wallet for mint: ${cdkToken.mintUrl().url}")
 
-            val receiveOptions = org.cashudevkit.ReceiveOptions(
-                amountSplitTarget = org.cashudevkit.SplitTarget.None,
-                p2pkSigningKeys = emptyList(),
-                preimages = emptyList(),
-                metadata = emptyMap()
-            )
-
-            mintWallet.receive(cdkToken, receiveOptions)
+            mintWallet.receive(cdkToken, receiveOptions())
 
             val tokenAmount = cdkToken.value().value.toLong()
             WalletLogger.log("IN", tokenAmount, mintUrl, "Token redeemed")
@@ -855,9 +849,15 @@ object CashuPaymentHelper {
         }
     }
 
+    /** [token] is what the sale keeps as proof of payment. */
     @Throws(RedemptionException::class)
     private suspend fun redeemProofs(
-        proofs: List<org.cashudevkit.Proof>, mintUrl: String, expectedUnitStr: String,
+        appContext: Context,
+        proofs: List<org.cashudevkit.Proof>,
+        mintUrl: String,
+        expectedUnitStr: String,
+        token: String,
+        paymentContext: SwapToLightningMintManager.PaymentContext,
     ) {
         val wallet = CashuWalletManager.getWallet()
             ?: throw RedemptionException("CDK wallet not initialized")
@@ -866,22 +866,42 @@ object CashuPaymentHelper {
         val mintWallet = wallet.getWallet(MintUrl(mintUrl), expectedUnit)
             ?: throw RedemptionException("Failed to get wallet for mint: $mintUrl")
 
-        val receiveOptions = ReceiveOptions(
-            amountSplitTarget = SplitTarget.None,
-            p2pkSigningKeys = emptyList(),
-            preimages = emptyList(),
-            metadata = emptyMap(),
-        )
-
-        mintWallet.receiveProofs(proofs, receiveOptions, null, null)
+        EcashRedeemer.redeem(
+            appContext, paymentContext, mintWallet, mintUrl, token, proofs = { proofs },
+        ) { metadata ->
+            mintWallet.receiveProofs(proofs, receiveOptions(metadata), null, null)
+        }
         val proofsAmount = proofs.map { it.amount.value.toLong() }.sum()
         WalletLogger.log("IN", proofsAmount, mintUrl, "Proofs redeemed")
     }
+
+    private fun receiveOptions(metadata: Map<String, String> = emptyMap()) = ReceiveOptions(
+        amountSplitTarget = SplitTarget.None,
+        p2pkSigningKeys = emptyList(),
+        preimages = emptyList(),
+        metadata = metadata,
+    )
+
+    /** Takes the mint's [keysets], so CDK can map short keyset IDs to full ones. */
+    private fun proofsOf(
+        token: CdkToken,
+        keysets: List<org.cashudevkit.KeySet>,
+    ): List<org.cashudevkit.Proof> = token.proofs(
+        keysets.map { keyset ->
+            org.cashudevkit.KeySetInfo(
+                id = keyset.id,
+                unit = keyset.unit,
+                active = keyset.active ?: false,
+                inputFeePpk = keyset.inputFeePpk,
+            )
+        },
+    )
 
     // === High-level redemption with optional swap-to-Lightning-mint ========
 
     /**
      * Common logic for redeeming a list of proofs, optionally swapping if the mint is unknown.
+     * [token] is what the sale keeps as proof of payment.
      */
     @Throws(RedemptionException::class)
     suspend fun redeemProofsWithSwap(
@@ -891,7 +911,8 @@ object CashuPaymentHelper {
         unit: String,
         expectedAmount: Long,
         allowedMints: List<String>?,
-        paymentContext: SwapToLightningMintManager.PaymentContext
+        paymentContext: SwapToLightningMintManager.PaymentContext,
+        token: String = "",
     ): String {
         val expectedUnitStr = paymentContext.unit ?: MintManager.getInstance(appContext).getPreferredUnit()
         if (!unit.equals(expectedUnitStr, ignoreCase = true)) {
@@ -911,8 +932,10 @@ object CashuPaymentHelper {
             Log.d(TAG, "Token mint validated as allowed: $mintUrl")
             // Standard Cashu redemption path
             try {
-                redeemProofs(proofs, mintUrl, expectedUnitStr)
+                redeemProofs(appContext, proofs, mintUrl, expectedUnitStr, token, paymentContext)
                 return "SUCCESS_KNOWN" // Special marker to indicate known mint success
+            } catch (e: RedemptionException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to redeem proofs for known mint", e)
                 throw RedemptionException("Failed to redeem proofs: ${e.message}", e)
@@ -943,6 +966,9 @@ object CashuPaymentHelper {
                 }
                 is SwapToLightningMintManager.SwapResult.Failure -> {
                     throw RedemptionException("Swap to Lightning mint failed: ${swapResult.errorMessage}")
+                }
+                is SwapToLightningMintManager.SwapResult.Unconfirmed -> {
+                    throw PaymentUnconfirmedException(swapResult.errorMessage)
                 }
             }
         }
@@ -1013,20 +1039,27 @@ object CashuPaymentHelper {
                 val mintWallet = wallet.getWallet(cdkToken.mintUrl(), cdkToken.unit() ?: expectedUnit)
                     ?: throw RedemptionException("Failed to get wallet for mint: ${cdkToken.mintUrl().url}")
 
-                val receiveOptions = org.cashudevkit.ReceiveOptions(
-                    amountSplitTarget = org.cashudevkit.SplitTarget.None,
-                    p2pkSigningKeys = emptyList(),
-                    preimages = emptyList(),
-                    metadata = emptyMap()
-                )
-
                 try {
-                    mintWallet.receive(cdkToken, receiveOptions)
-                    
+                    EcashRedeemer.redeem(
+                        appContext,
+                        paymentContext,
+                        mintWallet,
+                        mintUrl = cdkToken.mintUrl().url,
+                        token = tokenString.orEmpty(),
+                        proofs = {
+                            val keysets = mintWallet.keysets(org.cashudevkit.KeysetLoadPolicy.CACHE_ONLY)
+                            proofsOf(cdkToken, keysets)
+                        },
+                    ) { metadata ->
+                        mintWallet.receive(cdkToken, receiveOptions(metadata))
+                    }
+
                     val tokenAmount = cdkToken.value().value.toLong()
                     WalletLogger.log("IN", tokenAmount, cdkToken.mintUrl().url, "Token redeemed (swap flow)")
                     
                     tokenString ?: "" // SUCCESS!
+                } catch (e: RedemptionException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to redeem token for known mint", e)
                     throw RedemptionException("Failed to redeem token: ${e.message}", e)
@@ -1044,14 +1077,7 @@ object CashuPaymentHelper {
                 
                 // Fetch keysets so CDK can map short Keyset IDs to full IDs
                 val keysets = try {
-                    tempWallet.keysets(org.cashudevkit.KeysetLoadPolicy.REFRESH).map { keyset ->
-                        org.cashudevkit.KeySetInfo(
-                            id = keyset.id,
-                            unit = keyset.unit,
-                            active = keyset.active ?: false,
-                            inputFeePpk = keyset.inputFeePpk
-                        )
-                    }
+                    tempWallet.keysets(org.cashudevkit.KeysetLoadPolicy.REFRESH)
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to load keysets for unknown mint", e)
                     throw RedemptionException("Failed to fetch keysets for unknown mint: ${e.message}", e)
@@ -1059,7 +1085,7 @@ object CashuPaymentHelper {
 
                 // Now extract proofs using the keysets!
                 val proofs = try {
-                    cdkToken.proofs(keysets)
+                    proofsOf(cdkToken, keysets)
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to extract mapped proofs from token", e)
                     throw RedemptionException("Invalid token: could not map keyset IDs", e)
@@ -1096,6 +1122,9 @@ object CashuPaymentHelper {
                     }
                     is SwapToLightningMintManager.SwapResult.Failure -> {
                         throw RedemptionException("Swap to Lightning mint failed: ${swapResult.errorMessage}")
+                    }
+                    is SwapToLightningMintManager.SwapResult.Unconfirmed -> {
+                        throw PaymentUnconfirmedException(swapResult.errorMessage)
                     }
                 }
             }
@@ -1174,6 +1203,7 @@ object CashuPaymentHelper {
                         expectedAmount = expectedAmount,
                         allowedMints = allowedMints,
                         paymentContext = paymentContext,
+                        token = payloadJson,
                     )
 
                     // Return the payload JSON so it can be saved in history
@@ -1193,8 +1223,14 @@ object CashuPaymentHelper {
 
     // === Exception type ====================================================
 
-    class RedemptionException : Exception {
+    open class RedemptionException : Exception {
         constructor(message: String) : super(message)
         constructor(message: String, cause: Throwable) : super(message, cause)
     }
+
+    /**
+     * The customer's ecash may have been sent, but hasn't arrived. Asking for the payment again
+     * could charge them twice; [com.electricdreams.numo.payment.UnconfirmedEcash] finds out first.
+     */
+    class PaymentUnconfirmedException(message: String) : RedemptionException(message)
 }

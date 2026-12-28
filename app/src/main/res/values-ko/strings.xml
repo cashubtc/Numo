@@ -400,7 +400,6 @@
 
     <string name="payment_history_title">지불</string>
     <string name="payment_history_status_pending">보류 중</string>
-    <string name="history_checking_payment_status">결제 상태 확인 중...</string>
 
     <string name="transaction_detail_toolbar_back">뒤쪽에</string>
     <string name="transaction_detail_toolbar_title">거래 세부정보</string>
@@ -989,6 +988,10 @@
     <string name="offline_status_paused">일시 중지됨</string>
     <string name="payment_request_instruction_scan">스캔하여 결제하세요</string>
     <string name="payment_request_offline_note">고객이 결제하면 다시 온라인 상태가 될 때 Numo가 확인합니다.</string>
+    <string name="payment_request_payment_unconfirmed">아직 결제를 확인할 수 없습니다\n고객이 이미 결제했을 수 있으니 다시 결제를 요청하지 마세요.</string>
+    <string name="payment_request_check_payment">결제 확인</string>
+    <string name="payment_request_checking_payment">결제 확인 중…</string>
+    <string name="payment_request_payment_not_sent">이전 결제가 완료되지 않았습니다. 고객이 다시 결제할 수 있습니다.</string>
     <string name="offline_strip_pane_title">%1$s. %2$s</string>
     <string name="offline_explainer_group_needs_internet">인터넷 필요</string>
     <string name="offline_explainer_group_works_offline">오프라인에서 사용 가능</string>

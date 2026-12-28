@@ -36,6 +36,9 @@ class NostrPaymentHandler(
         
         /** Called when a payment attempt fails */
         fun onPaymentFailure(message: String)
+
+        /** Called when ecash may have been sent but hasn't arrived, so nobody should pay again yet */
+        fun onPaymentUnconfirmed()
         
         /** Called when an error occurs */
         fun onError(message: String)
@@ -97,19 +100,21 @@ class NostrPaymentHandler(
         }
 
         // Create and start listener
-        startListener(paymentAmount, eph, profile, callback)
+        startListener(paymentAmount, pendingPaymentId, eph, profile, callback)
     }
 
     /**
      * Resume a Nostr payment flow with stored keys.
      *
      * @param paymentAmount Amount in satoshis
+     * @param pendingPaymentId The sale being resumed
      * @param storedSecretHex Previously stored secret key hex
      * @param storedNprofile Previously stored nprofile
      * @param callback Callback for payment events
      */
     fun resume(
         paymentAmount: Long,
+        pendingPaymentId: String?,
         storedSecretHex: String,
         storedNprofile: String,
         callback: Callback
@@ -122,11 +127,12 @@ class NostrPaymentHandler(
         secretHex = storedSecretHex
 
         // Create and start listener
-        startListener(paymentAmount, eph, storedNprofile, callback)
+        startListener(paymentAmount, pendingPaymentId, eph, storedNprofile, callback)
     }
 
     private fun startListener(
         paymentAmount: Long,
+        pendingPaymentId: String?,
         eph: NostrKeyPair,
         profile: String,
         callback: Callback
@@ -186,11 +192,17 @@ class NostrPaymentHandler(
             object : NostrPaymentListener.ErrorHandler {
                 override fun onPaymentFailure(message: String, t: Throwable?) {
                     Log.e(TAG, "NostrPaymentListener payment failure: $message", t)
-                    callback.onPaymentFailure(message ?: t?.message ?: "Unknown Nostr payment failure")
+                    if (t is CashuPaymentHelper.PaymentUnconfirmedException) {
+                        callback.onPaymentUnconfirmed()
+                    } else {
+                        callback.onPaymentFailure(message ?: t?.message ?: "Unknown Nostr payment failure")
+                    }
                 }
             },
             paymentUnit,
             paymentRequestId,
+            pendingPaymentId,
+            paymentRequestBech32,
         ).also { it.start() }
 
         Log.d(TAG, "Nostr payment listener started")

@@ -3,8 +3,10 @@ package com.electricdreams.numo.feature.history
 import android.content.Context
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
+import com.electricdreams.numo.PaymentRequestActivity
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
+import com.electricdreams.numo.core.data.model.PaymentHistoryJson
 import com.electricdreams.numo.core.network.ConnectivityMonitor
 import com.electricdreams.numo.ui.adapter.PaymentsHistoryAdapter
 import org.junit.Assert.*
@@ -755,4 +757,67 @@ class PaymentsHistoryActivityTest {
         val entry = updatedHistory.first()
         assertTrue(entry.isExpired())
     }
+
+    @Test
+    fun `an old sale waiting for ecash stays pending, as it may be paid already`() {
+        val waitingForSwap = pendingSale().also { PaymentsHistoryActivity.savePendingSwap(context, it, swap) }
+        val redemption = PaymentHistoryEntry.Companion.RedemptionFrame("id", "https://our.mint", "cashuB")
+        val waiting = pendingSale()
+            .also { PaymentsHistoryActivity.savePendingRedemption(context, it, redemption) }
+        val unpaid = pendingSale()
+        val threeHoursAgo = java.util.Date(java.util.Date().time - 3 * 60 * 60 * 1000L)
+        val aged = PaymentsHistoryActivity.getPaymentHistory(context).map { it.copy(date = threeHoursAgo) }
+        context.getSharedPreferences("PaymentHistory", Context.MODE_PRIVATE).edit()
+            .putString("history", PaymentHistoryJson.write(aged)).commit()
+
+        val controller = Robolectric.buildActivity(PaymentsHistoryActivity::class.java).setup()
+
+        for (id in listOf(waitingForSwap, waiting)) {
+            assertTrue(PaymentsHistoryActivity.getPaymentEntryById(context, id)?.isWaitingForEcash() == true)
+        }
+        assertTrue(PaymentsHistoryActivity.getPaymentEntryById(context, unpaid)?.isExpired() == true)
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun `a pending sale opens with what was saved since its row was drawn`() {
+        val saleId = pendingSale()
+        val monitor = mock<ConnectivityMonitor>()
+        whenever(monitor.isOnlineNow()).thenReturn(true)
+        ReflectionHelpers.setStaticField(ConnectivityMonitor::class.java, "instance", monitor)
+        val controller = Robolectric.buildActivity(PaymentsHistoryActivity::class.java)
+        try {
+            val activity = controller.setup().get()
+            val list = activity.findViewById<RecyclerView>(R.id.history_recycler_view)
+            val row = (list.adapter as PaymentsHistoryAdapter)
+                .createViewHolder(list, 1) as PaymentsHistoryAdapter.TransactionViewHolder
+            list.adapter?.bindViewHolder(row, 1)
+
+            // Checkout was opened and left: it made an invoice, and a customer's ecash was sent
+            PaymentsHistoryActivity.updatePendingWithLightningInfo(
+                context, saleId, lightningInvoice = "lnbc1", lightningQuoteId = "first-quote",
+                lightningMintUrl = "https://our.mint",
+            )
+            PaymentsHistoryActivity.savePendingSwap(context, saleId, swap)
+            row.mainContent.performClick()
+
+            val opened = org.robolectric.Shadows.shadowOf(activity).nextStartedActivity
+            assertEquals(PaymentRequestActivity::class.java.name, opened?.component?.className)
+            assertEquals(saleId, opened?.getStringExtra(PaymentRequestActivity.EXTRA_RESUME_PAYMENT_ID))
+            assertEquals("first-quote", opened?.getStringExtra(PaymentRequestActivity.EXTRA_LIGHTNING_QUOTE_ID))
+        } finally {
+            controller.pause().stop().destroy()
+            ReflectionHelpers.setStaticField(ConnectivityMonitor::class.java, "instance", null)
+        }
+    }
+
+    private val swap = PaymentHistoryEntry.Companion.SwapToLightningMintFrame(
+        unknownMintUrl = "https://customer.mint", meltQuoteId = "melt",
+        lightningMintUrl = "https://our.mint", lightningQuoteId = "swap-quote",
+    )
+
+    private fun pendingSale(): String = PaymentsHistoryActivity.addPendingPayment(
+        context = context, amount = 100L, entryUnit = "sat", enteredAmount = 100L,
+        bitcoinPrice = null, paymentRequest = null, formattedAmount = null,
+    )
 }
