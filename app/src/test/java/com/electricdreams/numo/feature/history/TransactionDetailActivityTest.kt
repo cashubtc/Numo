@@ -415,6 +415,36 @@ class TransactionDetailActivityTest {
     }
 
     @Test
+    fun `an ecash withdrawal's token is labelled a token, and its row copies all of it`() {
+        val token = "cashuBo2FteBtodHRwczovL3Rlc3RudXQuY2FzaHUuc3BhY2VhdWNzYXQ"
+        val withdrawal = WithdrawHistoryEntry(
+            mintUrl = "https://testnut.cashu.space",
+            destination = "Ecash token",
+            amountSats = 15,
+            feeSats = 0,
+            status = WithdrawHistoryEntry.STATUS_COMPLETED,
+            automatic = false,
+            token = token,
+        )
+
+        ActivityScenario.launch<TransactionDetailActivity>(
+            PaymentIntentFactory.createTransactionDetailIntent(context, withdrawal),
+        ).use { scenario ->
+            scenario.onActivity { activity ->
+                assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.row_invoice).visibility)
+                assertEquals(
+                    activity.getString(R.string.transaction_detail_token_label),
+                    textOf(activity, R.id.detail_invoice_label),
+                )
+
+                activity.findViewById<View>(R.id.row_invoice).performClick()
+
+                assertEquals(token, copied(activity))
+            }
+        }
+    }
+
+    @Test
     fun `deleting a sale removes it from history wherever details were opened from`() {
         val sale = sale(enteredCents = 850, sats = 10_109, basket = cinnamonBuns(quantity = 2))
         val kept = sale(enteredCents = 375, sats = 4_460, basket = null)

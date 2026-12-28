@@ -21,6 +21,7 @@ import com.electricdreams.numo.feature.insights.SaleSummaries
 import com.electricdreams.numo.feature.insights.StackedAvatarsView
 import com.electricdreams.numo.ui.util.TransactionDates
 import com.electricdreams.numo.ui.util.TransactionTransitions
+import com.electricdreams.numo.ui.util.WithdrawalRows
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -186,6 +187,7 @@ class PaymentsHistoryAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         val quickGlyph: ImageView = view.findViewById(R.id.quick_glyph)
         val statusBadge: FrameLayout = view.findViewById(R.id.status_badge)
         val statusBadgeIcon: ImageView = view.findViewById(R.id.status_badge_icon)
+        val directionIconImage: ImageView = view.findViewById(R.id.icon)
 
         fun bind(item: ListItem.Transaction) {
             val entry = item.entry
@@ -231,7 +233,7 @@ class PaymentsHistoryAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             dateText.text = TransactionDates.row(context, entry.date)
 
             // ── Title and leading visual, as the sale's row in Sales: its items' photos, or the
-            //    quick-charge glyph; a withdrawal keeps its arrow. The status sits under the amount.
+            //    quick-charge glyph; a withdrawal's icon shows its state. The status sits under the amount.
             val basket = item.basket
             titleText.text = if (isIncoming) {
                 SaleSummaries.title(context, basket)
@@ -247,40 +249,54 @@ class PaymentsHistoryAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 avatars.visibility = View.GONE
             }
 
-            // ── Status badge: only while something is left to do or went wrong ──
-            when {
-                isPending -> {
-                    statusBadge.setBackgroundResource(R.drawable.bg_status_badge_orange)
-                    statusBadgeIcon.setImageResource(R.drawable.ic_clock_small)
-                    statusBadge.visibility = View.VISIBLE
-                }
-                isExpired || isFailed -> {
-                    statusBadge.setBackgroundResource(R.drawable.bg_status_badge_red)
-                    statusBadgeIcon.setImageResource(R.drawable.ic_clock_small)
-                    statusBadge.visibility = View.VISIBLE
-                }
-                else -> statusBadge.visibility = View.GONE
-            }
+            if (!isIncoming) {
+                // A withdrawal's own icon gives its state, as on the Withdraw hub; no badge
+                statusBadge.visibility = View.GONE
+                WithdrawalRows.bind(
+                    directionIconImage,
+                    amountText,
+                    statusText,
+                    WithdrawalRows.state(isPending, isFailed),
+                    formattedAmount,
+                )
+            } else {
+                amountText.setTextColor(context.getColor(R.color.color_text_primary))
 
-            // ── Status text (pending/expired/failed) ──
-            when {
-                isPending -> {
-                    statusText.visibility = View.VISIBLE
-                    statusText.text = context.getString(R.string.history_row_status_tap_to_resume)
-                    statusText.setTextColor(context.getColor(R.color.color_warning))
+                // ── Status badge: only while something is left to do or went wrong ──
+                when {
+                    isPending -> {
+                        statusBadge.setBackgroundResource(R.drawable.bg_status_badge_orange)
+                        statusBadgeIcon.setImageResource(R.drawable.ic_clock_small)
+                        statusBadge.visibility = View.VISIBLE
+                    }
+                    isExpired || isFailed -> {
+                        statusBadge.setBackgroundResource(R.drawable.bg_status_badge_red)
+                        statusBadgeIcon.setImageResource(R.drawable.ic_clock_small)
+                        statusBadge.visibility = View.VISIBLE
+                    }
+                    else -> statusBadge.visibility = View.GONE
                 }
-                isExpired -> {
-                    statusText.visibility = View.VISIBLE
-                    statusText.text = context.getString(R.string.history_row_status_expired)
-                    statusText.setTextColor(context.getColor(R.color.color_error))
-                }
-                isFailed -> {
-                    statusText.visibility = View.VISIBLE
-                    statusText.text = context.getString(R.string.history_row_status_failed)
-                    statusText.setTextColor(context.getColor(R.color.color_error))
-                }
-                else -> {
-                    statusText.visibility = View.GONE
+
+                // ── Status text (pending/expired/failed) ──
+                when {
+                    isPending -> {
+                        statusText.visibility = View.VISIBLE
+                        statusText.text = context.getString(R.string.history_row_status_tap_to_resume)
+                        statusText.setTextColor(context.getColor(R.color.color_warning))
+                    }
+                    isExpired -> {
+                        statusText.visibility = View.VISIBLE
+                        statusText.text = context.getString(R.string.history_row_status_expired)
+                        statusText.setTextColor(context.getColor(R.color.color_error))
+                    }
+                    isFailed -> {
+                        statusText.visibility = View.VISIBLE
+                        statusText.text = context.getString(R.string.history_row_status_failed)
+                        statusText.setTextColor(context.getColor(R.color.color_error))
+                    }
+                    else -> {
+                        statusText.visibility = View.GONE
+                    }
                 }
             }
 

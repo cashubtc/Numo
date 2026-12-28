@@ -64,6 +64,7 @@
     <string name="transaction_detail_invoice_label">Lightning invoice</string>
     <string name="transaction_detail_btcpay_invoice_label">BTCPay invoice</string>
     <string name="transaction_detail_transaction_id_label">Transaction ID</string>
+    <string name="transaction_detail_token_label">Token</string>
     <string name="transaction_detail_print_receipt">Print receipt</string>
     <string name="transaction_detail_menu_label">Label transaction</string>
     <string name="transaction_detail_menu_copy_id">Copy transaction ID</string>

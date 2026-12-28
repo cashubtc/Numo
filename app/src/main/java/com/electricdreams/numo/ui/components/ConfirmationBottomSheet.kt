@@ -119,6 +119,9 @@ class ConfirmationBottomSheet : BottomSheetDialogFragment() {
                 behavior.isFitToContents = true
                 behavior.skipCollapsed = true
                 behavior.isDraggable = true
+                // Opened whole: a confirmation taller than the peek height (a small phone, a
+                // large font) otherwise opens part-way, with its button below the screen.
+                behavior.state = BottomSheetBehavior.STATE_EXPANDED
 
                 behavior.addBottomSheetCallback(object : BottomSheetBehavior.BottomSheetCallback() {
                     override fun onStateChanged(bottomSheet: View, newState: Int) {

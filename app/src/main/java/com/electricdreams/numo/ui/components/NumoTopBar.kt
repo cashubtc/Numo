@@ -122,8 +122,10 @@ class NumoTopBar @JvmOverloads constructor(
         backButton.setOnClickListener { block() }
     }
 
+    /** A disabled back button dims to Material's disabled alpha, so it doesn't look tappable. */
     fun setNavEnabled(enabled: Boolean) {
         backButton.isEnabled = enabled
+        backButton.alpha = if (enabled) 1f else DISABLED_ALPHA
     }
 
     fun setActionIcon(@DrawableRes res: Int) {
@@ -148,5 +150,9 @@ class NumoTopBar @JvmOverloads constructor(
 
     fun showAction() {
         actionButton.visibility = View.VISIBLE
+    }
+
+    companion object {
+        private const val DISABLED_ALPHA = 0.38f
     }
 }

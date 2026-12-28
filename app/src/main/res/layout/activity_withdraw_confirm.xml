@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Confirm a withdrawal on its own screen, after the To step: the amount as the headline, the
+     record's rows (To changes the destination), and one button that says what happens. Over
+     the button, one plain line says why it changed (an address that didn't answer, a payment
+     that didn't go through) or, for an ecash token, what a token means; the row at fault
+     turns red. An ecash token has no fee or total. -->
+<com.electricdreams.numo.ui.components.SettingsPageLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    tools:context=".feature.settings.WithdrawConfirmActivity">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <com.electricdreams.numo.ui.components.NumoTopBar
+            android:id="@+id/top_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:topBarSettingsStyle="true"
+            app:topBarTitle="@string/withdraw_send_title" />
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipToPadding="false"
+            android:fillViewport="true">
+
+            <LinearLayout
+                android:id="@+id/content"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingHorizontal="@dimen/settings_page_margin"
+                android:paddingTop="@dimen/space_xl"
+                android:paddingBottom="@dimen/space_xl">
+
+                <!-- The keypad's amount, at the keypad's size: one line in a fixed height,
+                     shrinking to fit, so a long amount never wraps or moves the rows. -->
+                <TextView
+                    android:id="@+id/amount_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/withdraw_amount_height"
+                    android:ellipsize="none"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:textColor="@color/color_text_primary"
+                    android:textSize="64sp"
+                    android:textStyle="bold"
+                    app:autoSizeMaxTextSize="64sp"
+                    app:autoSizeMinTextSize="24sp"
+                    app:autoSizeStepGranularity="2sp"
+                    app:autoSizeTextType="uniform"
+                    tools:text="1,500 sat" />
+
+                <!-- Held while there is no price yet, so the price arriving moves nothing -->
+                <TextView
+                    android:id="@+id/fiat_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:textColor="@color/color_text_secondary"
+                    android:textSize="22sp"
+                    android:visibility="invisible"
+                    tools:text="$0.78"
+                    tools:visibility="visible" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_xl"
+                    android:orientation="vertical">
+
+                    <!-- To: where it goes, chosen on the step before. Back changes it, so this
+                         row only says it, with no chevron to suggest another page. -->
+                    <LinearLayout
+                        android:id="@+id/to_row"
+                        style="@style/Widget.Numo.WithdrawDetailRow"
+                        android:screenReaderFocusable="true">
+
+                        <ImageView
+                            style="@style/Widget.Numo.WithdrawDetailIcon"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_wallet" />
+
+                        <LinearLayout style="@style/Widget.Numo.WithdrawDetailText">
+
+                            <TextView
+                                style="@style/Text.BodyBold"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/withdraw_row_to" />
+
+                            <TextView
+                                android:id="@+id/to_value"
+                                style="@style/Text.Body"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                android:ellipsize="middle"
+                                android:singleLine="true"
+                                tools:text="shop@wallet.com" />
+
+                        </LinearLayout>
+
+                    </LinearLayout>
+
+                    <!-- From: only when more than one mint holds money -->
+                    <LinearLayout
+                        android:id="@+id/from_row"
+                        style="@style/Widget.Numo.WithdrawDetailRow"
+                        android:screenReaderFocusable="true"
+                        android:visibility="gone">
+
+                        <ImageView
+                            style="@style/Widget.Numo.WithdrawDetailIcon"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_bank" />
+
+                        <LinearLayout style="@style/Widget.Numo.WithdrawDetailText">
+
+                            <TextView
+                                style="@style/Text.BodyBold"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/withdraw_row_from" />
+
+                            <TextView
+                                android:id="@+id/from_value"
+                                style="@style/Text.Body"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                android:ellipsize="end"
+                                android:singleLine="true"
+                                tools:text="Testnut mint" />
+
+                        </LinearLayout>
+
+                    </LinearLayout>
+
+                    <!-- Fee and total: over Lightning only -->
+                    <LinearLayout
+                        android:id="@+id/fee_row"
+                        style="@style/Widget.Numo.WithdrawDetailRow"
+                        android:screenReaderFocusable="true">
+
+                        <!-- While the mint works out the fee, the bolt is a spinner in its place,
+                             Material's extra small one, which fills the same 24dp. -->
+                        <FrameLayout
+                            android:layout_width="@dimen/icon_size_small"
+                            android:layout_height="@dimen/icon_size_small"
+                            android:importantForAccessibility="noHideDescendants">
+
+                            <ImageView
+                                android:id="@+id/fee_icon"
+                                style="@style/Widget.Numo.WithdrawDetailIcon"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_lightning_bolt" />
+
+                            <com.google.android.material.progressindicator.CircularProgressIndicator
+                                android:id="@+id/fee_spinner"
+                                style="@style/Widget.Material3.CircularProgressIndicator.ExtraSmall"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="center"
+                                android:indeterminate="true"
+                                android:visibility="gone"
+                                app:hideAnimationBehavior="inward"
+                                app:indicatorColor="@color/color_text_secondary"
+                                app:showAnimationBehavior="outward"
+                                app:trackColor="@android:color/transparent" />
+
+                        </FrameLayout>
+
+                        <LinearLayout style="@style/Widget.Numo.WithdrawDetailText">
+
+                            <TextView
+                                style="@style/Text.BodyBold"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/withdraw_row_fee" />
+
+                            <TextView
+                                android:id="@+id/fee_value"
+                                style="@style/Text.Body"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                tools:text="Up to 20 sat" />
+
+                            <TextView
+                                android:id="@+id/fee_note"
+                                style="@style/Text.Caption"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                android:text="@string/withdraw_row_fee_note" />
+
+                        </LinearLayout>
+
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/total_row"
+                        style="@style/Widget.Numo.WithdrawDetailRow"
+                        android:screenReaderFocusable="true">
+
+                        <ImageView
+                            style="@style/Widget.Numo.WithdrawDetailIcon"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_receipt" />
+
+                        <LinearLayout style="@style/Widget.Numo.WithdrawDetailText">
+
+                            <TextView
+                                style="@style/Text.BodyBold"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/withdraw_row_total" />
+
+                            <TextView
+                                android:id="@+id/total_value"
+                                style="@style/Text.Body"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                tools:text="Up to 1,520 sat" />
+
+                        </LinearLayout>
+
+                    </LinearLayout>
+
+                </LinearLayout>
+
+            </LinearLayout>
+
+        </ScrollView>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/settings_page_margin"
+            android:paddingTop="@dimen/space_m"
+            android:paddingBottom="@dimen/space_l">
+
+            <!-- One plain line over the button says what it is about to do, or why it
+                 changed: a token's terms, or what happened to the payment. Never scrolled
+                 away, and it grows the bottom upward, so nothing above it moves. -->
+            <TextView
+                android:id="@+id/footnote"
+                style="@style/Text.SettingsCaption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_m"
+                android:accessibilityLiveRegion="polite"
+                android:gravity="center"
+                android:visibility="gone"
+                tools:text="@string/withdraw_outcome_address"
+                tools:textColor="@color/color_error"
+                tools:visibility="visible" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/send_button"
+                style="@style/Widget.Button.Primary.Green"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/button_height"
+                android:accessibilityLiveRegion="polite"
+                tools:text="Send 1,500 sat" />
+
+        </LinearLayout>
+
+    </LinearLayout>
+
+</com.electricdreams.numo.ui.components.SettingsPageLayout>

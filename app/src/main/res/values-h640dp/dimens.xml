@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Room for the withdraw amount's full 64sp line once the screen is tall enough -->
+    <dimen name="withdraw_amount_height">86dp</dimen>
+</resources>

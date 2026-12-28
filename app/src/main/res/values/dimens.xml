@@ -23,6 +23,9 @@
     <!-- Charge screen keypad: its usual height, and the least it shrinks to on short screens -->
     <dimen name="pos_keypad_max_height">360dp</dimen>
     <dimen name="pos_keypad_min_height">192dp</dimen>
+    <!-- Withdraw keypad's amount: one line, fixed so the keys never move as it shrinks. Short
+         screens hold a 48sp line, leaving the keys their room; values-h640dp holds 64sp. -->
+    <dimen name="withdraw_amount_height">64dp</dimen>
 
     <!-- Border Radii -->
     <dimen name="radius_pill">26dp</dimen>

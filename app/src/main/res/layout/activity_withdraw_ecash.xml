@@ -1,0 +1,256 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.electricdreams.numo.ui.components.SettingsPageLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    tools:context=".feature.settings.WithdrawEcashActivity">
+
+    <LinearLayout
+        android:id="@+id/page"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <com.electricdreams.numo.ui.components.NumoTopBar
+            android:id="@+id/top_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:topBarSettingsStyle="true"
+            app:topBarTitle="@string/withdraw_ecash_title" />
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipToPadding="false"
+            android:fillViewport="true">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="@dimen/settings_page_margin"
+                android:paddingBottom="@dimen/space_xl">
+
+                <!-- Result: checkout's QR leads at the same size and frame (bare on white, a white
+                     rounded quiet zone in dark), with the amount beneath it in checkout's type. -->
+                <LinearLayout
+                    android:id="@+id/result_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:paddingTop="@dimen/space_m">
+
+                    <androidx.constraintlayout.widget.ConstraintLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content">
+
+                        <!-- 8dp inside the 16dp page margin gives checkout's 24dp side margin -->
+                        <FrameLayout
+                            android:id="@+id/token_qr_card"
+                            android:layout_width="0dp"
+                            android:layout_height="0dp"
+                            android:layout_marginHorizontal="@dimen/space_s"
+                            android:background="@drawable/bg_qr_surface"
+                            android:padding="@dimen/payment_qr_surface_padding"
+                            app:layout_constraintDimensionRatio="1:1"
+                            app:layout_constraintEnd_toEndOf="parent"
+                            app:layout_constraintStart_toStartOf="parent"
+                            app:layout_constraintTop_toTopOf="parent"
+                            app:layout_constraintWidth_max="@dimen/payment_qr_max_size">
+
+                            <ImageView
+                                android:id="@+id/token_qr"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:adjustViewBounds="true"
+                                android:clickable="true"
+                                android:contentDescription="@string/withdraw_ecash_qr_description"
+                                android:focusable="true"
+                                android:foreground="?attr/selectableItemBackground"
+                                android:scaleType="fitCenter" />
+
+                            <!-- Checkout's loading spinner, while the mint makes the token -->
+                            <ProgressBar
+                                android:id="@+id/qr_loading"
+                                android:layout_width="48dp"
+                                android:layout_height="48dp"
+                                android:layout_gravity="center"
+                                android:indeterminate="true"
+                                android:visibility="gone" />
+
+                        </FrameLayout>
+
+                    </androidx.constraintlayout.widget.ConstraintLayout>
+
+                    <TextView
+                        android:id="@+id/result_amount"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xl"
+                        android:accessibilityLiveRegion="polite"
+                        android:fontFamily="@font/inter_semi_bold"
+                        android:gravity="center"
+                        android:letterSpacing="-0.03"
+                        android:maxLines="1"
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="40sp"
+                        app:autoSizeMaxTextSize="40sp"
+                        app:autoSizeMinTextSize="24sp"
+                        app:autoSizeStepGranularity="2sp"
+                        app:autoSizeTextType="uniform"
+                        tools:text="150 sat" />
+
+                    <!-- What the code is for, in one plain line, as Cash App captions its QR -->
+                    <TextView
+                        style="@style/Text.PaymentCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xs"
+                        android:gravity="center"
+                        android:text="@string/withdraw_ecash_scan_caption" />
+
+                    <!-- The token as Cash App shows an address: a row, not a box of text, its
+                         edges in line with the code's. Its start and end (the start alone is
+                         the same for every token), and a copy icon that turns to a check.
+                         Held invisible until the token is made, so it arriving moves nothing. -->
+                    <LinearLayout
+                        android:id="@+id/token_row"
+                        style="@style/Widget.Numo.WithdrawDetailRow"
+                        android:layout_marginHorizontal="@dimen/space_s"
+                        android:layout_marginTop="@dimen/space_xl"
+                        android:background="@drawable/bg_row_ripple"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:visibility="invisible"
+                        tools:visibility="visible">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                style="@style/Text.BodyBold"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/withdraw_ecash_result_caption" />
+
+                            <TextView
+                                android:id="@+id/token_text"
+                                style="@style/Text.Body"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/row_subtitle_gap"
+                                android:importantForAccessibility="no"
+                                android:singleLine="true"
+                                tools:text="cashuBo2F…WEYIGFze" />
+
+                        </LinearLayout>
+
+                        <ImageView
+                            android:id="@+id/copy_icon"
+                            android:layout_width="@dimen/icon_size_small"
+                            android:layout_height="@dimen/icon_size_small"
+                            android:layout_marginStart="@dimen/space_m"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_copy"
+                            app:tint="@color/color_text_secondary" />
+
+                    </LinearLayout>
+
+
+                </LinearLayout>
+
+            </FrameLayout>
+
+        </ScrollView>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/settings_page_margin"
+            android:paddingTop="@dimen/space_s"
+            android:paddingBottom="@dimen/space_l">
+
+            <!-- A footnote over the action, as Cash App puts its own; held until the token is
+                 made, so it arriving moves nothing -->
+            <TextView
+                android:id="@+id/saved_note"
+                style="@style/Text.SettingsCaption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_m"
+                android:gravity="center"
+                android:text="@string/withdraw_ecash_saved_note"
+                android:visibility="invisible" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/primary_button"
+                style="@style/Widget.Button.Primary.Green"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/button_height"
+                android:enabled="false"
+                android:text="@string/withdraw_ecash_create" />
+
+        </LinearLayout>
+
+    </LinearLayout>
+
+    <!-- Fullscreen QR for scanning across a counter -->
+    <FrameLayout
+        android:id="@+id/fullscreen_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/settings_background"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/fullscreen_close"
+            android:layout_width="@dimen/icon_size_large"
+            android:layout_height="@dimen/icon_size_large"
+            android:layout_marginStart="@dimen/space_s"
+            android:layout_marginTop="@dimen/space_s"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/withdraw_ecash_fullscreen_close"
+            android:src="@drawable/ic_close"
+            app:tint="@color/color_text_primary" />
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_marginHorizontal="@dimen/space_l"
+            android:background="@drawable/bg_qr_surface"
+            android:padding="@dimen/payment_qr_surface_padding">
+
+            <ImageView
+                android:id="@+id/fullscreen_qr"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:adjustViewBounds="true"
+                android:importantForAccessibility="no"
+                android:scaleType="fitCenter" />
+
+        </FrameLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/qr_speed_button"
+            style="@style/Widget.Numo.Button.Quiet"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/button_height"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="@dimen/space_xl"
+            android:visibility="gone"
+            tools:text="QR speed: Normal"
+            tools:visibility="visible" />
+
+    </FrameLayout>
+
+</com.electricdreams.numo.ui.components.SettingsPageLayout>

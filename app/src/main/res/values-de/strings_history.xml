@@ -63,6 +63,7 @@
     <string name="transaction_detail_invoice_label">Lightning-Rechnung</string>
     <string name="transaction_detail_btcpay_invoice_label">BTCPay-Rechnung</string>
     <string name="transaction_detail_transaction_id_label">Transaktions-ID</string>
+    <string name="transaction_detail_token_label">Token</string>
     <string name="transaction_detail_print_receipt">Beleg drucken</string>
     <string name="transaction_detail_menu_label">Transaktion beschriften</string>
     <string name="transaction_detail_menu_copy_id">Transaktions-ID kopieren</string>

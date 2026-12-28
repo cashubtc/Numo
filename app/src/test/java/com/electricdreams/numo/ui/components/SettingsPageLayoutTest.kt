@@ -115,7 +115,7 @@ class SettingsPageLayoutTest {
             R.layout.activity_pin_entry,
             R.layout.activity_pin_reset,
             R.layout.activity_withdraw_lightning,
-            R.layout.activity_withdraw_melt_quote,
+            R.layout.activity_withdraw,
             R.layout.activity_withdraw_success,
             R.layout.activity_error_logs,
             R.layout.activity_wallet_logs,
