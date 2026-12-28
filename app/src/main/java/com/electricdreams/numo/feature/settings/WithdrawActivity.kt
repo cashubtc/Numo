@@ -67,15 +67,7 @@ class WithdrawActivity : AppCompatActivity() {
     private val sendLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             opening = false
-            val data = result.data ?: return@registerForActivityResult
-            if (result.resultCode != RESULT_OK) return@registerForActivityResult
-            data.getStringExtra(WithdrawConfirmActivity.EXTRA_DESTINATION)
-                ?.let(::parse)
-                ?.takeIf(::isPayable)
-                // The saved address is where Next goes anyway; only something else is shown.
-                ?.takeIf { it != (destination ?: savedAddress()) }
-                ?.let(::useDestination)
-            if (data.getBooleanExtra(WithdrawConfirmActivity.EXTRA_ENDED, false)) onWithdrawalFinished()
+            if (result.resultCode == RESULT_OK) result.data?.let(::takeAnswer)
         }
 
     private val balanceRefreshReceiver: BroadcastReceiver =
@@ -285,6 +277,25 @@ class WithdrawActivity : AppCompatActivity() {
     }
 
     // ── After a withdrawal ────────────────────────────────────────────────────
+
+    /**
+     * Sent comes straight back here and closes To on the way, before To can pass Confirm's
+     * answer on, so Sent brings that answer itself.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (!isFinishing) takeAnswer(intent)
+    }
+
+    private fun takeAnswer(answer: Intent) {
+        answer.getStringExtra(WithdrawConfirmActivity.EXTRA_DESTINATION)
+            ?.let(::parse)
+            ?.takeIf(::isPayable)
+            // The saved address is where Next goes anyway; only something else is shown.
+            ?.takeIf { it != (destination ?: savedAddress()) }
+            ?.let(::useDestination)
+        if (answer.getBooleanExtra(WithdrawConfirmActivity.EXTRA_ENDED, false)) onWithdrawalFinished()
+    }
 
     /** Sent, refused or on its way: the keypad starts over, and the balance has changed. */
     private fun onWithdrawalFinished() {

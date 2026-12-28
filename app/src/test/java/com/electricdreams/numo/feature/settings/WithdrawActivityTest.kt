@@ -33,6 +33,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
@@ -327,6 +328,24 @@ class WithdrawActivityTest {
     }
 
     @Test
+    fun `leaving Sent starts the keypad over and keeps a first address`() {
+        withBalance(4_001)
+        val keypad = Robolectric.buildActivity(WithdrawActivity::class.java).setup()
+        val activity = keypad.get()
+        awaitBalance(activity)
+        press(activity, "1", "0", "0")
+
+        // To closes on the way back without passing anything on, so this is all that arrives.
+        keypad.pause().newIntent(backFromSent("shop@wallet.com")).resume()
+        idle()
+
+        assertEquals(sats(0), text(activity, R.id.amount_text))
+        assertEquals(View.INVISIBLE, activity.findViewById<View>(R.id.to_text).visibility)
+        assertEquals("shop@wallet.com", LightningAddressManager.getInstance(context).getLightningAddress())
+        keypad.pause().stop().destroy()
+    }
+
+    @Test
     fun `backing out of confirm keeps the amount and shows where it was going`() {
         withBalance(4_001)
 
@@ -381,6 +400,21 @@ class WithdrawActivityTest {
             )
             assertEquals(activity.getColor(R.color.color_primary), dot(activity))
         }
+    }
+
+    /** What Sent opens the keypad with when Done is tapped. */
+    private fun backFromSent(address: String): Intent {
+        val sent = Intent(context, WithdrawSuccessActivity::class.java)
+            .putExtra(WithdrawSuccessActivity.EXTRA_AMOUNT, 100L)
+            .putExtra(WithdrawSuccessActivity.EXTRA_LIGHTNING_ADDRESS, address)
+        lateinit var back: Intent
+        ActivityScenario.launch<WithdrawSuccessActivity>(sent).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.findViewById<View>(R.id.done_button).performClick()
+                back = shadowOf(activity).nextStartedActivity
+            }
+        }
+        return back
     }
 
     private fun withBalance(sats: Long) {

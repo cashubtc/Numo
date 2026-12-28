@@ -174,11 +174,14 @@ class WithdrawSuccessActivity : AppCompatActivity() {
         startActivity(PaymentIntentFactory.createTransactionDetailIntent(this, entry))
     }
 
-    /** Back on the Withdraw hub, with Send and Review cleared from the back stack. */
+    /** Back on the keypad, which starts over, with To cleared from the back stack. */
     private fun returnToWithdraw() {
+        val address = intent.getStringExtra(EXTRA_LIGHTNING_ADDRESS).orEmpty()
         startActivity(
             Intent(this, WithdrawActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(WithdrawConfirmActivity.EXTRA_DESTINATION, address)
+                .putExtra(WithdrawConfirmActivity.EXTRA_ENDED, true)
         )
         finish()
     }
