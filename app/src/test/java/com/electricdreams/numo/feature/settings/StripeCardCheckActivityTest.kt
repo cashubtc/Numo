@@ -42,6 +42,7 @@ class StripeCardCheckActivityTest {
         override suspend fun loadConfig() = StripeCardConfig(key, "tml_shop")
         override suspend fun locationStatus(config: StripeCardConfig) =
             CardSetupChecker.LocationStatus.FOUND
+        override suspend fun isLocationRefused() = false
         override suspend fun createConnectionToken(config: StripeCardConfig) {
             tokenError?.let { throw it }
         }

@@ -1,5 +1,6 @@
 package com.electricdreams.numo
 
+import android.Manifest
 import android.app.Activity
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
@@ -7,12 +8,15 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.constraintlayout.widget.ConstraintLayout
+import com.electricdreams.numo.core.backup.TestAndroidKeyStoreProvider
 import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
 import com.electricdreams.numo.feature.history.PaymentsHistoryActivity
 import com.electricdreams.numo.payment.PaymentTabManager
 import com.electricdreams.numo.payment.PaymentTabManager.PaymentTab
 import com.electricdreams.numo.payment.card.CardAmountResolver
+import com.electricdreams.numo.payment.card.StripeCardConfig
+import com.electricdreams.numo.payment.card.StripeCardSettings
 import com.electricdreams.numo.payment.card.StripeTerminalManager
 import com.electricdreams.numo.ui.animation.NfcPaymentAnimationView
 import com.google.android.material.button.MaterialButton
@@ -27,6 +31,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -38,6 +45,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowToast
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.util.ReflectionHelpers
+import java.security.Security
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -75,6 +83,8 @@ class PaymentRequestActivityCardTest {
     fun tearDown() {
         ReflectionHelpers.setStaticField(AutoWithdrawManager::class.java, "instance", null)
         setCharging(false)
+        StripeCardSettings.getInstance(activity).clear()
+        Security.removeProvider("AndroidKeyStore")
     }
 
     @Test
@@ -180,6 +190,39 @@ class PaymentRequestActivityCardTest {
         assertEquals(activity.getString(R.string.card_payment_status_cancelled), cardMessage.text.toString())
         assertTrue(cardButton.isEnabled)
         assertEquals(activity.getString(R.string.card_payment_button), cardButton.text.toString())
+    }
+
+    @Test
+    fun `a location Stripe refuses turns card payments off for the next sale`() {
+        Security.removeProvider("AndroidKeyStore")
+        Security.addProvider(TestAndroidKeyStoreProvider())
+        val settings = StripeCardSettings.getInstance(activity)
+        assertTrue(settings.saveConfig(StripeCardConfig("rk_test_abc123", "tml_shop")))
+        settings.isEnabled = true
+        shadowOf(activity.application).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        ReflectionHelpers.setField(activity, "cardAmount", CardAmountResolver.CardAmount(1_250, "usd"))
+        val refused = StripeTerminalManager.CardPaymentException(
+            "Location not supported",
+            isCancellation = false,
+            reason = StripeTerminalManager.FailureReason.LOCATION_NOT_SUPPORTED,
+        )
+        val terminal = mock<StripeTerminalManager> {
+            onBlocking {
+                collectPayment(any(), any(), anyOrNull(), any(), anyOrNull(), any(), any(), any(), any())
+            } doAnswer { throw refused }
+        }
+        ReflectionHelpers.setField(activity, "cardTerminal", terminal)
+
+        call("startCardPayment")
+        ShadowLooper.idleMainLooper()
+
+        assertTrue(settings.isLocationRefused)
+        assertFalse(settings.isReady())
+        assertEquals(
+            activity.getString(R.string.card_payment_status_location_not_supported),
+            cardMessage.text.toString(),
+        )
+        assertFalse(cardButton.isEnabled)
     }
 
     @Test

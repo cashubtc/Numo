@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
+import android.telephony.TelephonyManager
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -595,7 +596,14 @@ class StripeCardSetupActivity : AppCompatActivity() {
             .filter { (name, _) -> name.isNotBlank() }
             .sortedBy { (name, _) -> name }
             .forEach { (name, code) -> countryCodesByName[name] = code }
-        countryCodesByName.entries.firstOrNull { it.value == locale.country }?.let {
+        val telephony = getSystemService(TelephonyManager::class.java)
+        val sim = telephony?.simCountryIso
+        val network = runCatching { telephony?.networkCountryIso }
+            .onFailure { Log.w(TAG, "Could not read the network country", it) }.getOrNull()
+        val country = listOf(sim, network, locale.country)
+            .map { it.orEmpty().uppercase(Locale.ROOT) }
+            .firstOrNull { it in countryCodesByName.values }
+        countryCodesByName.entries.firstOrNull { it.value == country }?.let {
             binding.countryInput.setText(it.key, false)
         }
         binding.countryInput.setAdapter(

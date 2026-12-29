@@ -1,5 +1,7 @@
 package com.electricdreams.numo.feature.settings
 
+import android.content.Context
+import android.telephony.TelephonyManager
 import android.text.method.PasswordTransformationMethod
 import android.view.View
 import android.widget.AutoCompleteTextView
@@ -30,9 +32,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.spy
 import org.mockito.kotlin.whenever
+import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowContextImpl
 import org.robolectric.shadows.ShadowToast
 import java.time.Duration
 import java.util.Locale
@@ -361,6 +368,75 @@ class StripeCardSetupActivityTest {
                 Locale("", "DE").getDisplayCountry(Locale.getDefault()),
                 activity.findViewById<AutoCompleteTextView>(R.id.country_input).text.toString(),
             )
+        }
+    }
+
+    @Test
+    fun `the country starts from the SIM rather than the phone language`() {
+        ApplicationProvider.getApplicationContext<Context>()
+            .getSystemService(TelephonyManager::class.java)
+            .let(::shadowOf)
+            .setSimCountryIso("hu")
+
+        submitKey { activity, _, _ ->
+            activity.findViewById<View>(R.id.add_location_button).performClick()
+
+            assertEquals(
+                Locale("", "HU").getDisplayCountry(Locale.getDefault()),
+                activity.findViewById<AutoCompleteTextView>(R.id.country_input).text.toString(),
+            )
+        }
+    }
+
+    @Test
+    fun `without a SIM the country follows the phone language`() {
+        submitKey { activity, _, _ ->
+            activity.findViewById<View>(R.id.add_location_button).performClick()
+
+            assertEquals(
+                Locale("", "US").getDisplayCountry(Locale.getDefault()),
+                activity.findViewById<AutoCompleteTextView>(R.id.country_input).text.toString(),
+            )
+        }
+    }
+
+    @Test
+    fun `a phone that cannot read the network country falls back to the phone language`() {
+        val telephony = mock<TelephonyManager> {
+            on { simCountryIso } doReturn ""
+            on { networkCountryIso } doThrow UnsupportedOperationException()
+        }
+        val controller = Robolectric.buildActivity(StripeCardSetupActivity::class.java)
+        Shadow.extract<ShadowContextImpl>(controller.get().baseContext)
+            .setSystemService(Context.TELEPHONY_SERVICE, telephony)
+
+        controller.setup()
+
+        assertEquals(
+            Locale("", "US").getDisplayCountry(Locale.getDefault()),
+            controller.get().findViewById<AutoCompleteTextView>(R.id.country_input).text.toString(),
+        )
+        controller.close()
+    }
+
+    @Test
+    fun `without telephony or a country in the phone language the country is left empty`() {
+        val locale = Locale.getDefault()
+        Locale.setDefault(Locale("en"))
+        try {
+            val controller = Robolectric.buildActivity(StripeCardSetupActivity::class.java)
+            Shadow.extract<ShadowContextImpl>(controller.get().baseContext)
+                .removeSystemService(Context.TELEPHONY_SERVICE)
+
+            controller.setup()
+
+            assertEquals(
+                "",
+                controller.get().findViewById<AutoCompleteTextView>(R.id.country_input).text.toString(),
+            )
+            controller.close()
+        } finally {
+            Locale.setDefault(locale)
         }
     }
 
