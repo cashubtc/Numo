@@ -55,6 +55,13 @@
     <string name="security_settings_remove_pin_title">Remove PIN</string>
     <string name="security_settings_remove_pin_subtitle">Disable PIN protection</string>
 
+    <!-- Security &amp; Privacy screen: Fingerprint unlock row -->
+    <string name="security_settings_biometric_title">Unlock with fingerprint</string>
+    <string name="security_settings_biometric_subtitle">Use your fingerprint instead of typing your PIN</string>
+    <string name="security_settings_biometric_not_enrolled">Add a fingerprint in your phone\'s settings first</string>
+    <string name="security_settings_biometric_confirm_title">Confirm your fingerprint</string>
+    <string name="security_settings_biometric_confirm_subtitle">Anyone whose fingerprint is saved on this phone will be able to unlock</string>
+
     <!-- Security &amp; Privacy screen: dialogs & actions -->
     <string name="security_settings_enter_pin_title">Enter PIN</string>
     <string name="security_settings_enter_pin_subtitle">Verify your identity to continue</string>

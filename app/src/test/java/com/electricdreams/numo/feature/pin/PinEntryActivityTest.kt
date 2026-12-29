@@ -28,16 +28,87 @@ import java.time.Duration
 @Config(sdk = [34])
 class PinEntryActivityTest {
     private lateinit var manager: PinManager
+    private val biometric = FakeBiometricUnlock()
+    private lateinit var realBiometric: BiometricUnlock
 
     @Before
     fun setUp() {
         manager = mock()
         setManager(manager)
+        realBiometric = BiometricUnlock.instance
+        BiometricUnlock.instance = biometric
     }
 
     @After
     fun tearDown() {
         setManager(null)
+        BiometricUnlock.instance = realBiometric
+    }
+
+    @Test
+    fun `fingerprint is offered on open and a match unlocks without the PIN`() {
+        whenever(manager.isBiometricEnabled()).thenReturn(true)
+        Robolectric.buildActivity(PinEntryActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, biometric.prompts)
+            assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.biometric_button).visibility)
+            biometric.succeed()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
+            assertTrue(activity.isFinishing)
+            assertEquals(PinEntryActivity.RESULT_PIN_VERIFIED, shadowOf(activity).resultCode)
+            verify(manager, never()).validatePin(any())
+            verify(manager).resetLockout()
+        }
+    }
+
+    @Test
+    fun `dismissing the fingerprint leaves the PIN usable and the button reopens it`() {
+        whenever(manager.isBiometricEnabled()).thenReturn(true)
+        Robolectric.buildActivity(PinEntryActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            shadowOf(Looper.getMainLooper()).idle()
+            biometric.dismiss()
+            assertFalse(activity.isFinishing)
+            repeat(4) { pressDigit(activity, '1') }
+            assertTrue(activity.findViewById<Button>(R.id.confirm_button).isEnabled)
+            activity.findViewById<View>(R.id.biometric_button).performClick()
+            assertEquals(2, biometric.prompts)
+        }
+    }
+
+    @Test
+    fun `fingerprint is not offered when turned off`() {
+        Robolectric.buildActivity(PinEntryActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0, biometric.prompts)
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.biometric_button).visibility)
+        }
+    }
+
+    @Test
+    fun `fingerprint is not offered when no fingerprint is enrolled`() {
+        whenever(manager.isBiometricEnabled()).thenReturn(true)
+        biometric.status = BiometricUnlock.Status.NOT_ENROLLED
+        Robolectric.buildActivity(PinEntryActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0, biometric.prompts)
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.biometric_button).visibility)
+        }
+    }
+
+    @Test
+    fun `fingerprint cannot bypass a PIN lockout`() {
+        whenever(manager.isBiometricEnabled()).thenReturn(true)
+        whenever(manager.getRemainingLockoutMs()).thenReturn(60_000L)
+        Robolectric.buildActivity(PinEntryActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0, biometric.prompts)
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.biometric_button).visibility)
+        }
     }
 
     @Test
