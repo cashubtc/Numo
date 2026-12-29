@@ -152,6 +152,10 @@ class TransactionDetailActivityTest {
                 listOf("Total | $41.50", "Includes 20% VAT | $6.00", "Includes 10% VAT | $0.50"),
                 sums(activity),
             )
+            // Part of the total, so smaller than the lines that add up to it
+            val lines = activity.findViewById<ViewGroup>(R.id.sale_sums)
+            fun size(line: Int) = lines.getChildAt(line).findViewById<TextView>(R.id.sum_amount).textSize
+            assertTrue(size(1) < size(0))
         }
     }
 
@@ -291,21 +295,105 @@ class TransactionDetailActivityTest {
                 activity.findViewById<View>(R.id.row_sent_to).performClick()
                 assertEquals("shop@wallet.com", copied(activity))
                 assertTrue(activity.findViewById<CopyIconView>(R.id.icon_copy_destination).isConfirming)
-                // Filed as Lightning even when it left as an ecash token
-                assertEquals(R.drawable.ic_card, paymentTypeIcon(activity))
             }
         }
     }
 
     @Test
-    fun `a Lightning payment has the bolt, other payments keep the card`() {
+    fun `only a row that copies has icons`() {
+        val sale = sale(enteredCents = 850, sats = 10_109, basket = null).copy(
+            paymentType = PaymentHistoryEntry.TYPE_LIGHTNING, lightningInvoice = "lnbc8500n1p5example",
+        )
+
+        details(sale) { activity ->
+            listOf(R.id.row_transaction_type, R.id.row_exchange_rate, R.id.row_mint).forEach { id ->
+                val row = activity.findViewById<View>(id)
+                assertEquals(View.VISIBLE, row.visibility)
+                assertFalse(row.isClickable)
+                assertEquals(emptyList<ImageView>(), images(row))
+            }
+            assertTrue(activity.findViewById<View>(R.id.row_invoice).isClickable)
+            assertTrue(images(activity.findViewById(R.id.row_invoice)).isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `an ID that fits is whole, and a long one keeps its start and end`() {
+        val sale = sale(enteredCents = 850, sats = 10_109, basket = null)
+        val stripeId = "pi_3QxYz8LkdIwHu7ix0vB2mN4T"
+
+        details(sale.copy(paymentType = PaymentHistoryEntry.TYPE_CARD, paymentRequest = stripeId)) { activity ->
+            assertEquals(stripeId, textOf(activity, R.id.detail_invoice_value))
+        }
+        val invoice = "lnbc437000n1p5" + "qpzry9x8gf2tvdw0".repeat(16) + "ce6mua7lrqwzqf"
+        details(sale.copy(paymentType = PaymentHistoryEntry.TYPE_LIGHTNING, lightningInvoice = invoice)) { activity ->
+            assertEquals("lnbc437000n1p5…ce6mua7lrqwzqf", textOf(activity, R.id.detail_invoice_value))
+            // What it copies is never shortened
+            activity.findViewById<View>(R.id.row_invoice).performClick()
+            assertEquals(invoice, copied(activity))
+        }
+    }
+
+    @Test
+    fun `a card sale priced in fiat shows no sats and no exchange rate`() {
+        val cardSale = sale(enteredCents = 850, sats = 10_109, basket = null).copy(
+            paymentType = PaymentHistoryEntry.TYPE_CARD, cardAmountMinorUnits = 850, cardCurrency = "usd",
+        )
+        details(cardSale) { activity ->
+            assertEquals("$8.50", textOf(activity, R.id.detail_amount))
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.detail_amount_subtitle).visibility)
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.row_exchange_rate).visibility)
+        }
+        // Priced in sats, the rate is what set the amount the card was charged
+        val pricedInSats = cardSale.copy(rawEntryUnit = "sat", enteredAmount = 10_109)
+        details(pricedInSats) { activity ->
+            assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.row_exchange_rate).visibility)
+        }
+    }
+
+    @Test
+    fun `a label is under the date, and tapping it changes it`() {
         val sale = sale(enteredCents = 850, sats = 10_109, basket = null)
 
-        details(sale.copy(paymentType = PaymentHistoryEntry.TYPE_LIGHTNING)) { activity ->
-            assertEquals(R.drawable.ic_lightning_bolt, paymentTypeIcon(activity))
+        details(sale) { activity ->
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.detail_label_value).visibility)
         }
-        details(sale.copy(paymentType = PaymentHistoryEntry.TYPE_CASHU)) { activity ->
-            assertEquals(R.drawable.ic_card, paymentTypeIcon(activity))
+        details(sale.copy(label = "Table 4")) { activity ->
+            val label = activity.findViewById<TextView>(R.id.detail_label_value)
+            val content = label.parent as ViewGroup
+            assertEquals("Table 4", label.text.toString())
+            assertTrue(content.indexOfChild(label) < content.indexOfChild(activity.findViewById(R.id.payment_header)))
+
+            label.performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(activity.supportFragmentManager.fragments.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `Print receipt stays in place while the sale scrolls`() {
+        details(sale(enteredCents = 850, sats = 10_109, basket = null)) { activity ->
+            val scroll = activity.findViewById<ViewGroup>(R.id.detail_scroll)
+            assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.btn_print_receipt).visibility)
+            assertNull(scroll.findViewById<View>(R.id.btn_print_receipt))
+        }
+    }
+
+    @Test
+    fun `an expired sale is gray, with no rate and no header over nothing`() {
+        val expired = sale(
+            enteredCents = 1_225, sats = 14_570, basket = null, status = PaymentHistoryEntry.STATUS_EXPIRED,
+        )
+        details(expired) { activity ->
+            assertEquals(
+                activity.getColor(R.color.color_text_secondary),
+                activity.findViewById<TextView>(R.id.detail_amount).currentTextColor,
+            )
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.row_exchange_rate).visibility)
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.payment_header).visibility)
+        }
+        details(expired.copy(lightningInvoice = "lnbc12250n1p5example")) { activity ->
+            assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.payment_header).visibility)
         }
     }
 
@@ -509,8 +597,11 @@ class TransactionDetailActivityTest {
         return clipboard.primaryClip?.getItemAt(0)?.text.toString()
     }
 
-    private fun paymentTypeIcon(activity: TransactionDetailActivity): Int =
-        shadowOf(activity.findViewById<ImageView>(R.id.icon_payment_type).drawable).createdFromResId
+    private fun images(view: View): List<ImageView> = when (view) {
+        is ImageView -> listOf(view)
+        is ViewGroup -> (0 until view.childCount).flatMap { images(view.getChildAt(it)) }
+        else -> emptyList()
+    }
 
     private fun itemLines(activity: TransactionDetailActivity) = linesIn(activity.findViewById(R.id.sale_items))
 

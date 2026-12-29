@@ -70,26 +70,29 @@ class CopyIconViewTest {
     }
 
     @Test
-    fun `one icon fades out as the other fades in`() {
+    fun `one icon is gone before the other appears`() {
         icon.confirm()
-        val steps = List(20) {
+        val steps = List(26) {
             passTime(FRAME_MS)
-            assertEquals("together they are always one icon", 1f, copy.alpha + check.alpha, .01f)
-            check.alpha
+            assertTrue("copy ${copy.alpha} over check ${check.alpha}", minOf(copy.alpha, check.alpha) < .05f)
+            copy.alpha to check.alpha
         }
-        assertTrue("fades through $steps", steps.count { it > .1f && it < .9f } >= 5)
+        assertTrue("copy fades through $steps", steps.count { (out, _) -> out > .1f && out < .9f } >= 5)
+        assertTrue("check fades through $steps", steps.count { (_, shown) -> shown > .1f && shown < .9f } >= 5)
         assertEquals(0f, copy.alpha)
         assertEquals(1f, check.alpha)
+        assertEquals(1f, check.scaleX)
 
         passTime(2_100)
         assertEquals(1f, copy.alpha)
+        assertEquals(1f, copy.scaleX)
         assertEquals(0f, check.alpha)
     }
 
     @Test
     fun `copying again while the check fades out turns it around without a jump`() {
         icon.confirm()
-        passTime(2_080)
+        passTime(2_050)
         val partWay = check.alpha
         assertTrue("fading out, at $partWay", partWay > .1f && partWay < .9f)
 

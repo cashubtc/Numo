@@ -66,7 +66,6 @@
     <string name="transaction_detail_transaction_id_label">Transaction ID</string>
     <string name="transaction_detail_print_receipt">Print receipt</string>
     <string name="transaction_detail_menu_label">Label transaction</string>
-    <string name="transaction_detail_menu_copy_id">Copy transaction ID</string>
     <string name="transaction_detail_menu_delete">Delete transaction</string>
     <string name="transaction_detail_toast_id_copied">Transaction ID copied to clipboard</string>
 
@@ -74,7 +73,6 @@
     <string name="transaction_detail_label_dialog_title">Label transaction</string>
     <string name="transaction_detail_label_dialog_hint">Enter a label</string>
     <string name="transaction_detail_label_dialog_save">Save label</string>
-    <string name="transaction_detail_label_row_title">Label</string>
 
     <!-- Activity screen -->
     <string name="history_total_balance_label">Total balance</string>

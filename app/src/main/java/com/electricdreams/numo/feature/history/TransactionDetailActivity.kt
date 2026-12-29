@@ -1,12 +1,13 @@
 package com.electricdreams.numo.feature.history
 
 import android.content.*
+import android.graphics.Paint
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.View
-import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import androidx.appcompat.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
@@ -31,6 +32,7 @@ import com.electricdreams.numo.ui.util.TransactionTransitions
 import androidx.lifecycle.lifecycleScope
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import kotlinx.coroutines.launch
 import java.util.Date
@@ -123,6 +125,13 @@ class TransactionDetailActivity : AppCompatActivity() {
     private val isWithdrawal: Boolean
         get() = entry.amount < 0
 
+    private val isSettled: Boolean
+        get() = status == PaymentHistoryEntry.STATUS_COMPLETED
+
+    /** Priced in fiat and paid by card: no bitcoin was involved, so there are no sats and no rate to show */
+    private val isFiatCardSale: Boolean
+        get() = paymentType == PaymentHistoryEntry.TYPE_CARD && !entry.getEntryUnit().equals("sat", ignoreCase = true)
+
     private fun setupViews() {
         val topBar = findViewById<com.electricdreams.numo.ui.components.NumoTopBar>(R.id.top_bar)
         // Back shrinks the details into their row, as system Back does
@@ -134,17 +143,28 @@ class TransactionDetailActivity : AppCompatActivity() {
 
         // Print Receipt button - only for settled incoming payments, not withdrawals
         val printReceiptBtn = findViewById<View>(R.id.btn_print_receipt)
-        if (isWithdrawal || status != PaymentHistoryEntry.STATUS_COMPLETED) {
+        if (isWithdrawal || !isSettled) {
             printReceiptBtn.visibility = View.GONE
         } else {
             printReceiptBtn.setOnClickListener { printReceipt() }
+            showDividerWhileScrollable()
         }
+    }
+
+    /** A line above the pinned button, while part of the sale is still hidden behind it */
+    private fun showDividerWhileScrollable() {
+        val scroll: ScrollView = findViewById(R.id.detail_scroll)
+        val divider: View = findViewById(R.id.bottom_divider)
+        val update = { divider.visibility = if (scroll.canScrollVertically(1)) View.VISIBLE else View.INVISIBLE }
+        scroll.viewTreeObserver.addOnScrollChangedListener { update() }
+        scroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> update() }
+        // Its content can grow, as when a label is added, without the scroll view itself changing
+        scroll.getChildAt(0).addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> update() }
     }
 
     private fun showOverflowMenu(anchor: View) {
         val popup = PopupMenu(this, anchor, android.view.Gravity.END)
         popup.menuInflater.inflate(R.menu.menu_transaction_detail, popup.menu)
-        popup.menu.findItem(R.id.menu_copy_id)?.isVisible = transactionId() != null
 
         // Style the delete item red to signal destructive action
         popup.menu.findItem(R.id.menu_delete_transaction)?.let { deleteItem ->
@@ -160,10 +180,6 @@ class TransactionDetailActivity : AppCompatActivity() {
             when (item.itemId) {
                 R.id.menu_label_transaction -> {
                     showLabelDialog()
-                    true
-                }
-                R.id.menu_copy_id -> {
-                    copyTransactionId()
                     true
                 }
                 R.id.menu_delete_transaction -> {
@@ -205,7 +221,7 @@ class TransactionDetailActivity : AppCompatActivity() {
                 charged = ChargedAmount(fiatAmount.toString(), sats = baseSatAmount.toString())
                 amountText.text = charged.primary
                 amountSubtitleText.text = charged.sats
-                amountSubtitleText.visibility = View.VISIBLE
+                amountSubtitleText.isVisible = !isFiatCardSale
                 fiatEquivalentText.visibility = View.GONE
             } else {
                 // Sat entry: show sats large, calculate fiat equivalent if exchange rate available
@@ -226,6 +242,11 @@ class TransactionDetailActivity : AppCompatActivity() {
                     fiatEquivalentText.visibility = View.GONE
                 }
             }
+        }
+
+        // Money that never arrived doesn't look like money that did
+        if (status == PaymentHistoryEntry.STATUS_EXPIRED || status == PaymentHistoryEntry.STATUS_FAILED) {
+            amountText.setTextColor(getColor(R.color.color_text_secondary))
         }
 
         // Date, in the device's own format and 12/24-hour setting
@@ -250,7 +271,6 @@ class TransactionDetailActivity : AppCompatActivity() {
 
         // Payment Type: only for a settled payment. One that never went through has no type, and
         // "Payment received" under "Expired" would contradict it.
-        val isSettled = status == PaymentHistoryEntry.STATUS_COMPLETED
         val paymentTypeText: TextView = findViewById(R.id.detail_payment_type)
         paymentTypeText.text = when {
             isWithdrawal -> getString(R.string.transaction_detail_type_withdrawal)
@@ -264,17 +284,13 @@ class TransactionDetailActivity : AppCompatActivity() {
             paymentType == PaymentHistoryEntry.TYPE_CASHU || paymentType == PaymentHistoryEntry.TYPE_CARD
         findViewById<View>(R.id.row_transaction_type).visibility =
             if (hasType || isSettled) View.VISIBLE else View.GONE
-        // Every withdrawal comes in as Lightning, an ecash token too, so none gets the bolt
-        if (!isWithdrawal && paymentType == PaymentHistoryEntry.TYPE_LIGHTNING) {
-            findViewById<ImageView>(R.id.icon_payment_type).setImageResource(R.drawable.ic_lightning_bolt)
-        }
 
-        // Exchange Rate
+        // Exchange Rate, once something was exchanged at it
         val exchangeRateRow: View = findViewById(R.id.row_exchange_rate)
         val exchangeRateText: TextView = findViewById(R.id.detail_exchange_rate)
 
         val btcPrice = entry.bitcoinPrice
-        if (btcPrice != null && btcPrice > 0) {
+        if (btcPrice != null && btcPrice > 0 && isSettled && !isFiatCardSale) {
             val currencyCode = if (entry.getEntryUnit() != "sat" && entry.getEntryUnit() != "BTC") {
                 entry.getEntryUnit()
             } else {
@@ -346,7 +362,8 @@ class TransactionDetailActivity : AppCompatActivity() {
 
         val destination = entry.paymentRequest
         if (isWithdrawal && !destination.isNullOrEmpty()) {
-            sentToText.text = destination
+            // An invoice is only ever compared by its ends; an address is read
+            sentToText.text = if ('@' in destination) destination else shortenId(destination)
             setUpCopy(sentToRow, R.id.icon_copy_destination) { copyDestination(destination) }
             sentToRow.visibility = View.VISIBLE
         } else {
@@ -378,7 +395,7 @@ class TransactionDetailActivity : AppCompatActivity() {
                 isCard -> getString(R.string.transaction_detail_transaction_id_label)
                 else -> getString(R.string.transaction_detail_invoice_label)
             }
-            invoiceValue.text = formatTruncatedId(invoice)
+            invoiceValue.text = shortenId(invoice)
             setUpCopy(invoiceRow, R.id.icon_copy_invoice) {
                 if (isCard) {
                     copyToClipboard(
@@ -397,16 +414,17 @@ class TransactionDetailActivity : AppCompatActivity() {
             } else {
                 getString(R.string.transaction_detail_transaction_id_label)
             }
-            invoiceValue.text = formatTruncatedId(entry.token)
+            invoiceValue.text = shortenId(entry.token)
             setUpCopy(invoiceRow, R.id.icon_copy_invoice) { copyToken() }
             invoiceRow.visibility = View.VISIBLE
         } else {
             invoiceRow.visibility = View.GONE
         }
 
-        // Label row
-        updateLabelRow()
-        
+        updateLabel()
+
+        findViewById<View>(R.id.payment_header).isVisible = PAYMENT_ROWS.any { findViewById<View>(it).isVisible }
+
         // What was sold and how it adds up
         displaySale(charged)
     }
@@ -500,12 +518,12 @@ class TransactionDetailActivity : AppCompatActivity() {
                 if (hasTip && isPaid) R.string.transaction_detail_total_paid_label
                 else R.string.basket_receipt_total_label,
             )
-            addSum(sums, label, if (hasTip) formatTotalWithTip() else charged.primary, isTotal = true)
+            addSum(sums, label, if (hasTip) formatTotalWithTip() else charged.primary, SumStyle.TOTAL)
         }
         // Prices include VAT, so it comes after the total: before it, the lines wouldn't add up
         basket?.getVatBreakdown()?.forEach { (rate, cents) ->
             val vat = Amount(cents, currencyOf(basket)).toString()
-            addSum(sums, getString(R.string.basket_receipt_vat_label, rate), vat)
+            addSum(sums, getString(R.string.basket_receipt_vat_label, rate), vat, SumStyle.NOTE)
         }
 
         if (sums.childCount > 0) {
@@ -585,34 +603,42 @@ class TransactionDetailActivity : AppCompatActivity() {
         parent.addView(line)
     }
 
-    private fun addSum(parent: LinearLayout, label: String, amount: String, isTotal: Boolean = false) {
+    /** A NOTE belongs to the total above it, so it is smaller and closer than a line that adds to it */
+    private enum class SumStyle { LINE, TOTAL, NOTE }
+
+    private fun addSum(parent: LinearLayout, label: String, amount: String, style: SumStyle = SumStyle.LINE) {
         val sum = layoutInflater.inflate(R.layout.item_receipt_sum, parent, false)
         val texts = listOf(R.id.sum_label to label, R.id.sum_amount to amount)
         texts.forEach { (id, value) ->
             sum.findViewById<TextView>(id).apply {
                 text = value
-                if (isTotal) {
-                    setTextAppearance(R.style.Text_BodyBold)
-                    // As the lines around it, so that the digits stay in their columns
-                    letterSpacing = 0f
+                when (style) {
+                    SumStyle.LINE -> Unit
+                    SumStyle.TOTAL -> setTextAppearance(R.style.Text_BodyBold)
+                    SumStyle.NOTE -> {
+                        setTextAppearance(R.style.Text_Caption)
+                        setTextColor(getColor(R.color.color_text_secondary))
+                    }
                 }
+                // As the lines around it, so that the digits stay in their columns
+                letterSpacing = 0f
             }
+        }
+        if (style == SumStyle.NOTE) {
+            sum.setPaddingRelative(
+                sum.paddingStart, 0, sum.paddingEnd, resources.getDimensionPixelSize(R.dimen.space_xs),
+            )
         }
         parent.addView(sum)
     }
 
     /**
-     * Truncates an ID to first 6 + "…" + middle 6 + "…" + last 6 characters.
+     * The start and the end of a long ID, which is what one is compared by. Anything that fits is
+     * left whole, such as a Stripe ID. Shortened here rather than by its view alone, so that
+     * TalkBack doesn't read out hundreds of characters.
      */
-    private fun formatTruncatedId(id: String): String {
-        if (id.length <= 21) return id
-
-        val midStart = (id.length / 2) - 3
-        val first = id.take(6)
-        val middle = id.substring(midStart, midStart + 6)
-        val last = id.takeLast(6)
-        return "$first\u2026$middle\u2026$last"
-    }
+    private fun shortenId(id: String): String =
+        if (id.length <= MAX_ID_LENGTH) id else "${id.take(ID_END_LENGTH)}\u2026${id.takeLast(ID_END_LENGTH)}"
 
     private fun getMintDisplayName(mintUrl: String): String {
         return MintManager.getInstance(this).getMintDisplayName(mintUrl)
@@ -689,15 +715,6 @@ class TransactionDetailActivity : AppCompatActivity() {
         copyToClipboard("Destination", destination, R.string.transaction_detail_destination_copied)
     }
 
-    private fun copyTransactionId() {
-        val id = transactionId() ?: return
-        copyToClipboard("Transaction ID", id, R.string.transaction_detail_toast_id_copied)
-    }
-
-    /** The invoice or token this payment is known by; null when it has neither */
-    private fun transactionId(): String? =
-        lightningInvoice?.takeIf { it.isNotEmpty() } ?: entry.token.takeIf { it.isNotEmpty() }
-
     /** Makes all of [row] copy when tapped, and its icon show that it did */
     private fun setUpCopy(row: View, iconId: Int, copy: () -> Unit) {
         val icon: CopyIconView = row.findViewById(iconId)
@@ -732,21 +749,21 @@ class TransactionDetailActivity : AppCompatActivity() {
                     PaymentsHistoryActivity.updateLabel(this, id, currentLabel)
                     AutoWithdrawManager.getInstance(this).updateWithdrawalLabel(id, currentLabel)
                 }
-                updateLabelRow()
+                updateLabel()
             }
         ))
     }
 
-    private fun updateLabelRow() {
-        val labelRow: View = findViewById(R.id.row_label)
-        val labelValue: TextView = findViewById(R.id.detail_label_value)
-
-        if (!currentLabel.isNullOrBlank()) {
-            labelValue.text = currentLabel
-            labelRow.visibility = View.VISIBLE
-        } else {
-            labelRow.visibility = View.GONE
-        }
+    /** Right under the date, where a label just saved is seen. Underlined, as tapping it changes it. */
+    private fun updateLabel() {
+        val label: TextView = findViewById(R.id.detail_label_value)
+        label.text = currentLabel
+        label.isVisible = !currentLabel.isNullOrBlank()
+        label.paintFlags = label.paintFlags or Paint.UNDERLINE_TEXT_FLAG
+        label.setOnClickListener { showLabelDialog() }
+        ViewCompat.replaceAccessibilityAction(
+            label, AccessibilityActionCompat.ACTION_CLICK, getString(R.string.transaction_detail_menu_label), null,
+        )
     }
 
     private fun showDeleteConfirmation() {
@@ -769,6 +786,16 @@ class TransactionDetailActivity : AppCompatActivity() {
     }
 
     companion object {
+        /** About what fits beside the copy icon at the default text size */
+        private const val MAX_ID_LENGTH = 32
+        private const val ID_END_LENGTH = 14
+
+        /** What can be under the payment header */
+        private val PAYMENT_ROWS = listOf(
+            R.id.row_transaction_type, R.id.row_exchange_rate, R.id.row_mint,
+            R.id.row_sent_to, R.id.row_btcpay_invoice, R.id.row_invoice,
+        )
+
         const val EXTRA_TRANSACTION_TOKEN = "transaction_token"
         const val EXTRA_TRANSACTION_AMOUNT = "transaction_amount"
         const val EXTRA_TRANSACTION_DATE = "transaction_date"

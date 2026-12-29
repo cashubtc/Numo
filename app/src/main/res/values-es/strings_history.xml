@@ -63,7 +63,6 @@
     <string name="transaction_detail_transaction_id_label">ID de transacción</string>
     <string name="transaction_detail_print_receipt">Imprimir recibo</string>
     <string name="transaction_detail_menu_label">Etiquetar transacción</string>
-    <string name="transaction_detail_menu_copy_id">Copiar ID de transacción</string>
     <string name="transaction_detail_menu_delete">Eliminar transacción</string>
     <string name="transaction_detail_toast_id_copied">ID de transacción copiado al portapapeles</string>
 
@@ -71,7 +70,6 @@
     <string name="transaction_detail_label_dialog_title">Etiquetar transacción</string>
     <string name="transaction_detail_label_dialog_hint">Ingresa una etiqueta</string>
     <string name="transaction_detail_label_dialog_save">Guardar etiqueta</string>
-    <string name="transaction_detail_label_row_title">Etiqueta</string>
 
     <!-- Activity screen -->
     <string name="history_total_balance_label">Saldo total</string>
