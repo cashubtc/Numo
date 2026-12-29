@@ -4,9 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.util.BalanceRefreshBroadcast
-import com.electricdreams.numo.core.util.CurrencyManager
 import com.electricdreams.numo.core.util.MintManager
-import com.electricdreams.numo.core.worker.BitcoinPriceWorker
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.CoroutineScope
@@ -47,10 +45,7 @@ data class WithdrawHistoryEntry(
     // The generated Cashu token, if this was a manual token withdrawal
     val token: String? = null,
     // User-assigned label for this transaction
-    override val label: String? = null,
-    // Bitcoin price when the withdrawal was made, and its currency; null when it wasn't known
-    val bitcoinPrice: Double? = null,
-    val bitcoinPriceCurrency: String? = null,
+    override val label: String? = null
 ) : HistoryEntry {
 
     // HistoryEntry computed properties — no backing field, so Gson won't serialize them
@@ -95,7 +90,7 @@ class AutoWithdrawManager private constructor(private val context: Context) {
         private const val TAG = "AutoWithdrawManager"
         private const val PREFS_NAME = "AutoWithdrawHistory" // shared for all withdrawals
         private const val KEY_HISTORY = "history"
-        private const val MAX_FAILED_ENTRIES = 100
+        private const val MAX_HISTORY_ENTRIES = 100
 
         @Volatile
         private var instance: AutoWithdrawManager? = null
@@ -450,26 +445,18 @@ class AutoWithdrawManager private constructor(private val context: Context) {
     }
 
     /**
-     * Add entry to auto-withdraw history, valued at the price Numo shows now.
+     * Add entry to auto-withdraw history.
      */
     private fun addToHistory(entry: WithdrawHistoryEntry) {
-        val price = BitcoinPriceWorker.getInstance(context).getCurrentPrice().takeIf { it > 0 }
-        val valued = entry.copy(
-            bitcoinPrice = price,
-            bitcoinPriceCurrency = price?.let { CurrencyManager.getInstance(context).getCurrentCurrency() },
-        )
-        saveHistory(trimFailed(listOf(valued) + getHistory())) // Newest first
-    }
-
-    /**
-     * Only failed attempts are ever dropped, oldest first. Every other withdrawal is money that
-     * left, or still may, and the merchant's books need it.
-     */
-    private fun trimFailed(history: List<WithdrawHistoryEntry>): List<WithdrawHistoryEntry> {
-        var failed = 0
-        return history.filter {
-            it.status != WithdrawHistoryEntry.STATUS_FAILED || ++failed <= MAX_FAILED_ENTRIES
+        val history = getHistory().toMutableList()
+        history.add(0, entry) // Add at beginning (newest first)
+        
+        // Limit history size
+        while (history.size > MAX_HISTORY_ENTRIES) {
+            history.removeAt(history.size - 1)
         }
+        
+        saveHistory(history)
     }
 
     /**
