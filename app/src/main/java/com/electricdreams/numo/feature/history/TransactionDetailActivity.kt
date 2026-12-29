@@ -25,8 +25,8 @@ import com.electricdreams.numo.ui.util.DialogHelper
 import com.electricdreams.numo.core.util.MintProfileService
 import com.electricdreams.numo.core.util.SavedBasketManager
 import com.electricdreams.numo.feature.enableEdgeToEdgeWithPill
-import com.electricdreams.numo.payment.card.CardAmountResolver
 import com.electricdreams.numo.ui.components.CopyIconView
+import com.electricdreams.numo.ui.util.PaidAmounts
 import com.electricdreams.numo.ui.util.TransactionDates
 import com.electricdreams.numo.ui.util.TransactionTransitions
 import androidx.lifecycle.lifecycleScope
@@ -113,6 +113,7 @@ class TransactionDetailActivity : AppCompatActivity() {
             bitcoinPrice = bitcoinPrice,
             mintUrl = mintUrl,
             paymentRequest = paymentRequest,
+            paymentType = paymentType,
             tipAmountSats = tipAmountSats,
             tipPercentage = tipPercentage,
             cardAmountMinorUnits = cardAmountMinorUnits,
@@ -198,49 +199,44 @@ class TransactionDetailActivity : AppCompatActivity() {
         val amountSubtitleText: TextView = findViewById(R.id.detail_amount_subtitle)
         val fiatEquivalentText: TextView = findViewById(R.id.detail_fiat_equivalent)
 
-        // Use BASE amount (excluding tip) for display; use absolute value for withdrawals
-        val entryUnit = entry.getEntryUnit()
-        val tokenUnit = entry.getUnit()
-        val lowerTokenUnit = tokenUnit.lowercase()
-        val isCustomUnit = lowerTokenUnit != "sat"
-        val baseAmountSats = kotlin.math.abs(entry.getBaseAmountSats())
-        val charged: ChargedAmount
+        // The headline is everything that was paid, tip included, as in Activity. The sale before
+        // tip is where the lines below start from. Withdrawals are negative and shown without sign.
+        val isCustomUnit = !entry.getUnit().equals("sat", ignoreCase = true)
+        val paid = kotlin.math.abs(entry.amount)
+        val beforeTip = kotlin.math.abs(entry.getBaseAmountSats())
+        val cardCharge = PaidAmounts.cardCharge(entry)
+        val charged: String
+        amountSubtitleText.visibility = View.GONE
+        fiatEquivalentText.visibility = View.GONE
 
         if (isCustomUnit) {
-            charged = ChargedAmount(formatInTokenUnit(baseAmountSats))
-            amountText.text = charged.primary
-            amountSubtitleText.visibility = View.GONE
-            fiatEquivalentText.visibility = View.GONE
+            charged = PaidAmounts.inTokenUnit(entry, beforeTip)
+            amountText.text = PaidAmounts.inTokenUnit(entry, paid)
+        } else if (entry.enteredAmount > 0 && entry.getEntryUnit() != "sat") {
+            // Entered in fiat: that large, with the sats it came to under it
+            charged = Amount(entry.enteredAmount, Amount.Currency.fromCode(entry.getEntryUnit())).toString()
+            amountText.text = PaidAmounts.total(entry)
+            amountSubtitleText.text = Amount(paid, Amount.Currency.BTC).toString()
+            // A tip without a rate leaves the headline itself in sats
+            amountSubtitleText.isVisible = !isFiatCardSale && PaidAmounts.isValuedInFiat(entry)
         } else {
-            val baseSatAmount = Amount(baseAmountSats, Amount.Currency.BTC)
-            // Determine what to show as primary vs secondary amount
-            if (entry.enteredAmount > 0 && entry.getEntryUnit() != "sat") {
-                // Fiat entry: show fiat large, sats subtitle, no fiat equivalent (already primary)
-                val entryCurrency = Amount.Currency.fromCode(entry.getEntryUnit())
-                val fiatAmount = Amount(entry.enteredAmount, entryCurrency)
-                charged = ChargedAmount(fiatAmount.toString(), sats = baseSatAmount.toString())
-                amountText.text = charged.primary
-                amountSubtitleText.text = charged.sats
-                amountSubtitleText.isVisible = !isFiatCardSale
-                fiatEquivalentText.visibility = View.GONE
-            } else {
-                // Sat entry: show sats large, calculate fiat equivalent if exchange rate available
-                charged = ChargedAmount(baseSatAmount.toString())
-                amountText.text = charged.primary
-                amountSubtitleText.visibility = View.GONE
+            // Entered in sats: those large, with what they were worth under them. A card was charged
+            // in fiat whatever the price was in, so then it is the other way around.
+            charged = Amount(beforeTip, Amount.Currency.BTC).toString()
+            val paidSats = Amount(paid, Amount.Currency.BTC).toString()
+            amountText.text = cardCharge?.toString() ?: paidSats
 
-                val btcPriceForFiat = entry.bitcoinPrice
-                if (btcPriceForFiat != null && btcPriceForFiat > 0) {
-                    val fiatValue = (baseAmountSats.toDouble() / 100_000_000.0) * btcPriceForFiat
-                    val currencyCode = CurrencyManager.getInstance(this).getCurrentCurrency()
-                    val fiatCurrency = Amount.Currency.fromCode(currencyCode)
-                    val fiatMinorUnits = kotlin.math.round(fiatValue * 100).toLong()
-                    val fiatAmount = Amount(fiatMinorUnits, fiatCurrency)
-                    fiatEquivalentText.text = "$fiatAmount"
-                    fiatEquivalentText.visibility = View.VISIBLE
-                } else {
-                    fiatEquivalentText.visibility = View.GONE
-                }
+            val btcPriceForFiat = entry.bitcoinPrice
+            if (cardCharge != null) {
+                amountSubtitleText.text = paidSats
+                amountSubtitleText.visibility = View.VISIBLE
+            } else if (btcPriceForFiat != null && btcPriceForFiat > 0) {
+                val fiatValue = (paid.toDouble() / 100_000_000.0) * btcPriceForFiat
+                val currencyCode = CurrencyManager.getInstance(this).getCurrentCurrency()
+                val fiatCurrency = Amount.Currency.fromCode(currencyCode)
+                val fiatMinorUnits = kotlin.math.round(fiatValue * 100).toLong()
+                fiatEquivalentText.text = Amount(fiatMinorUnits, fiatCurrency).toString()
+                fiatEquivalentText.visibility = View.VISIBLE
             }
         }
 
@@ -429,58 +425,12 @@ class TransactionDetailActivity : AppCompatActivity() {
         displaySale(charged)
     }
 
-    /** The sale before tip as the headline shows it, with its sats when it was charged in fiat */
-    private data class ChargedAmount(val primary: String, val sats: String? = null)
-
-    /** An amount in a mint's own unit (e.g. "usd" ecash), which has no sats behind it */
-    private fun formatInTokenUnit(value: Long): String {
-        val tokenUnit = entry.getUnit().lowercase()
-        val currency = Amount.Currency.fromCode(tokenUnit)
-        return if (currency.symbol != tokenUnit.uppercase()) {
-            Amount(if (currency.isZeroDecimal()) value * 100 else value, currency).toString()
-        } else {
-            "$value ${tokenUnit.uppercase()}"
-        }
-    }
-
-    /** Whether the headline is in fiat and there is a rate to value the tip the same way */
-    private fun isValuedInFiat(): Boolean =
-        entry.getUnit().equals("sat", ignoreCase = true) &&
-            !entry.getEntryUnit().equals("sat", ignoreCase = true) &&
-            entry.enteredAmount > 0 && (entry.bitcoinPrice ?: 0.0) > 0
-
-    /** The tip in hundredths of the sale's currency, at the sale's own rate */
-    private fun tipMinorUnits(): Long =
-        kotlin.math.round(entry.tipAmountSats / 100_000_000.0 * (entry.bitcoinPrice ?: 0.0) * 100).toLong()
-
-    private fun formatTip(): String = when {
-        !entry.getUnit().equals("sat", ignoreCase = true) -> formatInTokenUnit(entry.tipAmountSats)
-        isValuedInFiat() -> Amount(tipMinorUnits(), Amount.Currency.fromCode(entry.getEntryUnit())).toString()
-        else -> Amount(entry.tipAmountSats, Amount.Currency.BTC).toString()
-    }
-
-    /** Everything the customer paid, tip included. For a card, exactly what Stripe charged. */
-    private fun formatTotalWithTip(): String {
-        val cardMinorUnits = entry.cardAmountMinorUnits
-        val cardCurrency = entry.cardCurrency
-        if (paymentType == PaymentHistoryEntry.TYPE_CARD && cardMinorUnits != null && cardCurrency != null) {
-            CardAmountResolver.toAmount(CardAmountResolver.CardAmount(cardMinorUnits, cardCurrency))
-                ?.let { return it.toString() }
-        }
-        return when {
-            !entry.getUnit().equals("sat", ignoreCase = true) -> formatInTokenUnit(entry.amount)
-            isValuedInFiat() -> Amount(
-                entry.enteredAmount + tipMinorUnits(), Amount.Currency.fromCode(entry.getEntryUnit()),
-            ).toString()
-            else -> Amount(entry.amount, Amount.Currency.BTC).toString()
-        }
-    }
-
     /**
      * What was sold and how it adds up, in plain lines as on a receipt: the items, the tip and the
      * total, then the VAT in it. A single line with no tip gets no total; the headline already is it.
+     * [charged] is the sale before tip.
      */
-    private fun displaySale(charged: ChargedAmount) {
+    private fun displaySale(charged: String) {
         // Use saved basket data if available, otherwise fall back to checkoutBasketJson
         val basket = (savedBasket?.let(::convertSavedBasketToCheckoutBasket)
             ?: CheckoutBasket.fromJson(checkoutBasketJson))
@@ -499,7 +449,7 @@ class TransactionDetailActivity : AppCompatActivity() {
             addItems(items, basket)
         } else {
             header.setText(R.string.transaction_detail_amount_label)
-            addLine(items, name = getString(R.string.insights_quick_charge), amount = charged.primary)
+            addLine(items, name = getString(R.string.insights_quick_charge), amount = charged)
         }
         header.visibility = View.VISIBLE
         items.visibility = View.VISIBLE
@@ -510,7 +460,7 @@ class TransactionDetailActivity : AppCompatActivity() {
             } else {
                 getString(R.string.basket_receipt_tip_label)
             }
-            addSum(sums, label, formatTip())
+            addSum(sums, label, PaidAmounts.tip(entry))
         }
         if (hasTip || items.childCount > 1) {
             val isPaid = status == PaymentHistoryEntry.STATUS_COMPLETED
@@ -518,7 +468,7 @@ class TransactionDetailActivity : AppCompatActivity() {
                 if (hasTip && isPaid) R.string.transaction_detail_total_paid_label
                 else R.string.basket_receipt_total_label,
             )
-            addSum(sums, label, if (hasTip) formatTotalWithTip() else charged.primary, SumStyle.TOTAL)
+            addSum(sums, label, if (hasTip) PaidAmounts.total(entry) else charged, SumStyle.TOTAL)
         }
         // Prices include VAT, so it comes after the total: before it, the lines wouldn't add up
         basket?.getVatBreakdown()?.forEach { (rate, cents) ->

@@ -3,9 +3,11 @@ package com.electricdreams.numo.feature.history
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Looper
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.test.core.app.ActivityScenario
@@ -17,6 +19,7 @@ import com.electricdreams.numo.core.model.CheckoutBasket
 import com.electricdreams.numo.core.model.CheckoutBasketItem
 import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
 import com.electricdreams.numo.payment.PaymentIntentFactory
+import com.electricdreams.numo.ui.adapter.PaymentsHistoryAdapter
 import com.electricdreams.numo.ui.components.ConfirmationBottomSheet
 import com.electricdreams.numo.ui.components.CopyIconView
 import com.google.gson.Gson
@@ -75,8 +78,41 @@ class TransactionDetailActivityTest {
         )
 
         details(sale) { activity ->
-            assertEquals("$8.50", activity.findViewById<TextView>(R.id.detail_amount).text.toString())
+            // The headline and its sats are what the customer paid, the same as the total
+            assertEquals("$9.30", textOf(activity, R.id.detail_amount))
+            assertEquals("11,625 sat", textOf(activity, R.id.detail_amount_subtitle))
             assertEquals(listOf("Tip (12%) | $0.80", "Total paid | $9.30"), sums(activity))
+        }
+    }
+
+    @Test
+    fun `Activity shows the amount its details open with`() {
+        val tipped = sale(enteredCents = 850, sats = 11_625, basket = null, tipSats = 1_000)
+        val sales = listOf(
+            tipped,
+            tipped.copy(tipAmountSats = 0),
+            tipped.copy(rawEntryUnit = "sat", enteredAmount = 10_625),
+            // No rate to value the tip at
+            tipped.copy(bitcoinPrice = null),
+            // No tip, so no rate is needed
+            tipped.copy(bitcoinPrice = null, tipAmountSats = 0),
+            tipped.copy(paymentType = PaymentHistoryEntry.TYPE_CARD, cardAmountMinorUnits = 929, cardCurrency = "usd"),
+            tipped.copy(rawUnit = "usd", amount = 950, tipAmountSats = 100),
+        )
+
+        assertEquals(
+            listOf("$9.30", "$8.50", "11,625 sat", "11,625 sat", "$8.50", "$9.29", "$9.50"),
+            sales.map { amountInActivity(it) },
+        )
+        sales.forEach { sale ->
+            details(sale) { activity ->
+                assertEquals(amountInActivity(sale), textOf(activity, R.id.detail_amount))
+                assertFalse(
+                    "sats under sats",
+                    textOf(activity, R.id.detail_amount).endsWith("sat") &&
+                        activity.findViewById<View>(R.id.detail_amount_subtitle).visibility == View.VISIBLE,
+                )
+            }
         }
     }
 
@@ -347,6 +383,8 @@ class TransactionDetailActivityTest {
         // Priced in sats, the rate is what set the amount the card was charged
         val pricedInSats = cardSale.copy(rawEntryUnit = "sat", enteredAmount = 10_109)
         details(pricedInSats) { activity ->
+            assertEquals("$8.50", textOf(activity, R.id.detail_amount))
+            assertEquals("10,109 sat", textOf(activity, R.id.detail_amount_subtitle))
             assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.row_exchange_rate).visibility)
         }
     }
@@ -587,6 +625,15 @@ class TransactionDetailActivityTest {
         ActivityScenario.launch<TransactionDetailActivity>(
             PaymentIntentFactory.createTransactionDetailIntent(context, entry),
         ).use { scenario -> scenario.onActivity(check) }
+    }
+
+    private fun amountInActivity(entry: PaymentHistoryEntry): String {
+        val adapter = PaymentsHistoryAdapter().apply { setEntries(listOf(entry)) }
+        val parent = LinearLayout(ContextThemeWrapper(context, R.style.Theme_Numo))
+        // Position 0 is the month header
+        val row = adapter.onCreateViewHolder(parent, adapter.getItemViewType(1))
+        adapter.onBindViewHolder(row, 1)
+        return row.itemView.findViewById<TextView>(R.id.amount_text).text.toString()
     }
 
     private fun textOf(activity: TransactionDetailActivity, id: Int): String =

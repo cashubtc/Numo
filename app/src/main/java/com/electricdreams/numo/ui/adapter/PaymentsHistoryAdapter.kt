@@ -15,10 +15,12 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.data.model.HistoryEntry
+import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
 import com.electricdreams.numo.core.model.Amount
 import com.electricdreams.numo.feature.insights.BasketSummary
 import com.electricdreams.numo.feature.insights.SaleSummaries
 import com.electricdreams.numo.feature.insights.StackedAvatarsView
+import com.electricdreams.numo.ui.util.PaidAmounts
 import com.electricdreams.numo.ui.util.TransactionDates
 import com.electricdreams.numo.ui.util.TransactionTransitions
 import java.text.SimpleDateFormat
@@ -210,7 +212,12 @@ class PaymentsHistoryAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             val lowerEntryUnit = entryUnit.lowercase()
             val isCustomUnit = lowerEntryUnit != "sat"
 
-            val formattedAmount = if (isCustomUnit) {
+            // With its tip, and for a card what Stripe charged: the amount its details open with
+            val paid = (entry as? PaymentHistoryEntry)
+                ?.takeIf { it.hasTip() || PaidAmounts.cardCharge(it) != null }
+                ?.let(PaidAmounts::total)
+
+            val formattedAmount = paid ?: if (isCustomUnit) {
                 val currency = Amount.Currency.fromCode(lowerEntryUnit)
                 if (currency.symbol != lowerEntryUnit.uppercase()) {
                     Amount(kotlin.math.abs(entry.enteredAmount), currency).toString()
@@ -224,7 +231,7 @@ class PaymentsHistoryAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 satAmount.toString()
             }
 
-            // Sales read as plain amounts, as in Sales and the details; only money out is signed
+            // Sales read as plain amounts, as in the details; only money out is signed
             amountText.text = if (isIncoming) formattedAmount else "-$formattedAmount"
 
             // ── Date ──
