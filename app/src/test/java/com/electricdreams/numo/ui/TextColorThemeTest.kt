@@ -1,11 +1,20 @@
 package com.electricdreams.numo.ui
 
 import android.util.TypedValue
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.children
+import androidx.core.widget.NestedScrollView
+import androidx.gridlayout.widget.GridLayout
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.electricdreams.numo.R
+import com.electricdreams.numo.core.model.Item
+import com.electricdreams.numo.core.util.BasketManager
+import com.electricdreams.numo.feature.items.adapters.SelectionItemsAdapter
+import com.electricdreams.numo.feature.pin.PinResetActivity
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import org.junit.Assert.assertEquals
@@ -59,5 +68,35 @@ class TextColorThemeTest {
             activity.getColor(R.color.color_text_secondary),
             field.findViewById<TextView>(com.google.android.material.R.id.textinput_helper_text).currentTextColor
         )
+    }
+
+    @Test
+    fun `an item's option in the item list is that gray too`() {
+        val list = SelectionItemsAdapter(
+            activity, BasketManager.getInstance(), NestedScrollView(activity), {}, {}
+        )
+        list.updateItems(listOf(Item(id = "tee", name = "T-shirt", variationName = "Large")))
+        val row = list.onCreateViewHolder(FrameLayout(activity), 0)
+        list.onBindViewHolder(row, 0)
+
+        val option = row.itemView.findViewById<TextView>(R.id.item_variation)
+        assertEquals("Large", option.text.toString())
+        assertEquals(activity.getColor(R.color.color_text_secondary), option.currentTextColor)
+    }
+
+    @Test
+    fun `the numbers beside the recovery words are that gray too`() {
+        ActivityScenario.launch(PinResetActivity::class.java).use { scenario ->
+            scenario.onActivity { screen ->
+                val numbers = screen.findViewById<GridLayout>(R.id.seed_input_grid).children
+                    .map { (it as ViewGroup).getChildAt(0) as TextView }
+                    .toList()
+
+                assertEquals((1..12).map { "$it" }, numbers.map { it.text.toString() })
+                numbers.forEach {
+                    assertEquals(screen.getColor(R.color.color_text_secondary), it.currentTextColor)
+                }
+            }
+        }
     }
 }
