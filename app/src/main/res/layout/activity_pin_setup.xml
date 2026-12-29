@@ -134,7 +134,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/pin_setup_digits"
                         android:textSize="13sp"
-                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textColor="@color/color_text_secondary"
                         android:layout_marginTop="12dp"
                         android:gravity="center" />
 

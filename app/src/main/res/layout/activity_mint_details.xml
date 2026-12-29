@@ -97,7 +97,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="@string/mints_lightning_mint"
                                 android:textAppearance="@style/Text.SettingsCaption"
-                                android:textColor="?attr/colorOnSurfaceVariant" />
+                                android:textColor="@color/color_text_secondary" />
                         </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
@@ -125,7 +125,7 @@
                         android:layout_weight="1"
                         android:text="@string/mint_details_fetch_error"
                         android:textAppearance="@style/Text.SettingsCaption"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
+                        android:textColor="@color/color_text_secondary" />
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/error_retry_button"
                         android:textAllCaps="false"
@@ -155,7 +155,7 @@
                         android:id="@+id/description_text"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textColor="@color/color_text_secondary"
                         android:textAppearance="@style/Text.SettingsBody" />
                 </LinearLayout>
                 <LinearLayout
@@ -185,7 +185,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:textAppearance="@style/Text.SettingsBody"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
+                            android:textColor="@color/color_text_secondary" />
                     </LinearLayout>
                 </LinearLayout>
                 <LinearLayout

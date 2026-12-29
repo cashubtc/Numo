@@ -15,7 +15,7 @@
         android:layout_height="wrap_content"
         android:text="1"
         android:textSize="13sp"
-        android:textColor="@color/color_text_tertiary"
+        android:textColor="@color/color_text_secondary"
         android:fontFamily="sans-serif-medium"
         android:gravity="center" />
 
