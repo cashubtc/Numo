@@ -51,8 +51,9 @@ class ReceiptPrinter(private val context: Context) {
         val merchantName: String = "NUMO POS",
         val merchantAddress: String? = null,
         val merchantVatNumber: String? = null,
-        // For non-basket transactions
+        // Everything the customer paid, tip included
         val totalSatoshis: Long = 0,
+        // For non-basket transactions
         val enteredAmount: Long = 0, // in minor units (cents)
         val enteredCurrency: String = "USD",
         // Tip information
@@ -93,6 +94,13 @@ class ReceiptPrinter(private val context: Context) {
         
         return fiatTotal + satsInFiat
     }
+
+    /**
+     * Everything the customer paid, tip included. The basket's own total only stands in when that
+     * is missing: checkout saves the basket before a tip is chosen, so it leaves the tip out.
+     */
+    private fun totalPaidSats(data: ReceiptData): Long =
+        data.totalSatoshis.takeIf { it > 0 } ?: data.basket?.totalSatoshis ?: 0L
 
     private fun formatCardPaidAmount(data: ReceiptData): String? {
         if (data.paymentType != "card") return null
@@ -139,7 +147,7 @@ class ReceiptPrinter(private val context: Context) {
         fun formatSats(sats: Long): String = Amount(sats, Amount.Currency.BTC).toString()
 
         val showSatsAsPrimary = shouldShowSatsAsPrimary(data)
-        val totalSats = data.basket?.totalSatoshis ?: data.totalSatoshis
+        val totalSats = totalPaidSats(data)
         val paidAmount = formatCardPaidAmount(data) ?: formatSats(totalSats)
 
         // ═══════════════════════════════════════════
@@ -384,7 +392,7 @@ class ReceiptPrinter(private val context: Context) {
         val hasVat = basket?.hasVat() ?: false
         val hasFiatItems = basket?.getFiatItems()?.isNotEmpty() ?: false
         val showSatsAsPrimary = shouldShowSatsAsPrimary(data)
-        val totalSats = basket?.totalSatoshis ?: data.totalSatoshis
+        val totalSats = totalPaidSats(data)
         val totalFiat = getTotalFiatIncludingSatsConversion(data)
         val paidAmount = formatCardPaidAmount(data) ?: formatSats(totalSats)
         
