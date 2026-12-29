@@ -192,4 +192,42 @@ class ReceiptPrinterTest {
         assertTrue(html.contains("€5"))
         assertTrue(html.contains("NUMO POS"))
     }
+
+    @Test
+    fun `a basket sale with a tip prints what was really paid`() {
+        // $38.00 is 36,451 sat, and the customer added a 5,467 sat tip. Checkout saves the basket
+        // before the tip is chosen, so the basket itself only knows the 36,451.
+        val basket = CheckoutBasket(
+            items = listOf(
+                com.electricdreams.numo.core.model.CheckoutBasketItem.fromBasketItem(
+                    BasketItem(item = Item(name = "Cashu tee", price = 38.00), quantity = 1), "USD",
+                ),
+            ),
+            currency = "USD",
+            totalSatoshis = 36_451,
+        )
+        val data = ReceiptPrinter.ReceiptData(
+            basket = basket,
+            paymentType = "lightning",
+            paymentDate = Date(),
+            transactionId = "txTip",
+            mintUrl = null,
+            bitcoinPrice = 104_250.0,
+            totalSatoshis = 41_918,
+            enteredAmount = 3_800,
+            tipAmountSats = 5_467,
+            tipPercentage = 15,
+        )
+
+        val text = printer.generateTextReceipt(data).lines().map { it.trim().replace(Regex(" {2,}"), " ") }
+        assertTrue(text.toString(), "(paid): 36,451 sat" in text)
+        assertTrue(text.toString(), "Tip (15%): 5,467 sat" in text)
+        assertTrue(text.toString(), "TOTAL PAID: 41,918 sat" in text)
+        assertTrue(text.toString(), "Paid: 41,918 sat" in text)
+
+        val html = printer.generateHtmlReceipt(data).replace(Regex("\\s+"), " ")
+        assertTrue(html, "<span>TOTAL PAID:</span> <span>41,918 sat</span>" in html)
+        assertTrue(html, "<span>36,451 sat</span>" in html)
+        assertTrue(html, "30,984" !in html)
+    }
 }
