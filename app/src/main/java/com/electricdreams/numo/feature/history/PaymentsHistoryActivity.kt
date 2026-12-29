@@ -25,7 +25,6 @@ import androidx.appcompat.widget.PopupMenu
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.core.data.model.HistoryEntry
 import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
-import com.electricdreams.numo.core.data.model.PaymentHistoryJson
 import com.electricdreams.numo.core.model.Amount
 import com.electricdreams.numo.core.prefs.PreferenceStore
 import com.electricdreams.numo.core.util.CurrencyManager
@@ -40,6 +39,8 @@ import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
 import com.electricdreams.numo.feature.insights.SaleSummaries
 import com.electricdreams.numo.payment.PaymentIntentFactory
 import com.electricdreams.numo.ui.adapter.PaymentsHistoryAdapter
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import com.google.android.material.chip.Chip
 import com.google.android.material.datepicker.CalendarConstraints
 import com.google.android.material.datepicker.DateValidatorPointBackward
@@ -48,6 +49,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.lang.reflect.Type
 import java.text.SimpleDateFormat
 import java.util.Collections
 import java.util.Date
@@ -613,7 +615,39 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                 (!btcPayEnabled && entry.lightningQuoteId != null
                     && entry.lightningMintUrl == null && entry.nostrNprofile == null)
             )) {
-                val updated = entry.copy(rawStatus = PaymentHistoryEntry.STATUS_EXPIRED)
+                val updated = PaymentHistoryEntry(
+                    id = entry.id,
+                    token = entry.token,
+                    amount = entry.amount,
+                    date = entry.date,
+                    rawUnit = entry.getUnit(),
+                    rawEntryUnit = entry.getEntryUnit(),
+                    enteredAmount = entry.enteredAmount,
+                    bitcoinPrice = entry.bitcoinPrice,
+                    mintUrl = entry.mintUrl,
+                    paymentRequest = entry.paymentRequest,
+                    cardPaymentIntentId = entry.cardPaymentIntentId,
+                    cardPaymentClientSecret = entry.cardPaymentClientSecret,
+                    cardPaymentReviewRequired = entry.cardPaymentReviewRequired,
+                    cardAmountMinorUnits = entry.cardAmountMinorUnits,
+                    cardCurrency = entry.cardCurrency,
+                    rawStatus = PaymentHistoryEntry.STATUS_EXPIRED,
+                    paymentType = entry.paymentType,
+                    lightningInvoice = entry.lightningInvoice,
+                    lightningQuoteId = entry.lightningQuoteId,
+                    lightningMintUrl = entry.lightningMintUrl,
+                    arkoorAddress = entry.arkoorAddress,
+                    arkoorQuoteId = entry.arkoorQuoteId,
+                    arkoorMintUrl = entry.arkoorMintUrl,
+                    formattedAmount = entry.formattedAmount,
+                    nostrNprofile = entry.nostrNprofile,
+                    nostrSecretHex = entry.nostrSecretHex,
+                    checkoutBasketJson = entry.checkoutBasketJson,
+                    basketId = entry.basketId,
+                    tipAmountSats = entry.tipAmountSats,
+                    tipPercentage = entry.tipPercentage,
+                    swapToLightningMintJson = entry.swapToLightningMintJson,
+                )
                 history[index] = updated
                 modified = true
             }
@@ -621,7 +655,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
 
         if (modified) {
             val prefs = appContext.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            prefs.edit().putString(KEY_HISTORY, PaymentHistoryJson.write(history)).apply()
+            prefs.edit().putString(KEY_HISTORY, Gson().toJson(history)).apply()
         }
     }
 
@@ -641,8 +675,10 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
         @JvmStatic
         fun getPaymentHistory(context: Context): List<PaymentHistoryEntry> {
             val prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            return PaymentHistoryJson.read(prefs.getString(KEY_HISTORY, "[]"))
-                .map { it.withSeparateArkoorQuote().withRestoredBtcPayInvoiceId() }
+            val json = prefs.getString(KEY_HISTORY, "[]")
+            val type: Type = object : TypeToken<ArrayList<PaymentHistoryEntry>>() {}.type
+            return Gson().fromJson<List<PaymentHistoryEntry>>(json, type)
+                .map { it.withSeparateArkoorQuote() }
         }
 
         @JvmStatic
@@ -667,7 +703,6 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
             basketId: String? = null,
             tipAmountSats: Long = 0,
             tipPercentage: Int = 0,
-            bitcoinPriceCurrency: String? = null,
         ): String {
             val ecashUnit = com.electricdreams.numo.core.util.MintManager.getInstance(context).getPreferredUnit()
             val entry = PaymentHistoryEntry.createPending(
@@ -682,21 +717,19 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                 tipAmountSats = tipAmountSats,
                 tipPercentage = tipPercentage,
                 ecashUnit = ecashUnit,
-                bitcoinPriceCurrency = bitcoinPriceCurrency,
             )
 
             val history = getPaymentHistory(context).toMutableList()
             history.add(entry)
 
             val prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            prefs.edit().putString(KEY_HISTORY, PaymentHistoryJson.write(history)).apply()
+            prefs.edit().putString(KEY_HISTORY, Gson().toJson(history)).apply()
 
             return entry.id
         }
 
         /**
-         * Update a pending payment to completed with full payment details. [paidBySwap] when ecash
-         * from an unknown mint was swapped to pay it, so the swap's quotes stay on the entry.
+         * Update a pending payment to completed with full payment details.
          */
         @JvmStatic
         fun completePendingPayment(
@@ -712,7 +745,6 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
             paymentRequest: String? = null,
             cardAmountMinorUnits: Long? = null,
             cardCurrency: String? = null,
-            paidBySwap: Boolean = false,
         ) {
             val history = getPaymentHistory(context).toMutableList()
             // Only complete entries that are still pending — never overwrite expired/cancelled status
@@ -720,8 +752,15 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
 
             if (index >= 0) {
                 val existing = history[index]
-                val updated = existing.copy(
+                val updated = PaymentHistoryEntry(
+                    id = existing.id,
                     token = token,
+                    amount = existing.amount,
+                    date = existing.date,
+                    rawUnit = existing.getUnit(),
+                    rawEntryUnit = existing.getEntryUnit(),
+                    enteredAmount = existing.enteredAmount,
+                    bitcoinPrice = existing.bitcoinPrice,
                     mintUrl = mintUrl ?: existing.mintUrl,
                     paymentRequest = paymentRequest ?: existing.paymentRequest,
                     cardPaymentIntentId = if (paymentType == PaymentHistoryEntry.TYPE_CARD) {
@@ -729,6 +768,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                     } else {
                         existing.cardPaymentIntentId
                     },
+                    cardPaymentClientSecret = existing.cardPaymentClientSecret,
                     cardPaymentReviewRequired = false,
                     cardAmountMinorUnits = cardAmountMinorUnits ?: existing.cardAmountMinorUnits,
                     cardCurrency = cardCurrency ?: existing.cardCurrency,
@@ -737,15 +777,23 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                     lightningInvoice = lightningInvoice ?: existing.lightningInvoice,
                     lightningQuoteId = lightningQuoteId ?: existing.lightningQuoteId,
                     lightningMintUrl = lightningMintUrl ?: existing.lightningMintUrl,
+                    arkoorAddress = existing.arkoorAddress,
+                    arkoorQuoteId = existing.arkoorQuoteId,
+                    arkoorMintUrl = existing.arkoorMintUrl,
+                    formattedAmount = existing.formattedAmount,
+                    nostrNprofile = existing.nostrNprofile,
+                    nostrSecretHex = existing.nostrSecretHex,
+                    checkoutBasketJson = existing.checkoutBasketJson,
+                    basketId = existing.basketId,
+                    tipAmountSats = existing.tipAmountSats,
+                    tipPercentage = existing.tipPercentage,
+                    label = existing.label,
                     btcPayInvoiceId = btcPayInvoiceId ?: existing.btcPayInvoiceId,
-                    // A swap that failed before the sale was paid another way says nothing about it
-                    swapToLightningMintJson = existing.swapToLightningMintJson.takeIf { paidBySwap },
-                    paidAt = Date(),
                 )
                 history[index] = updated
 
                 val prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                prefs.edit().putString(KEY_HISTORY, PaymentHistoryJson.write(history)).apply()
+                prefs.edit().putString(KEY_HISTORY, Gson().toJson(history)).apply()
             }
         }
 
@@ -767,7 +815,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
             )
             return context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .edit()
-                .putString(KEY_HISTORY, PaymentHistoryJson.write(history))
+                .putString(KEY_HISTORY, Gson().toJson(history))
                 .commit()
         }
 
@@ -788,7 +836,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
             )
             return context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .edit()
-                .putString(KEY_HISTORY, PaymentHistoryJson.write(history))
+                .putString(KEY_HISTORY, Gson().toJson(history))
                 .commit()
         }
 
@@ -805,7 +853,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
             history[index] = history[index].copy(cardPaymentReviewRequired = reviewRequired)
             return context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .edit()
-                .putString(KEY_HISTORY, PaymentHistoryJson.write(history))
+                .putString(KEY_HISTORY, Gson().toJson(history))
                 .commit()
         }
 
@@ -827,17 +875,43 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
 
             if (index >= 0) {
                 val existing = history[index]
-                val updated = existing.copy(
+                val updated = PaymentHistoryEntry(
+                    id = existing.id,
+                    token = existing.token,
+                    amount = existing.amount,
+                    date = existing.date,
+                    rawUnit = existing.getUnit(),
+                    rawEntryUnit = existing.getEntryUnit(),
+                    enteredAmount = existing.enteredAmount,
+                    bitcoinPrice = existing.bitcoinPrice,
+                    mintUrl = existing.mintUrl,
+                    paymentRequest = existing.paymentRequest,
+                    cardPaymentIntentId = existing.cardPaymentIntentId,
+                    cardPaymentClientSecret = existing.cardPaymentClientSecret,
+                    cardPaymentReviewRequired = existing.cardPaymentReviewRequired,
+                    cardAmountMinorUnits = existing.cardAmountMinorUnits,
+                    cardCurrency = existing.cardCurrency,
+                    rawStatus = existing.status,
                     paymentType = paymentType ?: existing.paymentType,
                     lightningInvoice = lightningInvoice ?: existing.lightningInvoice,
                     lightningQuoteId = lightningQuoteId ?: existing.lightningQuoteId,
                     lightningMintUrl = lightningMintUrl ?: existing.lightningMintUrl,
+                    arkoorAddress = existing.arkoorAddress,
+                    arkoorQuoteId = existing.arkoorQuoteId,
+                    arkoorMintUrl = existing.arkoorMintUrl,
+                    formattedAmount = existing.formattedAmount,
+                    nostrNprofile = existing.nostrNprofile,
+                    nostrSecretHex = existing.nostrSecretHex,
+                    checkoutBasketJson = existing.checkoutBasketJson, // Preserve basket data
+                    basketId = existing.basketId, // Preserve basket ID
+                    tipAmountSats = existing.tipAmountSats, // Preserve tip info
+                    tipPercentage = existing.tipPercentage, // Preserve tip info
                     swapToLightningMintJson = swapToLightningMintJson ?: existing.swapToLightningMintJson,
                 )
                 history[index] = updated
 
                 val prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                prefs.edit().putString(KEY_HISTORY, PaymentHistoryJson.write(history)).apply()
+                prefs.edit().putString(KEY_HISTORY, Gson().toJson(history)).apply()
             }
         }
 
@@ -859,7 +933,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                 arkoorMintUrl = mintUrl,
             )
             context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-                .putString(KEY_HISTORY, PaymentHistoryJson.write(history)).apply()
+                .putString(KEY_HISTORY, Gson().toJson(history)).apply()
         }
 
         /**
@@ -877,14 +951,43 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
 
             if (index >= 0) {
                 val existing = history[index]
-                val updated = existing.copy(
+                val updated = PaymentHistoryEntry(
+                    id = existing.id,
+                    token = existing.token,
+                    amount = existing.amount,
+                    date = existing.date,
+                    rawUnit = existing.getUnit(),
+                    rawEntryUnit = existing.getEntryUnit(),
+                    enteredAmount = existing.enteredAmount,
+                    bitcoinPrice = existing.bitcoinPrice,
+                    mintUrl = existing.mintUrl,
+                    paymentRequest = existing.paymentRequest,
+                    cardPaymentIntentId = existing.cardPaymentIntentId,
+                    cardPaymentClientSecret = existing.cardPaymentClientSecret,
+                    cardPaymentReviewRequired = existing.cardPaymentReviewRequired,
+                    cardAmountMinorUnits = existing.cardAmountMinorUnits,
+                    cardCurrency = existing.cardCurrency,
+                    rawStatus = existing.status,
+                    paymentType = existing.paymentType,
+                    lightningInvoice = existing.lightningInvoice,
+                    lightningQuoteId = existing.lightningQuoteId,
+                    lightningMintUrl = existing.lightningMintUrl,
+                    arkoorAddress = existing.arkoorAddress,
+                    arkoorQuoteId = existing.arkoorQuoteId,
+                    arkoorMintUrl = existing.arkoorMintUrl,
+                    formattedAmount = existing.formattedAmount,
                     nostrNprofile = nostrNprofile,
                     nostrSecretHex = nostrSecretHex,
+                    checkoutBasketJson = existing.checkoutBasketJson, // Preserve basket data
+                    basketId = existing.basketId, // Preserve basket ID
+                    tipAmountSats = existing.tipAmountSats, // Preserve tip info
+                    tipPercentage = existing.tipPercentage, // Preserve tip info
+                    label = existing.label, // Preserve label
                 )
                 history[index] = updated
 
                 val prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                prefs.edit().putString(KEY_HISTORY, PaymentHistoryJson.write(history)).commit()
+                prefs.edit().putString(KEY_HISTORY, Gson().toJson(history)).commit()
             }
         }
 
@@ -904,15 +1007,42 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
 
             if (index >= 0) {
                 val existing = history[index]
-                val updated = existing.copy(
+                val updated = PaymentHistoryEntry(
+                    id = existing.id,
+                    token = existing.token,
                     amount = newTotalAmount,
+                    date = existing.date,
+                    rawUnit = existing.getUnit(),
+                    rawEntryUnit = existing.getEntryUnit(),
+                    enteredAmount = existing.enteredAmount,
+                    bitcoinPrice = existing.bitcoinPrice,
+                    mintUrl = existing.mintUrl,
+                    paymentRequest = existing.paymentRequest,
+                    cardPaymentIntentId = existing.cardPaymentIntentId,
+                    cardPaymentClientSecret = existing.cardPaymentClientSecret,
+                    cardPaymentReviewRequired = existing.cardPaymentReviewRequired,
+                    cardAmountMinorUnits = existing.cardAmountMinorUnits,
+                    cardCurrency = existing.cardCurrency,
+                    rawStatus = existing.status,
+                    paymentType = existing.paymentType,
+                    lightningInvoice = existing.lightningInvoice,
+                    lightningQuoteId = existing.lightningQuoteId,
+                    lightningMintUrl = existing.lightningMintUrl,
+                    arkoorAddress = existing.arkoorAddress,
+                    arkoorQuoteId = existing.arkoorQuoteId,
+                    arkoorMintUrl = existing.arkoorMintUrl,
+                    formattedAmount = existing.formattedAmount,
+                    nostrNprofile = existing.nostrNprofile,
+                    nostrSecretHex = existing.nostrSecretHex,
+                    checkoutBasketJson = existing.checkoutBasketJson,
+                    basketId = existing.basketId, // Preserve basket ID
                     tipAmountSats = tipAmountSats,
                     tipPercentage = tipPercentage,
                 )
                 history[index] = updated
 
                 val prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                prefs.edit().putString(KEY_HISTORY, PaymentHistoryJson.write(history)).apply()
+                prefs.edit().putString(KEY_HISTORY, Gson().toJson(history)).apply()
             }
         }
 
@@ -927,11 +1057,43 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
             if (index == -1) return
 
             val existing = history[index]
-            val updated = existing.copy(rawStatus = PaymentHistoryEntry.STATUS_EXPIRED)
+            val updated = PaymentHistoryEntry(
+                id = existing.id,
+                token = existing.token,
+                amount = existing.amount,
+                date = existing.date,
+                rawUnit = existing.getUnit(),
+                rawEntryUnit = existing.getEntryUnit(),
+                enteredAmount = existing.enteredAmount,
+                bitcoinPrice = existing.bitcoinPrice,
+                mintUrl = existing.mintUrl,
+                paymentRequest = existing.paymentRequest,
+                cardPaymentIntentId = existing.cardPaymentIntentId,
+                cardPaymentClientSecret = existing.cardPaymentClientSecret,
+                cardPaymentReviewRequired = existing.cardPaymentReviewRequired,
+                cardAmountMinorUnits = existing.cardAmountMinorUnits,
+                cardCurrency = existing.cardCurrency,
+                rawStatus = PaymentHistoryEntry.STATUS_EXPIRED,
+                paymentType = existing.paymentType,
+                lightningInvoice = existing.lightningInvoice,
+                lightningQuoteId = existing.lightningQuoteId,
+                lightningMintUrl = existing.lightningMintUrl,
+                arkoorAddress = existing.arkoorAddress,
+                arkoorQuoteId = existing.arkoorQuoteId,
+                arkoorMintUrl = existing.arkoorMintUrl,
+                formattedAmount = existing.formattedAmount,
+                nostrNprofile = existing.nostrNprofile,
+                nostrSecretHex = existing.nostrSecretHex,
+                checkoutBasketJson = existing.checkoutBasketJson,
+                basketId = existing.basketId,
+                tipAmountSats = existing.tipAmountSats,
+                tipPercentage = existing.tipPercentage,
+                swapToLightningMintJson = existing.swapToLightningMintJson,
+            )
             history[index] = updated
 
             val prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            prefs.edit().putString(KEY_HISTORY, PaymentHistoryJson.write(history)).apply()
+            prefs.edit().putString(KEY_HISTORY, Gson().toJson(history)).apply()
         }
 
         fun markPaymentFailed(context: Context, paymentId: String) {
@@ -940,11 +1102,43 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
             if (index == -1) return
 
             val existing = history[index]
-            val updated = existing.copy(rawStatus = PaymentHistoryEntry.STATUS_FAILED)
+            val updated = PaymentHistoryEntry(
+                id = existing.id,
+                token = existing.token,
+                amount = existing.amount,
+                date = existing.date,
+                rawUnit = existing.getUnit(),
+                rawEntryUnit = existing.getEntryUnit(),
+                enteredAmount = existing.enteredAmount,
+                bitcoinPrice = existing.bitcoinPrice,
+                mintUrl = existing.mintUrl,
+                paymentRequest = existing.paymentRequest,
+                cardPaymentIntentId = existing.cardPaymentIntentId,
+                cardPaymentClientSecret = existing.cardPaymentClientSecret,
+                cardPaymentReviewRequired = existing.cardPaymentReviewRequired,
+                cardAmountMinorUnits = existing.cardAmountMinorUnits,
+                cardCurrency = existing.cardCurrency,
+                rawStatus = PaymentHistoryEntry.STATUS_FAILED,
+                paymentType = existing.paymentType,
+                lightningInvoice = existing.lightningInvoice,
+                lightningQuoteId = existing.lightningQuoteId,
+                lightningMintUrl = existing.lightningMintUrl,
+                arkoorAddress = existing.arkoorAddress,
+                arkoorQuoteId = existing.arkoorQuoteId,
+                arkoorMintUrl = existing.arkoorMintUrl,
+                formattedAmount = existing.formattedAmount,
+                nostrNprofile = existing.nostrNprofile,
+                nostrSecretHex = existing.nostrSecretHex,
+                checkoutBasketJson = existing.checkoutBasketJson,
+                basketId = existing.basketId,
+                tipAmountSats = existing.tipAmountSats,
+                tipPercentage = existing.tipPercentage,
+                swapToLightningMintJson = existing.swapToLightningMintJson,
+            )
             history[index] = updated
 
             val prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            prefs.edit().putString(KEY_HISTORY, PaymentHistoryJson.write(history)).apply()
+            prefs.edit().putString(KEY_HISTORY, Gson().toJson(history)).apply()
         }
 
         /**
@@ -957,7 +1151,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
             history.removeAll { it.id == paymentId && it.isPending() }
 
             val prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            prefs.edit().putString(KEY_HISTORY, PaymentHistoryJson.write(history)).apply()
+            prefs.edit().putString(KEY_HISTORY, Gson().toJson(history)).apply()
         }
 
         /**
@@ -968,7 +1162,7 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
             val history = getPaymentHistory(context).toMutableList()
             if (history.removeAll { it.id == paymentId }) {
                 val prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                prefs.edit().putString(KEY_HISTORY, PaymentHistoryJson.write(history)).apply()
+                prefs.edit().putString(KEY_HISTORY, Gson().toJson(history)).apply()
             }
         }
 
@@ -982,11 +1176,44 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
 
             if (index >= 0) {
                 val existing = history[index]
-                val updated = existing.copy(label = label?.ifBlank { null })
+                val updated = PaymentHistoryEntry(
+                    id = existing.id,
+                    token = existing.token,
+                    amount = existing.amount,
+                    date = existing.date,
+                    rawUnit = existing.getUnit(),
+                    rawEntryUnit = existing.getEntryUnit(),
+                    enteredAmount = existing.enteredAmount,
+                    bitcoinPrice = existing.bitcoinPrice,
+                    mintUrl = existing.mintUrl,
+                    paymentRequest = existing.paymentRequest,
+                    cardPaymentIntentId = existing.cardPaymentIntentId,
+                    cardPaymentClientSecret = existing.cardPaymentClientSecret,
+                    cardPaymentReviewRequired = existing.cardPaymentReviewRequired,
+                    cardAmountMinorUnits = existing.cardAmountMinorUnits,
+                    cardCurrency = existing.cardCurrency,
+                    rawStatus = existing.status,
+                    paymentType = existing.paymentType,
+                    lightningInvoice = existing.lightningInvoice,
+                    lightningQuoteId = existing.lightningQuoteId,
+                    lightningMintUrl = existing.lightningMintUrl,
+                    arkoorAddress = existing.arkoorAddress,
+                    arkoorQuoteId = existing.arkoorQuoteId,
+                    arkoorMintUrl = existing.arkoorMintUrl,
+                    formattedAmount = existing.formattedAmount,
+                    nostrNprofile = existing.nostrNprofile,
+                    nostrSecretHex = existing.nostrSecretHex,
+                    checkoutBasketJson = existing.checkoutBasketJson,
+                    basketId = existing.basketId,
+                    tipAmountSats = existing.tipAmountSats,
+                    tipPercentage = existing.tipPercentage,
+                    swapToLightningMintJson = existing.swapToLightningMintJson,
+                    label = label?.ifBlank { null },
+                )
                 history[index] = updated
 
                 val prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                prefs.edit().putString(KEY_HISTORY, PaymentHistoryJson.write(history)).apply()
+                prefs.edit().putString(KEY_HISTORY, Gson().toJson(history)).apply()
             }
         }
 
@@ -1006,11 +1233,10 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
             paymentRequest: String?,
         ): String {
             val history = getPaymentHistory(context).toMutableList()
-            val now = Date()
             val entry = PaymentHistoryEntry(
                 token = token,
                 amount = amount,
-                date = now,
+                date = java.util.Date(),
                 rawUnit = unit,
                 rawEntryUnit = entryUnit,
                 enteredAmount = enteredAmount,
@@ -1019,12 +1245,11 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                 paymentRequest = paymentRequest,
                 rawStatus = PaymentHistoryEntry.STATUS_COMPLETED,
                 paymentType = PaymentHistoryEntry.TYPE_CASHU,
-                paidAt = now,
             )
             history.add(entry)
 
             val prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            prefs.edit().putString(KEY_HISTORY, PaymentHistoryJson.write(history)).apply()
+            prefs.edit().putString(KEY_HISTORY, Gson().toJson(history)).apply()
 
             return entry.id
         }

@@ -538,7 +538,6 @@ class PaymentRequestActivity : AppCompatActivity() {
             basketId = savedBasketId,
             tipAmountSats = tipAmountSats,
             tipPercentage = tipPercentage,
-            bitcoinPriceCurrency = bitcoinPrice?.let { currentCurrencyCode },
         )
 
         Log.d(TAG, "✅ CREATED PENDING PAYMENT: id=$pendingPaymentId")
@@ -1737,7 +1736,7 @@ class PaymentRequestActivity : AppCompatActivity() {
                     if (redeemed.isNotEmpty()) {
                         handlePaymentSuccess(redeemed)
                     } else {
-                        handleLightningPaymentSuccess(paidBySwap = true)
+                        handleLightningPaymentSuccess()
                     }
                 }
             } catch (e: CashuPaymentHelper.RedemptionException) {
@@ -2410,7 +2409,6 @@ class PaymentRequestActivity : AppCompatActivity() {
     private fun handleLightningPaymentSuccess(
         paymentType: String = PaymentHistoryEntry.TYPE_LIGHTNING,
         btcPayInvoiceId: String? = null,
-        paidBySwap: Boolean = false,
     ) {
         // Guard against late callbacks so we don't surface a failure screen
         // after a successful Lightning payment has already been processed.
@@ -2439,7 +2437,6 @@ class PaymentRequestActivity : AppCompatActivity() {
                 lightningQuoteId = lightningQuoteId,
                 lightningMintUrl = lightningMintUrl,
                 btcPayInvoiceId = btcPayInvoiceId,
-                paidBySwap = paidBySwap,
             )
         }
 
