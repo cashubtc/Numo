@@ -20,6 +20,8 @@ object DialogHelper {
         val icon: Int? = null,
         val confirmText: String = "Confirm",
         val isDestructive: Boolean = false,
+        /** Blocks screenshots of the sheet, for content such as seed words. */
+        val secure: Boolean = false,
         val onConfirm: () -> Unit,
         val onCancel: (() -> Unit)? = null
     )

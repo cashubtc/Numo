@@ -15,6 +15,7 @@ import com.electricdreams.numo.R
 import com.electricdreams.numo.core.cashu.CashuWalletManager
 import com.electricdreams.numo.databinding.ActivitySeedPhraseBinding
 import com.electricdreams.numo.ui.util.applySettingsWindowInsets
+import com.electricdreams.numo.util.setSecure
 
 /**
  * Activity for displaying the wallet's 12-word seed phrase.
@@ -33,6 +34,7 @@ class SeedPhraseActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setSecure(true)
         binding = ActivitySeedPhraseBinding.inflate(layoutInflater)
         setContentView(binding.root)
         applySettingsWindowInsets(this, binding.root)
