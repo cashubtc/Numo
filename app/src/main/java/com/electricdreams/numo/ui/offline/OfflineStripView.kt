@@ -48,6 +48,20 @@ class OfflineStripView(context: Context) : FrameLayout(context) {
             R.color.color_success_green,
             null,
         ),
+        MINT_UNREACHABLE(
+            R.string.mint_strip_title,
+            R.string.mint_strip_subtitle,
+            R.color.color_warning,
+            R.string.mint_strip_action_details,
+        ),
+
+        /** Purely informational: shown briefly once the mint answers again. */
+        MINT_RECONNECTED(
+            R.string.mint_strip_reconnected_title,
+            R.string.mint_strip_reconnected_subtitle,
+            R.color.color_success_green,
+            null,
+        ),
         NFC_OFF(
             R.string.nfc_off_strip_title,
             R.string.nfc_off_strip_subtitle,

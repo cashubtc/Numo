@@ -15,7 +15,8 @@ import androidx.core.content.ContextCompat
 import com.electricdreams.numo.PaymentFailureActivity
 import com.electricdreams.numo.PaymentReceivedActivity
 import com.electricdreams.numo.PaymentRequestActivity
-import com.electricdreams.numo.core.network.ConnectivityMonitor
+import com.electricdreams.numo.core.network.ConnectionProblem
+import com.electricdreams.numo.core.network.MintReachabilityMonitor
 import com.electricdreams.numo.feature.items.BarcodeScannerActivity
 import com.electricdreams.numo.feature.items.CheckoutScannerActivity
 import com.electricdreams.numo.feature.offline.OfflineExplainerActivity
@@ -36,11 +37,12 @@ import java.lang.ref.WeakReference
 /**
  * App-wide offline strip, Bitkey style: one implementation, every screen.
  *
- * Follows [ConnectivityMonitor] and mirrors its state onto an [OfflineStripHost] per started
- * activity. Only the resumed activity animates; the others snap so they're correct when shown.
+ * Follows [MintReachabilityMonitor.problem] (offline, or online but the mint doesn't answer) and
+ * mirrors it onto an [OfflineStripHost] per started activity. Only the resumed activity animates;
+ * the others snap so they're correct when shown.
  *
- * While online it also says when NFC is switched off. No internet wins when both are true: it
- * stops every new charge, NFC only the tapped ones.
+ * While online and the mint answers, it also says when NFC is switched off. Connection problems
+ * win when both are true: they stop new charges, NFC only the tapped ones.
  */
 class OfflineStripController private constructor(
     private val app: Application
@@ -75,20 +77,27 @@ class OfflineStripController private constructor(
         _nfcOff.value = isNfcOff()
         if (nfcOff.value) setMode(restingMode())
         scope.launch {
-            ConnectivityMonitor.getInstance(app).isOnline.collect(::onConnectivityChanged)
+            MintReachabilityMonitor.getInstance(app).problem.collect(::onProblemChanged)
         }
     }
 
-    private fun onConnectivityChanged(online: Boolean) {
+    private fun onProblemChanged(problem: ConnectionProblem?) {
         hideJob?.cancel()
+        val recovery = when (mode) {
+            OfflineStripView.Mode.OFFLINE -> OfflineStripView.Mode.BACK_ONLINE
+            OfflineStripView.Mode.MINT_UNREACHABLE -> OfflineStripView.Mode.MINT_RECONNECTED
+            else -> null
+        }
         when {
-            !online -> setMode(OfflineStripView.Mode.OFFLINE)
-            mode != OfflineStripView.Mode.OFFLINE -> Unit
+            problem == ConnectionProblem.OFFLINE -> setMode(OfflineStripView.Mode.OFFLINE)
+            problem == ConnectionProblem.MINT_UNREACHABLE ->
+                setMode(OfflineStripView.Mode.MINT_UNREACHABLE)
+            recovery == null -> Unit
             // The explainer celebrates on its own; a second "Back online" after it closes
             // would only flash, so the screens underneath simply settle back.
             resumedActivity?.get() is OfflineExplainerActivity -> setMode(restingMode())
             else -> {
-                setMode(OfflineStripView.Mode.BACK_ONLINE)
+                setMode(recovery)
                 hideJob = scope.launch {
                     delay(BACK_ONLINE_HOLD_MS)
                     setMode(restingMode())
@@ -126,13 +135,16 @@ class OfflineStripController private constructor(
 
     private fun onStripTapped(activity: Activity) {
         when (mode) {
-            OfflineStripView.Mode.OFFLINE -> OfflineExplainerActivity.start(activity)
+            OfflineStripView.Mode.OFFLINE,
+            OfflineStripView.Mode.MINT_UNREACHABLE -> OfflineExplainerActivity.start(activity)
             OfflineStripView.Mode.NFC_OFF -> try {
                 activity.startActivity(Intent(Settings.ACTION_NFC_SETTINGS))
             } catch (e: Exception) {
                 Log.w(TAG, "Could not open NFC settings", e)
             }
-            else -> Unit
+            OfflineStripView.Mode.BACK_ONLINE,
+            OfflineStripView.Mode.MINT_RECONNECTED,
+            null -> Unit
         }
     }
 
@@ -174,7 +186,7 @@ class OfflineStripController private constructor(
         private const val TAG = "OfflineStripController"
         private const val APP_PACKAGE = "com.electricdreams.numo"
 
-        /** How long "Back online" stays up before the strip tucks away. */
+        /** How long "Back online" or "Mint connected" stays up before the strip tucks away. */
         private const val BACK_ONLINE_HOLD_MS = 2_000L
 
         private val _nfcOff = MutableStateFlow(false)
