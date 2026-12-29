@@ -121,6 +121,11 @@ class TransactionDetailActivityTest {
         details(sale(enteredCents = 850, sats = 11_625, basket = null, tipSats = 1_000)) { activity ->
             assertEquals("Amount", activity.findViewById<TextView>(R.id.items_header).text.toString())
             assertEquals(listOf("Quick charge | $8.50"), itemLines(activity))
+            // With no quantity beside it, all of it starts where the payment rows do
+            val edge = activity.findViewById<View>(R.id.row_transaction_type).paddingStart
+            val sums = activity.findViewById<ViewGroup>(R.id.sale_sums)
+            assertEquals(listOf(edge, edge), (0 until sums.childCount).map { sums.getChildAt(it).paddingStart })
+            assertEquals(View.GONE, activity.findViewById<View>(R.id.line_quantity).visibility)
             assertEquals(listOf("Tip | $0.80", "Total paid | $9.30"), sums(activity))
         }
     }
@@ -336,7 +341,7 @@ class TransactionDetailActivityTest {
     }
 
     @Test
-    fun `only a row that copies has icons`() {
+    fun `the copy icon is the only icon in the payment rows`() {
         val sale = sale(enteredCents = 850, sats = 10_109, basket = null).copy(
             paymentType = PaymentHistoryEntry.TYPE_LIGHTNING, lightningInvoice = "lnbc8500n1p5example",
         )
@@ -348,8 +353,16 @@ class TransactionDetailActivityTest {
                 assertFalse(row.isClickable)
                 assertEquals(emptyList<ImageView>(), images(row))
             }
-            assertTrue(activity.findViewById<View>(R.id.row_invoice).isClickable)
-            assertTrue(images(activity.findViewById(R.id.row_invoice)).isNotEmpty())
+            val rowsThatCopy = mapOf(
+                R.id.row_sent_to to R.id.icon_copy_destination,
+                R.id.row_btcpay_invoice to R.id.icon_copy_btcpay_invoice,
+                R.id.row_invoice to R.id.icon_copy_invoice,
+            )
+            rowsThatCopy.forEach { (rowId, iconId) ->
+                val row = activity.findViewById<View>(rowId)
+                assertTrue(row.isClickable)
+                assertEquals(images(row.findViewById(iconId)), images(row))
+            }
         }
     }
 

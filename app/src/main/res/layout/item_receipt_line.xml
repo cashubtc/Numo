@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One line of a sale, as on a receipt. The quantity lines up with the icons of the rows below and
-     the name with their text, so the lines need no box to hold them together. Regular weight, so
-     that the total is what stands out. -->
+<!-- One line of a sale, as on a receipt. The quantity lines up with the section headers and the names
+     with each other, so the lines need no box to hold them together. Regular weight, so that the
+     total is what stands out. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
@@ -11,7 +11,7 @@
     android:paddingVertical="@dimen/space_s"
     android:screenReaderFocusable="true">
 
-    <!-- As wide as an icon and its gap; a large quantity or font pushes the name along -->
+    <!-- Room for two digits; a larger quantity or font pushes the name along -->
     <TextView
         android:id="@+id/line_quantity"
         style="@style/Text.Body"

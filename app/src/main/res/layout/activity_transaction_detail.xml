@@ -169,16 +169,15 @@
                 android:accessibilityHeading="true"
                 android:text="@string/transaction_detail_section_payment" />
 
-            <!-- What there is to know about the payment, in lines like the sums above. No icons: in this
-                 section an icon means that the row copies. -->
+            <!-- What there is to know about the payment: a gray label and a black value, in line with
+                 their header. The only icon in this section is the one that says a row copies. -->
             <!-- Payment type -->
             <LinearLayout
                 android:id="@+id/row_transaction_type"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:paddingStart="@dimen/space_4xl"
-                android:paddingEnd="@dimen/space_xl"
+                android:paddingHorizontal="@dimen/space_xl"
                 android:paddingVertical="@dimen/space_s"
                 android:screenReaderFocusable="true">
 
@@ -209,8 +208,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:paddingStart="@dimen/space_4xl"
-                android:paddingEnd="@dimen/space_xl"
+                android:paddingHorizontal="@dimen/space_xl"
                 android:paddingVertical="@dimen/space_s"
                 android:screenReaderFocusable="true"
                 android:visibility="gone">
@@ -242,8 +240,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:paddingStart="@dimen/space_4xl"
-                android:paddingEnd="@dimen/space_xl"
+                android:paddingHorizontal="@dimen/space_xl"
                 android:paddingVertical="@dimen/space_s"
                 android:screenReaderFocusable="true">
 
@@ -284,25 +281,16 @@
                 android:paddingBottom="@dimen/space_m"
                 android:visibility="gone">
 
-                <ImageView
-                    android:layout_width="@dimen/icon_size_small"
-                    android:layout_height="@dimen/icon_size_small"
-                    android:src="@drawable/ic_document"
-                    app:tint="@color/color_text_secondary"
-                    android:contentDescription="@null" />
-
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:layout_marginStart="@dimen/space_l">
+                    android:orientation="vertical">
 
                     <TextView
-                        style="@style/Text.BodyBold"
+                        style="@style/Text.Body"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:letterSpacing="0"
                         android:text="@string/transaction_detail_sent_to_label" />
 
                     <TextView
@@ -311,6 +299,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/row_subtitle_gap"
+                        android:textColor="@color/color_text_primary"
                         android:maxLines="2"
                         android:ellipsize="end"
                         tools:text="erik@primal.net" />
@@ -343,25 +332,16 @@
                 android:paddingBottom="@dimen/space_m"
                 android:visibility="gone">
 
-                <ImageView
-                    android:layout_width="@dimen/icon_size_small"
-                    android:layout_height="@dimen/icon_size_small"
-                    android:src="@drawable/ic_btcpay"
-                    app:tint="@color/color_text_secondary"
-                    android:contentDescription="@null" />
-
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:layout_marginStart="@dimen/space_l">
+                    android:orientation="vertical">
 
                     <TextView
-                        style="@style/Text.BodyBold"
+                        style="@style/Text.Body"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:letterSpacing="0"
                         android:text="@string/transaction_detail_btcpay_invoice_label" />
 
                     <TextView
@@ -370,6 +350,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/row_subtitle_gap"
+                        android:textColor="@color/color_text_primary"
                         android:maxLines="1"
                         android:ellipsize="middle"
                         tools:text="8fK2mQz5Lw7RtYvN3xPbAd" />
@@ -400,26 +381,17 @@
                 android:paddingTop="@dimen/space_m"
                 android:paddingBottom="@dimen/space_m">
 
-                <ImageView
-                    android:layout_width="@dimen/icon_size_small"
-                    android:layout_height="@dimen/icon_size_small"
-                    android:src="@drawable/ic_document"
-                    app:tint="@color/color_text_secondary"
-                    android:contentDescription="@null" />
-
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:layout_marginStart="@dimen/space_l">
+                    android:orientation="vertical">
 
                     <TextView
                         android:id="@+id/detail_invoice_label"
-                        style="@style/Text.BodyBold"
+                        style="@style/Text.Body"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:letterSpacing="0"
                         android:text="@string/transaction_detail_invoice_label" />
 
                     <TextView
@@ -428,6 +400,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/row_subtitle_gap"
+                        android:textColor="@color/color_text_primary"
                         android:maxLines="1"
                         android:ellipsize="middle"
                         tools:text="lnbc1pvjluezpp5qqqsyq..." />

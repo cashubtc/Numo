@@ -32,7 +32,10 @@ import com.electricdreams.numo.ui.util.TransactionTransitions
 import androidx.lifecycle.lifecycleScope
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.children
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePaddingRelative
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import kotlinx.coroutines.launch
 import java.util.Date
@@ -476,8 +479,17 @@ class TransactionDetailActivity : AppCompatActivity() {
             addSum(sums, getString(R.string.basket_receipt_vat_label, rate), vat, SumStyle.NOTE)
         }
 
+        // The sums line up with the items' names. A quick charge has no quantity to make room for,
+        // so all of it starts at the header's edge instead.
+        val divider: View = findViewById(R.id.sale_divider)
+        if (basket == null) {
+            val edge = resources.getDimensionPixelSize(R.dimen.space_xl)
+            divider.updateLayoutParams<LinearLayout.LayoutParams> { marginStart = edge }
+            sums.children.forEach { it.updatePaddingRelative(start = edge) }
+        }
+
         if (sums.childCount > 0) {
-            findViewById<View>(R.id.sale_divider).visibility = View.VISIBLE
+            divider.visibility = View.VISIBLE
             sums.visibility = View.VISIBLE
         }
     }
@@ -543,7 +555,10 @@ class TransactionDetailActivity : AppCompatActivity() {
         note: String = "",
     ) {
         val line = layoutInflater.inflate(R.layout.item_receipt_line, parent, false)
-        line.findViewById<TextView>(R.id.line_quantity).text = quantity
+        line.findViewById<TextView>(R.id.line_quantity).apply {
+            text = quantity
+            isVisible = quantity != null
+        }
         line.findViewById<TextView>(R.id.line_name).text = name
         line.findViewById<TextView>(R.id.line_amount).text = amount
         line.findViewById<TextView>(R.id.line_note).apply {
