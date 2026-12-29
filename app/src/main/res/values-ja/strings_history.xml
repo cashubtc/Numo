@@ -20,13 +20,12 @@
     <string name="transaction_detail_type_cashu_payment">Cashuの支払い</string>
     <string name="transaction_detail_label_dialog_hint">ラベルを入力</string>
     <string name="history_row_title_cash_in">入金</string>
-    <string name="transaction_detail_print_receipt">レシート</string>
+    <string name="transaction_detail_print_receipt">レシートを印刷</string>
     <string name="transaction_detail_tip_added_label">チップ追加</string>
     <string name="history_share_title">トランザクションを共有</string>
     <string name="history_total_balance_label">合計残高</string>
     <string name="history_toast_no_app">この支払いを処理できるアプリがありません</string>
     <string name="transaction_detail_mint_from_name">%1$sから</string>
-    <string name="transaction_detail_label_row_title">ラベル</string>
     <string name="transaction_detail_payment_type_lightning_value">Lightning</string>
     <string name="transaction_detail_payment_type_cashu_value">Cashu</string>
     <string name="history_share_line_amount">金額: %1$s</string>
@@ -35,7 +34,6 @@
     <string name="transaction_detail_overflow_menu">その他のオプション</string>
     <string name="transaction_detail_cashu_request_label">Cashuリクエスト</string>
     <string name="history_row_title_cashu_payment">Cashuの支払い</string>
-    <string name="transaction_detail_menu_copy_id">トランザクションIDをコピー</string>
     <string name="transaction_detail_destination_copied">宛先がクリップボードにコピーされました</string>
     <string name="menu_history_title">履歴</string>
     <string name="transaction_detail_toast_id_copied">トランザクションIDがクリップボードにコピーされました</string>
@@ -53,7 +51,8 @@
     <string name="transaction_detail_transaction_id_label">トランザクションID</string>
     <string name="history_dialog_delete_message">この支払いを履歴から削除してもよろしいですか？</string>
     <string name="transaction_detail_mint_unknown">不明</string>
-    <string name="transaction_detail_invoice_label">インボイス</string>
+    <string name="transaction_detail_invoice_label">Lightning インボイス</string>
+    <string name="transaction_detail_btcpay_invoice_label">BTCPay インボイス</string>
     <string name="transaction_detail_label_dialog_save">ラベルを保存</string>
     <string name="history_toast_token_copied">トークンがクリップボードにコピーされました</string>
     <string name="history_menu_export_activity">アクティビティをエクスポート</string>

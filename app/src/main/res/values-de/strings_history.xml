@@ -60,11 +60,11 @@
     <!-- Transaction detail: redesigned screen -->
     <string name="transaction_detail_overflow_menu">Weitere Optionen</string>
     <string name="transaction_detail_exchange_rate_label">Wechselkurs</string>
-    <string name="transaction_detail_invoice_label">Rechnung</string>
+    <string name="transaction_detail_invoice_label">Lightning-Rechnung</string>
+    <string name="transaction_detail_btcpay_invoice_label">BTCPay-Rechnung</string>
     <string name="transaction_detail_transaction_id_label">Transaktions-ID</string>
-    <string name="transaction_detail_print_receipt">Beleg</string>
+    <string name="transaction_detail_print_receipt">Beleg drucken</string>
     <string name="transaction_detail_menu_label">Transaktion beschriften</string>
-    <string name="transaction_detail_menu_copy_id">Transaktions-ID kopieren</string>
     <string name="transaction_detail_menu_delete">Transaktion löschen</string>
     <string name="transaction_detail_toast_id_copied">Transaktions-ID in die Zwischenablage kopiert</string>
 
@@ -72,7 +72,6 @@
     <string name="transaction_detail_label_dialog_title">Transaktion beschriften</string>
     <string name="transaction_detail_label_dialog_hint">Bezeichnung eingeben</string>
     <string name="transaction_detail_label_dialog_save">Bezeichnung speichern</string>
-    <string name="transaction_detail_label_row_title">Bezeichnung</string>
 
     <!-- Activity screen -->
     <string name="history_total_balance_label">Gesamtguthaben</string>

@@ -20,11 +20,14 @@
 
     <!-- Scrollable Content -->
     <ScrollView
+        android:id="@+id/detail_scroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
+        android:layout_marginBottom="@dimen/space_l"
         android:fillViewport="true"
         app:layout_constraintTop_toBottomOf="@id/top_bar"
-        app:layout_constraintBottom_toBottomOf="parent">
+        app:layout_constraintBottom_toTopOf="@id/btn_print_receipt"
+        app:layout_goneMarginBottom="0dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -50,6 +53,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/space_xs"
+                android:letterSpacing="0"
                 tools:text="₿27,849" />
 
             <!-- Fiat equivalent (shown below sat amount on sat-entry transactions) -->
@@ -59,6 +63,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/space_xs"
+                android:letterSpacing="0"
                 android:visibility="gone"
                 tools:text="$0.01" />
 
@@ -70,6 +75,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/space_l"
                 android:gravity="center"
+                android:letterSpacing="0"
+                android:textColor="@color/color_text_secondary"
                 tools:text="March 15, 2026, 11:31 AM" />
 
             <!-- Status, only while the payment isn't settled: pending, expired or failed -->
@@ -81,199 +88,180 @@
                 android:layout_marginTop="@dimen/space_xs"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
+                android:letterSpacing="0"
                 android:visibility="gone"
                 tools:text="Expired"
                 tools:textColor="@color/color_error"
                 tools:visibility="visible" />
 
-            <!-- Transaction Details Section Header -->
+            <!-- The merchant's own label, tapped to change it. Tall enough to tap, so it gives back the
+                 room below its text. -->
             <TextView
+                android:id="@+id/detail_label_value"
+                style="@style/Text.Body"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginHorizontal="@dimen/space_xl"
+                android:layout_marginBottom="-12dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:minHeight="48dp"
+                android:paddingHorizontal="@dimen/space_m"
+                android:textColor="@color/color_text_primary"
+                android:visibility="gone"
+                tools:text="Table 4, birthday" />
+
+            <!-- What the headline is made of comes right under it, before how it was paid -->
+            <TextView
+                android:id="@+id/items_header"
                 style="@style/Text.SectionHeader"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/space_xl"
                 android:layout_marginEnd="@dimen/space_xl"
                 android:layout_marginTop="@dimen/space_2xl"
+                android:accessibilityHeading="true"
+                android:text="@string/basket_receipt_items_header"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
+            <!-- What was sold, a line each -->
+            <LinearLayout
+                android:id="@+id/sale_items"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_s"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
+            <!-- Starts under the items' names -->
+            <View
+                android:id="@+id/sale_divider"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="@dimen/space_4xl"
+                android:layout_marginEnd="@dimen/space_xl"
+                android:layout_marginVertical="@dimen/space_s"
+                android:background="@color/color_divider"
+                android:visibility="gone" />
+
+            <!-- How it adds up: tip, total and the VAT in it -->
+            <LinearLayout
+                android:id="@+id/sale_sums"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
+            <!-- Payment header, unless there is nothing to put under it -->
+            <TextView
+                android:id="@+id/payment_header"
+                style="@style/Text.SectionHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_xl"
+                android:layout_marginEnd="@dimen/space_xl"
+                android:layout_marginTop="@dimen/space_2xl"
+                android:layout_marginBottom="@dimen/space_s"
+                android:accessibilityHeading="true"
                 android:text="@string/transaction_detail_section_payment" />
 
-            <!-- Transaction Type Row -->
+            <!-- What there is to know about the payment: a gray label and a black value, in line with
+                 their header. The only icon in this section is the one that says a row copies. -->
+            <!-- Payment type -->
             <LinearLayout
                 android:id="@+id/row_transaction_type"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingStart="@dimen/space_xl"
-                android:paddingEnd="@dimen/space_xl"
-                android:paddingTop="@dimen/space_l"
-                android:paddingBottom="@dimen/space_l">
+                android:paddingHorizontal="@dimen/space_xl"
+                android:paddingVertical="@dimen/space_s"
+                android:screenReaderFocusable="true">
 
-                <ImageView
-                    android:layout_width="@dimen/icon_size_small"
-                    android:layout_height="@dimen/icon_size_small"
-                    android:src="@drawable/ic_card"
-                    app:tint="@color/color_text_secondary"
-                    android:contentDescription="@null" />
+                <TextView
+                    style="@style/Text.Body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/transaction_detail_payment_type_label" />
 
-                <LinearLayout
+                <TextView
+                    android:id="@+id/detail_payment_type"
+                    style="@style/Text.Body"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/space_l"
                     android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:layout_marginStart="@dimen/space_l">
-
-                    <TextView
-                        style="@style/Text.BodyBold"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/transaction_detail_payment_type_label" />
-
-                    <TextView
-                        android:id="@+id/detail_payment_type"
-                        style="@style/Text.Body"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/row_subtitle_gap"
-                        tools:text="Cashu" />
-
-                </LinearLayout>
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textAlignment="viewEnd"
+                    android:textColor="@color/color_text_primary"
+                    tools:text="Lightning" />
 
             </LinearLayout>
 
-            <!-- Exchange Rate Row -->
+            <!-- Exchange rate -->
             <LinearLayout
                 android:id="@+id/row_exchange_rate"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingStart="@dimen/space_xl"
-                android:paddingEnd="@dimen/space_xl"
-                android:paddingTop="@dimen/space_l"
-                android:paddingBottom="@dimen/space_l"
+                android:paddingHorizontal="@dimen/space_xl"
+                android:paddingVertical="@dimen/space_s"
+                android:screenReaderFocusable="true"
                 android:visibility="gone">
 
-                <ImageView
-                    android:layout_width="@dimen/icon_size_small"
-                    android:layout_height="@dimen/icon_size_small"
-                    android:src="@drawable/ic_switch_currency"
-                    app:tint="@color/color_text_secondary"
-                    android:contentDescription="@null" />
+                <TextView
+                    style="@style/Text.Body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/transaction_detail_exchange_rate_label" />
 
-                <LinearLayout
+                <TextView
+                    android:id="@+id/detail_exchange_rate"
+                    style="@style/Text.Body"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/space_l"
                     android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:layout_marginStart="@dimen/space_l">
-
-                    <TextView
-                        style="@style/Text.BodyBold"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/transaction_detail_exchange_rate_label" />
-
-                    <TextView
-                        android:id="@+id/detail_exchange_rate"
-                        style="@style/Text.Body"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/row_subtitle_gap"
-                        tools:text="$71,833.46" />
-
-                </LinearLayout>
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textAlignment="viewEnd"
+                    android:textColor="@color/color_text_primary"
+                    tools:text="$71,833.46" />
 
             </LinearLayout>
 
-            <!-- Tip Row: tips are kept apart from the sale amount above -->
-            <LinearLayout
-                android:id="@+id/row_tip"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingStart="@dimen/space_xl"
-                android:paddingEnd="@dimen/space_xl"
-                android:paddingTop="@dimen/space_l"
-                android:paddingBottom="@dimen/space_l"
-                android:visibility="gone"
-                tools:visibility="visible">
-
-                <ImageView
-                    android:layout_width="@dimen/icon_size_small"
-                    android:layout_height="@dimen/icon_size_small"
-                    android:src="@drawable/ic_tip"
-                    app:tint="@color/color_text_secondary"
-                    android:contentDescription="@null" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:layout_marginStart="@dimen/space_l">
-
-                    <TextView
-                        style="@style/Text.BodyBold"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/transaction_detail_tip_label" />
-
-                    <TextView
-                        android:id="@+id/detail_tip"
-                        style="@style/Text.Body"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/row_subtitle_gap"
-                        tools:text="$1.28 · 15%" />
-
-                </LinearLayout>
-
-            </LinearLayout>
-
-            <!-- Mint Row -->
+            <!-- Mint -->
             <LinearLayout
                 android:id="@+id/row_mint"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingStart="@dimen/space_xl"
-                android:paddingEnd="@dimen/space_xl"
-                android:paddingTop="@dimen/space_l"
-                android:paddingBottom="@dimen/space_l">
+                android:paddingHorizontal="@dimen/space_xl"
+                android:paddingVertical="@dimen/space_s"
+                android:screenReaderFocusable="true">
 
-                <ImageView
-                    android:layout_width="@dimen/icon_size_small"
-                    android:layout_height="@dimen/icon_size_small"
-                    android:src="@drawable/ic_bank"
-                    app:tint="@color/color_text_secondary"
-                    android:contentDescription="@null" />
+                <TextView
+                    style="@style/Text.Body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/transaction_detail_mint_label_short" />
 
-                <LinearLayout
+                <TextView
+                    android:id="@+id/detail_mint_url"
+                    style="@style/Text.Body"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/space_l"
                     android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:layout_marginStart="@dimen/space_l">
-
-                    <TextView
-                        style="@style/Text.BodyBold"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/transaction_detail_mint_label_short" />
-
-                    <TextView
-                        android:id="@+id/detail_mint_url"
-                        style="@style/Text.Body"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/row_subtitle_gap"
-                        android:maxLines="2"
-                        android:ellipsize="end"
-                        tools:text="https://mint.minibits.cash/Bitcoin" />
-
-                </LinearLayout>
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textAlignment="viewEnd"
+                    android:textColor="@color/color_text_primary"
+                    tools:text="Minibits" />
 
             </LinearLayout>
 
@@ -282,30 +270,25 @@
                 android:id="@+id/row_sent_to"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:paddingStart="@dimen/space_xl"
                 android:paddingEnd="@dimen/space_xl"
-                android:paddingTop="@dimen/space_l"
-                android:paddingBottom="@dimen/space_l"
+                android:paddingTop="@dimen/space_m"
+                android:paddingBottom="@dimen/space_m"
                 android:visibility="gone">
-
-                <ImageView
-                    android:layout_width="@dimen/icon_size_small"
-                    android:layout_height="@dimen/icon_size_small"
-                    android:src="@drawable/ic_arrow_up_send"
-                    app:tint="@color/color_text_secondary"
-                    android:contentDescription="@null" />
 
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:layout_marginStart="@dimen/space_l">
+                    android:orientation="vertical">
 
                     <TextView
-                        style="@style/Text.BodyBold"
+                        style="@style/Text.Body"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/transaction_detail_sent_to_label" />
@@ -316,21 +299,70 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/row_subtitle_gap"
+                        android:textColor="@color/color_text_primary"
                         android:maxLines="2"
                         android:ellipsize="end"
                         tools:text="erik@primal.net" />
 
                 </LinearLayout>
 
-                <ImageButton
-                    android:id="@+id/btn_copy_destination"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:src="@drawable/ic_copy"
-                    android:padding="@dimen/space_xs"
-                    app:tint="@color/color_text_quaternary"
-                    android:contentDescription="@string/transaction_detail_sent_to_label" />
+                <!-- The icon has 4dp of air at its end: this lines it up with the amounts above -->
+                <com.electricdreams.numo.ui.components.CopyIconView
+                    android:id="@+id/icon_copy_destination"
+                    android:layout_width="@dimen/icon_size_small"
+                    android:layout_height="@dimen/icon_size_small"
+                    android:layout_marginStart="@dimen/space_l"
+                    android:layout_marginEnd="-4dp" />
+
+            </LinearLayout>
+
+            <!-- BTCPay Invoice Row: the ID this sale has in the merchant's BTCPay Server -->
+            <LinearLayout
+                android:id="@+id/row_btcpay_invoice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="@dimen/space_xl"
+                android:paddingEnd="@dimen/space_xl"
+                android:paddingTop="@dimen/space_m"
+                android:paddingBottom="@dimen/space_m"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.Body"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/transaction_detail_btcpay_invoice_label" />
+
+                    <TextView
+                        android:id="@+id/detail_btcpay_invoice"
+                        style="@style/Text.Body"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/row_subtitle_gap"
+                        android:textColor="@color/color_text_primary"
+                        android:maxLines="1"
+                        android:ellipsize="middle"
+                        tools:text="8fK2mQz5Lw7RtYvN3xPbAd" />
+
+                </LinearLayout>
+
+                <com.electricdreams.numo.ui.components.CopyIconView
+                    android:id="@+id/icon_copy_btcpay_invoice"
+                    android:layout_width="@dimen/icon_size_small"
+                    android:layout_height="@dimen/icon_size_small"
+                    android:layout_marginStart="@dimen/space_l"
+                    android:layout_marginEnd="-4dp" />
 
             </LinearLayout>
 
@@ -339,30 +371,25 @@
                 android:id="@+id/row_invoice"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:paddingStart="@dimen/space_xl"
                 android:paddingEnd="@dimen/space_xl"
-                android:paddingTop="@dimen/space_l"
-                android:paddingBottom="@dimen/space_l">
-
-                <ImageView
-                    android:layout_width="@dimen/icon_size_small"
-                    android:layout_height="@dimen/icon_size_small"
-                    android:src="@drawable/ic_document"
-                    app:tint="@color/color_text_secondary"
-                    android:contentDescription="@null" />
+                android:paddingTop="@dimen/space_m"
+                android:paddingBottom="@dimen/space_m">
 
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:layout_marginStart="@dimen/space_l">
+                    android:orientation="vertical">
 
                     <TextView
                         android:id="@+id/detail_invoice_label"
-                        style="@style/Text.BodyBold"
+                        style="@style/Text.Body"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/transaction_detail_invoice_label" />
@@ -373,265 +400,46 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/row_subtitle_gap"
+                        android:textColor="@color/color_text_primary"
                         android:maxLines="1"
                         android:ellipsize="middle"
                         tools:text="lnbc1pvjluezpp5qqqsyq..." />
 
                 </LinearLayout>
 
-                <ImageButton
-                    android:id="@+id/btn_copy_invoice"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:src="@drawable/ic_copy"
-                    android:padding="@dimen/space_xs"
-                    app:tint="@color/color_text_quaternary"
-                    android:contentDescription="@string/transaction_detail_copy_invoice_hint" />
-
-            </LinearLayout>
-
-            <!-- Label Row (only shown if label exists) -->
-            <LinearLayout
-                android:id="@+id/row_label"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingStart="@dimen/space_xl"
-                android:paddingEnd="@dimen/space_xl"
-                android:paddingTop="@dimen/space_l"
-                android:paddingBottom="@dimen/space_l"
-                android:visibility="gone">
-
-                <ImageView
+                <com.electricdreams.numo.ui.components.CopyIconView
+                    android:id="@+id/icon_copy_invoice"
                     android:layout_width="@dimen/icon_size_small"
                     android:layout_height="@dimen/icon_size_small"
-                    android:src="@drawable/ic_label"
-                    app:tint="@color/color_text_secondary"
-                    android:contentDescription="@null" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:layout_marginStart="@dimen/space_l">
-
-                    <TextView
-                        style="@style/Text.BodyBold"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/transaction_detail_label_row_title" />
-
-                    <TextView
-                        android:id="@+id/detail_label_value"
-                        style="@style/Text.Body"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/row_subtitle_gap"
-                        android:maxLines="2"
-                        android:ellipsize="end"
-                        tools:text="Coffee order" />
-
-                </LinearLayout>
+                    android:layout_marginStart="@dimen/space_l"
+                    android:layout_marginEnd="-4dp" />
 
             </LinearLayout>
-
-            <!-- Items Section Header -->
-            <TextView
-                android:id="@+id/items_header"
-                style="@style/Text.SectionHeader"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/space_xl"
-                android:layout_marginEnd="@dimen/space_xl"
-                android:layout_marginTop="@dimen/space_2xl"
-                android:text="@string/basket_receipt_items_header_single"
-                android:visibility="gone"
-                tools:text="3 ITEMS" />
-
-            <!-- Items List Container -->
-            <LinearLayout
-                android:id="@+id/items_container"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:layout_marginTop="@dimen/space_m"
-                android:layout_marginHorizontal="@dimen/space_xl"
-                android:background="@drawable/bg_rounded_card_large"
-                android:clipChildren="false"
-                android:clipToPadding="false"
-                android:visibility="gone">
-
-                <!-- Items will be added programmatically -->
-
-            </LinearLayout>
-
-            <!-- Totals Section -->
-            <LinearLayout
-                android:id="@+id/totals_container"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:layout_marginTop="@dimen/space_m"
-                android:layout_marginHorizontal="@dimen/space_xl"
-                android:background="@drawable/bg_rounded_card_large"
-                android:padding="16dp"
-                android:visibility="gone">
-
-                <!-- Subtotal Row (Net) -->
-                <LinearLayout
-                    android:id="@+id/subtotal_row"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:visibility="gone"
-                    android:gravity="center_vertical">
-
-                    <TextView
-                        android:id="@+id/subtotal_label"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:textSize="15sp"
-                        android:textColor="@color/color_text_secondary"
-                        android:text="@string/basket_receipt_subtotal_label" />
-
-                    <TextView
-                        android:id="@+id/subtotal_value"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textSize="15sp"
-                        android:textColor="@color/color_text_secondary"
-                        tools:text="$62.48" />
-
-                </LinearLayout>
-
-                <!-- VAT Breakdown Container -->
-                <LinearLayout
-                    android:id="@+id/vat_breakdown_container"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:layout_marginTop="10dp">
-
-                    <!-- VAT rows will be added programmatically -->
-
-                </LinearLayout>
-
-                <!-- Sats Items Row (for mixed baskets) -->
-                <LinearLayout
-                    android:id="@+id/sats_items_row"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:layout_marginTop="10dp"
-                    android:visibility="gone">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:textSize="15sp"
-                            android:textColor="@color/color_text_secondary"
-                            android:text="@string/basket_receipt_bitcoin_items_label" />
-
-                        <TextView
-                            android:id="@+id/sats_items_value"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:textSize="15sp"
-                            android:textColor="@color/color_text_secondary"
-                            tools:text="₿50,000" />
-
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/sats_items_equiv"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:textSize="13sp"
-                        android:textColor="@color/color_text_tertiary"
-                        android:gravity="end"
-                        android:visibility="gone"
-                        tools:text="≈ $50.00" />
-
-                </LinearLayout>
-
-                <!-- Divider before total -->
-                <View
-                    android:id="@+id/totals_divider"
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginTop="14dp"
-                    android:layout_marginBottom="14dp"
-                    android:background="@color/color_divider" />
-
-                <!-- Final Total Row -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
-
-                    <TextView
-                        android:id="@+id/final_total_label"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:textSize="17sp"
-                        android:textColor="@color/color_text_primary"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="@string/basket_receipt_total_label" />
-
-                    <TextView
-                        android:id="@+id/final_total_value"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textSize="20sp"
-                        android:textColor="@color/color_text_primary"
-                        android:fontFamily="sans-serif-medium"
-                        tools:text="$74.97" />
-
-                </LinearLayout>
-
-                <!-- Sats Equivalent (if applicable) -->
-                <TextView
-                    android:id="@+id/sats_equivalent"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:textSize="14sp"
-                    android:textColor="@color/color_text_tertiary"
-                    android:gravity="end"
-                    android:visibility="gone"
-                    tools:visibility="visible"
-                    tools:text="≈ ₿74,970" />
-
-            </LinearLayout>
-
-
-            <!-- Print Receipt Button -->
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_print_receipt"
-                style="@style/Widget.Numo.Button.Dialog.Confirm"
-                android:layout_width="match_parent"
-                android:layout_height="@dimen/button_height"
-                android:layout_marginStart="@dimen/space_xl"
-                android:layout_marginEnd="@dimen/space_xl"
-                android:layout_marginTop="@dimen/space_xl"
-                android:text="@string/transaction_detail_print_receipt" />
 
         </LinearLayout>
 
     </ScrollView>
+
+    <!-- Shows while there is more to scroll to behind the button -->
+    <View
+        android:id="@+id/bottom_divider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/color_divider"
+        android:visibility="invisible"
+        app:layout_constraintTop_toBottomOf="@id/detail_scroll" />
+
+    <!-- Always in reach, however long the sale -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btn_print_receipt"
+        style="@style/Widget.Numo.Button.Dialog.Confirm"
+        android:layout_width="0dp"
+        android:layout_height="@dimen/button_height"
+        android:layout_marginHorizontal="@dimen/space_xl"
+        android:layout_marginBottom="@dimen/space_l"
+        android:text="@string/transaction_detail_print_receipt"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>
