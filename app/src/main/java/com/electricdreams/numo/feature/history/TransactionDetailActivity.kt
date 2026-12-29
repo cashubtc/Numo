@@ -666,17 +666,23 @@ class TransactionDetailActivity : AppCompatActivity() {
         receiptPrinter.printReceipt(receiptData)
     }
 
+    /**
+     * The currency this sale was priced in. A saved basket keeps its prices without one, so the
+     * shop's current currency only stands in when the sale doesn't say.
+     */
+    private fun currencyOfSale(): String =
+        entry.getEntryUnit().takeUnless { it.equals("sat", ignoreCase = true) || it.equals("BTC", ignoreCase = true) }
+            ?: CheckoutBasket.fromJson(checkoutBasketJson)?.currency
+            ?: CurrencyManager.getInstance(this).getCurrentCurrency()
+
     private fun convertSavedBasketToCheckoutBasket(savedBasket: SavedBasket): CheckoutBasket {
+        val currency = currencyOfSale()
         val checkoutItems = savedBasket.items.map { basketItem ->
             CheckoutBasketItem.fromBasketItem(
                 basketItem = basketItem,
-                currencyCode = CurrencyManager.getInstance(this).getCurrentCurrency(),
+                currencyCode = currency,
             )
         }
-
-        val currency = CurrencyManager
-            .getInstance(this)
-            .getCurrentCurrency()
 
         return CheckoutBasket(
             id = savedBasket.id,
