@@ -12,11 +12,14 @@ import com.electricdreams.numo.core.util.CurrencyManager
 import com.electricdreams.numo.core.util.MintManager
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
 import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
+import com.electricdreams.numo.payment.card.CardAmountResolver
+import com.electricdreams.numo.payment.card.CardSale
 import java.io.BufferedWriter
 import java.io.OutputStream
 import java.io.OutputStreamWriter
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Helper for exporting activity/transaction history to a CSV file.
@@ -24,6 +27,9 @@ import java.util.Locale
 object ActivityCsvExportHelper {
 
     private const val TAG = "ActivityCsvExport"
+
+    /** How a withdrawal saves that it was made as an ecash token */
+    private const val TOKEN_DESTINATION = "manual_token"
 
     /**
      * Export activity history to a CSV [uri].
@@ -90,6 +96,10 @@ object ActivityCsvExportHelper {
                 "Label",
                 "Items",
                 "Transaction ID",
+                "Date (UTC)",
+                "Raw Tip",
+                "Raw Fee",
+                "BTCPay Invoice ID",
             )
             writer.write(header.joinToString(",") { formatCsvField(it) })
             writer.write("\n")
@@ -101,9 +111,15 @@ object ActivityCsvExportHelper {
             val currencyManager = CurrencyManager.getInstance(context)
             val defaultCurrencyCode = currencyManager.getCurrentCurrency()
             val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+            val utcDateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
 
             for (entry in allEntries) {
                 val isWithdrawal = entry.amount < 0
+                val isCardSale = entry is PaymentHistoryEntry &&
+                    entry.paymentType == PaymentHistoryEntry.TYPE_CARD
+                val cardSale = (entry as? PaymentHistoryEntry)?.let { CardSale.of(it) }
 
                 // Date
                 val date = dateFormat.format(entry.date)
@@ -120,7 +136,12 @@ object ActivityCsvExportHelper {
                         PaymentHistoryEntry.TYPE_CARD -> "Card"
                         else -> "Cashu"
                     }
-                    is WithdrawHistoryEntry -> "Lightning"
+                    is WithdrawHistoryEntry ->
+                        if (entry.destinationType == TOKEN_DESTINATION || entry.token != null) {
+                            "Cashu"
+                        } else {
+                            "Lightning"
+                        }
                     else -> "Cashu"
                 }
 
@@ -128,18 +149,35 @@ object ActivityCsvExportHelper {
                 val status = when (entry.status) {
                     PaymentHistoryEntry.STATUS_COMPLETED -> "Completed"
                     PaymentHistoryEntry.STATUS_PENDING -> "Pending"
-                    else -> "Completed"
+                    PaymentHistoryEntry.STATUS_EXPIRED -> "Expired"
+                    PaymentHistoryEntry.STATUS_FAILED -> "Failed"
+                    PaymentHistoryEntry.STATUS_CANCELLED -> "Cancelled"
+                    else -> entry.status
                 }
 
-                // Amount (BTC) - absolute value in sats
-                val amountSats = kotlin.math.abs(entry.amount).toString()
+                // Amount in the smallest unit of what was paid: sats, or cents for a card. A card
+                // sale brings in no sats, so an older one without its charge has no amount here.
+                val rawAmount = when {
+                    cardSale != null -> cardSale.charged.minorUnits.toString()
+                    isCardSale -> ""
+                    else -> kotlin.math.abs(entry.amount).toString()
+                }
 
                 // Unit and Formatted Amount
-                val entryUnit = if (entry is PaymentHistoryEntry) entry.getUnit() else "sat"
+                val entryUnit = when {
+                    cardSale != null -> cardSale.charged.currency
+                    isCardSale -> ""
+                    entry is PaymentHistoryEntry -> entry.getUnit()
+                    else -> "sat"
+                }
                 val lowerEntryUnit = entryUnit.lowercase(Locale.US)
                 val isCustomUnit = lowerEntryUnit != "sat" && lowerEntryUnit != "sats" && lowerEntryUnit != "btc"
 
-                val formattedAmount = if (isCustomUnit) {
+                val formattedAmount = if (cardSale != null) {
+                    CardAmountResolver.toAmount(cardSale.beforeTip)?.toString() ?: ""
+                } else if (isCardSale) {
+                    ""
+                } else if (isCustomUnit) {
                     val currency = Amount.Currency.fromCode(lowerEntryUnit)
                     if (currency.symbol != lowerEntryUnit.uppercase(Locale.US)) {
                         val valueToFormat = if (currency.isZeroDecimal()) {
@@ -164,15 +202,20 @@ object ActivityCsvExportHelper {
                 ) {
                     entry.getEntryUnit()
                 } else {
-                    defaultCurrencyCode
+                    // Sales saved before the rate's currency was recorded fall back to today's
+                    savedPriceCurrency(entry) ?: defaultCurrencyCode
                 }
                 val fiatCurrency = Amount.Currency.fromCode(fiatCurrencyCode)
 
                 // Amount (Fiat)
-                val amountFiat = computeFiatAmount(entry, fiatCurrency)
+                val amountFiat = if (cardSale != null) {
+                    formattedAmount
+                } else {
+                    computeFiatAmount(entry, fiatCurrency)
+                }
 
                 // Exchange Rate
-                val bitcoinPrice = (entry as? PaymentHistoryEntry)?.bitcoinPrice
+                val bitcoinPrice = savedPrice(entry)
                 val exchangeRate = if (bitcoinPrice != null && bitcoinPrice > 0) {
                     val priceMinorUnits = kotlin.math.round(bitcoinPrice * 100).toLong()
                     Amount(priceMinorUnits, fiatCurrency).toString()
@@ -192,13 +235,10 @@ object ActivityCsvExportHelper {
                     ""
                 }
 
-                // Invoice/Cashu Request (full, non-truncated)
-                val invoiceOrToken = when (entry) {
-                    is PaymentHistoryEntry -> entry.getPaymentReference()
-                        ?: entry.token.ifEmpty { null } ?: ""
-                    is WithdrawHistoryEntry -> entry.token ?: ""
-                    else -> ""
-                }
+                // Invoice/Cashu Request (full, non-truncated). Never a token: whoever holds one can
+                // spend it, and this file is meant to be passed on.
+                val paymentReference =
+                    (entry as? PaymentHistoryEntry)?.getPaymentReference() ?: ""
 
                 // Sent To (withdrawals only)
                 val sentTo = when (entry) {
@@ -223,22 +263,40 @@ object ActivityCsvExportHelper {
                 // Transaction ID
                 val transactionId = entry.id
 
+                // Raw Tip, part of Raw Amount and in the same unit
+                val rawTip = when {
+                    cardSale != null -> cardSale.tip.minorUnits.toString()
+                    entry !is PaymentHistoryEntry || isCardSale -> ""
+                    else -> entry.tipAmountSats.toString()
+                }
+
+                // Raw Fee, on top of Raw Amount and in the same unit
+                // Only a completed withdrawal has one: until then Numo holds the most it could be.
+                val rawFee = (entry as? WithdrawHistoryEntry)
+                    ?.takeIf { it.isCompleted() }?.feeSats?.toString() ?: ""
+
+                val btcPayInvoiceId = (entry as? PaymentHistoryEntry)?.btcPayInvoiceId ?: ""
+
                 val row = arrayOf(
                     date,
                     direction,
                     method,
                     status,
-                    amountSats,
+                    rawAmount,
                     entryUnit,
                     formattedAmount,
                     amountFiat,
                     exchangeRate,
                     mint,
-                    invoiceOrToken,
+                    paymentReference,
                     sentTo,
                     label,
                     itemsStr,
                     transactionId,
+                    utcDateFormat.format(entry.date),
+                    rawTip,
+                    rawFee,
+                    btcPayInvoiceId,
                 )
                 writer.write(row.joinToString(",") { formatCsvField(it) })
                 writer.write("\n")
@@ -267,7 +325,8 @@ object ActivityCsvExportHelper {
     }
 
     /**
-     * Compute the fiat amount string for a transaction using the stored exchange rate.
+     * Compute the fiat amount string for a transaction, before any tip, using the stored
+     * exchange rate.
      */
     private fun computeFiatAmount(entry: HistoryEntry, fiatCurrency: Amount.Currency): String {
         // If the entry was made in fiat, use the entered amount directly
@@ -278,15 +337,28 @@ object ActivityCsvExportHelper {
         }
 
         // Otherwise, calculate from sats using stored bitcoin price
-        val btcPrice = (entry as? PaymentHistoryEntry)?.bitcoinPrice
+        val btcPrice = savedPrice(entry)
         if (btcPrice != null && btcPrice > 0) {
-            val absSats = kotlin.math.abs(entry.amount)
+            val absSats = kotlin.math.abs(entry.getBaseAmountSats())
             val fiatValue = (absSats.toDouble() / 100_000_000.0) * btcPrice
             val fiatMinorUnits = kotlin.math.round(fiatValue * 100).toLong()
             return Amount(fiatMinorUnits, fiatCurrency).toString()
         }
 
         return ""
+    }
+
+    private fun savedPrice(entry: HistoryEntry): Double? = when (entry) {
+        is PaymentHistoryEntry -> entry.bitcoinPrice
+        is WithdrawHistoryEntry -> entry.bitcoinPrice
+        else -> null
+    }
+
+    /** The currency of the rate saved with [entry], or null when it wasn't recorded. */
+    private fun savedPriceCurrency(entry: HistoryEntry): String? = when (entry) {
+        is PaymentHistoryEntry -> entry.bitcoinPriceCurrency
+        is WithdrawHistoryEntry -> entry.bitcoinPriceCurrency
+        else -> null
     }
 
     /**
