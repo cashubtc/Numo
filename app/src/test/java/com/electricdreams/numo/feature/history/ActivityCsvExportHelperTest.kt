@@ -2,8 +2,12 @@ package com.electricdreams.numo.feature.history
 
 import android.content.Context
 import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
+import com.electricdreams.numo.core.data.model.PaymentHistoryJson
 import com.electricdreams.numo.core.model.CheckoutBasket
 import com.electricdreams.numo.core.model.CheckoutBasketItem
+import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
+import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
+import com.google.gson.Gson
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -12,6 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.ByteArrayOutputStream
+import java.util.Date
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE)
@@ -33,6 +38,11 @@ class ActivityCsvExportHelperTest {
         val mintPrefs = context.getSharedPreferences("MintPreferences", Context.MODE_PRIVATE)
         mintPrefs.edit().clear().apply()
         com.electricdreams.numo.core.util.MintManager.getInstance(context).setPreferredUnit("sat")
+        // Otherwise it keeps reading the storage of whichever test created it first
+        AutoWithdrawManager::class.java.getDeclaredField("instance").apply {
+            isAccessible = true
+            set(null, null)
+        }
     }
 
     @Test
@@ -191,7 +201,7 @@ class ActivityCsvExportHelperTest {
 
         // Verify headers
         val headers = splitCsvLine(lines[0])
-        assertEquals(15, headers.size)
+        assertEquals(19, headers.size)
         assertTrue(headers.contains("Items"))
         
         // Find index of "Items" column in the headers
@@ -199,9 +209,9 @@ class ActivityCsvExportHelperTest {
         val transactionIdIndex = headers.indexOf("Transaction ID")
         assertEquals(itemsIndex + 1, transactionIdIndex) // "Items" is right before "Transaction ID"
 
-        // Verify that all rows have exactly 15 columns
+        // Verify that all rows have exactly 19 columns
         for (line in lines) {
-            assertEquals(15, splitCsvLine(line).size)
+            assertEquals(19, splitCsvLine(line).size)
         }
 
         // Verify that the Unit column contains "sat" and Amount (Formatted) contains "sat" representation
@@ -267,16 +277,16 @@ class ActivityCsvExportHelperTest {
 
         // Verify headers
         val headers = splitCsvLine(lines[0])
-        assertEquals(15, headers.size)
+        assertEquals(19, headers.size)
         val unitIndex = headers.indexOf("Unit")
         val formattedAmountIndex = headers.indexOf("Amount (Formatted)")
 
         assertEquals(5, unitIndex)
         assertEquals(6, formattedAmountIndex)
 
-        // Verify that all rows have exactly 15 columns
+        // Verify that all rows have exactly 19 columns
         for (line in lines) {
-            assertEquals(15, splitCsvLine(line).size)
+            assertEquals(19, splitCsvLine(line).size)
         }
 
         val row1 = splitCsvLine(lines[1])
@@ -291,5 +301,151 @@ class ActivityCsvExportHelperTest {
         assertEquals("usd", usdRow[unitIndex])
         // Depending on formatting in test locale (should format with $ and 2 decimals)
         assertEquals("$1.50", usdRow[formattedAmountIndex])
+    }
+
+    private fun save(vararg entries: PaymentHistoryEntry) {
+        context.getSharedPreferences("PaymentHistory", Context.MODE_PRIVATE).edit()
+            .putString("history", PaymentHistoryJson.write(entries.toList())).commit()
+    }
+
+    private fun saveWithdrawals(vararg entries: WithdrawHistoryEntry) {
+        context.getSharedPreferences("AutoWithdrawHistory", Context.MODE_PRIVATE).edit()
+            .putString("history", Gson().toJson(entries.toList())).commit()
+    }
+
+    /** The exported rows by transaction ID, each as column name to value. */
+    private fun export(): Map<String, Map<String, String>> {
+        val stream = ByteArrayOutputStream()
+        assertTrue(ActivityCsvExportHelper.exportActivityToCsv(context, stream))
+        val lines = stream.toString("UTF-8").trim().lines()
+        val headers = splitCsvLine(lines[0])
+        return lines.drop(1).map { headers.zip(splitCsvLine(it)).toMap() }
+            .associateBy { it.getValue("Transaction ID") }
+    }
+
+    private fun sale(id: String, status: String = "completed") = PaymentHistoryEntry(
+        id = id,
+        token = "",
+        amount = 1_000,
+        date = Date(1_767_225_540_000), // 2025-12-31T23:59:00Z
+        enteredAmount = 1_000,
+        rawStatus = status,
+        paymentType = PaymentHistoryEntry.TYPE_LIGHTNING,
+    )
+
+    @Test
+    fun `a sale nobody paid is not exported as completed`() {
+        save(
+            sale("paid"),
+            sale("waiting", "pending"),
+            sale("expired", "expired"),
+            sale("failed", "failed"),
+            sale("cancelled", "cancelled"),
+        )
+
+        val rows = export()
+
+        assertEquals("Completed", rows.getValue("paid")["Status"])
+        assertEquals("Pending", rows.getValue("waiting")["Status"])
+        assertEquals("Expired", rows.getValue("expired")["Status"])
+        assertEquals("Failed", rows.getValue("failed")["Status"])
+        assertEquals("Cancelled", rows.getValue("cancelled")["Status"])
+    }
+
+    @Test
+    fun `an ecash token never reaches the file`() {
+        save(sale("sale").copy(token = "cashuBreceived", paymentType = null))
+        saveWithdrawals(
+            WithdrawHistoryEntry(
+                id = "out", mintUrl = "https://mint.example", amountSats = 500, feeSats = 2,
+                status = "completed", destinationType = "manual_token", automatic = false,
+                token = "cashuBspendable",
+            ),
+        )
+
+        val stream = ByteArrayOutputStream()
+        assertTrue(ActivityCsvExportHelper.exportActivityToCsv(context, stream))
+
+        assertEquals(setOf("sale", "out"), export().keys)
+        assertFalse(stream.toString("UTF-8").contains("cashuB"))
+    }
+
+    @Test
+    fun `a withdrawal shows how it was sent and what it cost`() {
+        val withdrawal = WithdrawHistoryEntry(
+            id = "ecash", mintUrl = "https://mint.example", amountSats = 500, feeSats = 2,
+            status = "completed", destinationType = "manual_token", token = "cashuBspendable",
+        )
+        saveWithdrawals(
+            withdrawal,
+            withdrawal.copy(id = "address", destinationType = "auto_address", token = null),
+            withdrawal.copy(
+                id = "unfinished", destinationType = "manual_invoice", token = null,
+                status = "pending",
+            ),
+        )
+
+        val rows = export()
+
+        assertEquals("Cashu", rows.getValue("ecash")["Payment Method"])
+        assertEquals("2", rows.getValue("ecash")["Raw Fee"])
+        assertEquals("Lightning", rows.getValue("address")["Payment Method"])
+        assertEquals("", rows.getValue("unfinished")["Raw Fee"])
+    }
+
+    @Test
+    fun `a card sale exports what the card was charged, not sats`() {
+        val card = sale("typed").copy(
+            paymentType = PaymentHistoryEntry.TYPE_CARD,
+            rawEntryUnit = "USD", enteredAmount = 1_000, amount = 11_000, tipAmountSats = 1_000,
+            cardAmountMinorUnits = 1_101, cardCurrency = "usd",
+        )
+        save(
+            card,
+            card.copy(id = "sats", rawEntryUnit = "sat", enteredAmount = 10_000),
+            card.copy(id = "yen", rawEntryUnit = "JPY", enteredAmount = 150_000,
+                cardAmountMinorUnits = 1_650, cardCurrency = "jpy"),
+            card.copy(id = "old", cardAmountMinorUnits = null, cardCurrency = null),
+        )
+
+        val rows = export()
+
+        with(rows.getValue("typed")) {
+            assertEquals("1101", get("Raw Amount"))
+            assertEquals("usd", get("Unit"))
+            assertEquals("101", get("Raw Tip"))
+            assertEquals("$10.00", get("Amount (Formatted)"))
+            assertEquals("$10.00", get("Fiat Equivalent"))
+        }
+        // The tip is 1,000 of the 11,000 sats the charge was converted from
+        assertEquals("100", rows.getValue("sats")["Raw Tip"])
+        assertEquals("1650", rows.getValue("yen")["Raw Amount"])
+        assertEquals("150", rows.getValue("yen")["Raw Tip"])
+        assertEquals("", rows.getValue("old")["Raw Amount"])
+        assertEquals("", rows.getValue("old")["Unit"])
+    }
+
+    @Test
+    fun `a sale exports its tip, BTCPay invoice and time in UTC`() {
+        save(sale("sale").copy(tipAmountSats = 100, btcPayInvoiceId = "InvoiceId"))
+
+        with(export().getValue("sale")) {
+            assertEquals("1000", get("Raw Amount"))
+            assertEquals("100", get("Raw Tip"))
+            assertEquals("InvoiceId", get("BTCPay Invoice ID"))
+            assertEquals("2025-12-31T23:59:00Z", get("Date (UTC)"))
+        }
+    }
+
+    @Test
+    fun `a sale in sats is valued before its tip, in the currency of its own rate`() {
+        save(
+            sale("sale").copy(
+                amount = 110_000, enteredAmount = 100_000, tipAmountSats = 10_000,
+                bitcoinPrice = 50_000.0, bitcoinPriceCurrency = "GBP",
+            ),
+        )
+
+        assertEquals("£50.00", export().getValue("sale")["Fiat Equivalent"])
     }
 }
