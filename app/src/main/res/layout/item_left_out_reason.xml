@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/Text.SettingsCaption"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="@dimen/space_2xs"
+    android:layout_marginBottom="@dimen/space_xs"
+    android:textColor="@color/color_text_secondary" />

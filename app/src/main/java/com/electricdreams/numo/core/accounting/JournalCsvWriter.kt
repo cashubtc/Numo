@@ -24,7 +24,7 @@ class JournalCsvWriter(
      * the draft set to "Tax inclusive". On "Tax exclusive" Xero adds VAT on top, the journal no
      * longer balances and Xero won't post it, so the mistake can't reach the books unseen.
      */
-    private fun xeroRows(entry: DailyEntry): List<List<String>> = entry.lines
+    private fun xeroRows(entry: JournalEntry): List<List<String>> = entry.lines
         .filter { it.account !is LedgerAccount.OutputVat }
         .map { line ->
             val sales = line.account as? LedgerAccount.Sales
@@ -35,8 +35,8 @@ class JournalCsvWriter(
         .mapIndexed { index, (account, taxRate, amount) ->
             // Rows without a narration and date belong to the journal above them
             listOf(
-                if (index == 0) "Numo ${entry.day.iso}" else "",
-                if (index == 0) mapping.dateFormat.format(entry.day) else "",
+                if (index == 0) "Numo ${entry.firstDay.iso} to ${entry.lastDay.iso}" else "",
+                if (index == 0) mapping.dateFormat.format(entry.lastDay) else "",
                 describe(account),
                 accountOf(account),
                 requireNotNull(mapping[taxRate]) { "No tax rate for $taxRate" },
@@ -44,11 +44,11 @@ class JournalCsvWriter(
             )
         }
 
-    private fun quickBooksRows(entry: DailyEntry): List<List<String>> = entry.lines.map { line ->
+    private fun quickBooksRows(entry: JournalEntry): List<List<String>> = entry.lines.map { line ->
         listOf(
-            // The same day always gets the same number, so QuickBooks can warn about a repeat
-            "NUMO-" + entry.day.iso.replace("-", ""),
-            mapping.dateFormat.format(entry.day),
+            // The same period always gets the same number, so QuickBooks can warn about a repeat
+            "NUMO-" + entry.lastDay.iso.replace("-", ""),
+            mapping.dateFormat.format(entry.lastDay),
             accountOf(line.account),
             describe(line.account),
             if (line.amount > 0) money(line.amount, entry.currency) else "",

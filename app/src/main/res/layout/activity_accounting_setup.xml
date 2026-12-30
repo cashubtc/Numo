@@ -15,7 +15,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="64dp"
-            app:topBarSettingsStyle="true" />
+            app:topBarSettingsStyle="true"
+            app:topBarTitle="@string/accounting_setup_title" />
 
         <ScrollView
             android:layout_width="match_parent"
@@ -23,63 +24,58 @@
             android:layout_weight="1"
             android:clipToPadding="false">
 
+            <!-- Takes the first focus, so the screen doesn't open with a field selected -->
             <LinearLayout
+                android:id="@+id/content"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:focusableInTouchMode="true"
                 android:orientation="vertical"
                 android:paddingHorizontal="@dimen/settings_page_margin"
-                android:paddingBottom="@dimen/space_xl">
+                android:paddingTop="@dimen/space_s"
+                android:paddingBottom="@dimen/space_xl"
+                android:visibility="invisible">
 
-                <TextView
-                    android:id="@+id/intro"
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/program_toggle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_s"
-                    android:textAppearance="@style/Text.SettingsBody" />
+                    app:selectionRequired="true"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/program_xero"
+                        style="@style/Widget.Numo.Button.Segmented"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:minHeight="48dp"
+                        android:text="@string/accounting_program_xero" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/program_quickbooks"
+                        style="@style/Widget.Numo.Button.Segmented"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:minHeight="48dp"
+                        android:text="@string/accounting_program_quickbooks" />
+
+                </com.google.android.material.button.MaterialButtonToggleGroup>
 
                 <TextView
-                    style="@style/Widget.Numo.SettingsSectionTitle"
-                    android:layout_marginTop="@dimen/settings_section_gap"
-                    android:text="@string/accounting_section_money" />
-
-                <LinearLayout
-                    android:id="@+id/money_fields"
+                    android:id="@+id/date_title"
+                    style="@style/Text.RowTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical" />
-
-                <TextView
-                    style="@style/Widget.Numo.SettingsSectionTitle"
                     android:layout_marginTop="@dimen/settings_section_gap"
-                    android:text="@string/accounting_section_sales" />
-
-                <LinearLayout
-                    android:id="@+id/sales_fields"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical" />
-
-                <TextView
-                    style="@style/Widget.Numo.SettingsSectionTitle"
-                    android:layout_marginTop="@dimen/settings_section_gap"
-                    android:text="@string/accounting_section_other" />
-
-                <LinearLayout
-                    android:id="@+id/other_fields"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical" />
-
-                <TextView
-                    style="@style/Widget.Numo.SettingsSectionTitle"
-                    android:layout_marginTop="@dimen/settings_section_gap"
-                    android:text="@string/accounting_dates" />
+                    android:layout_marginBottom="@dimen/space_s"
+                    android:accessibilityHeading="true" />
 
                 <com.google.android.material.button.MaterialButtonToggleGroup
                     android:id="@+id/date_toggle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="0dp"
                     app:selectionRequired="true"
                     app:singleSelection="true">
 
@@ -102,11 +98,29 @@
                 </com.google.android.material.button.MaterialButtonToggleGroup>
 
                 <TextView
-                    android:id="@+id/date_help"
+                    android:id="@+id/intro"
+                    style="@style/Text.Body"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_s"
-                    android:textAppearance="@style/Text.SettingsCaption" />
+                    android:layout_marginTop="@dimen/settings_section_gap"
+                    android:textColor="@color/color_text_secondary" />
+
+                <TextView
+                    android:id="@+id/send_list"
+                    style="@style/Text.Body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="-11dp"
+                    android:layout_marginBottom="-13dp"
+                    android:paddingVertical="13dp"
+                    android:text="@string/accounting_send_list"
+                    android:textColor="@color/color_text_primary" />
+
+                <LinearLayout
+                    android:id="@+id/sections"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
 
             </LinearLayout>
 

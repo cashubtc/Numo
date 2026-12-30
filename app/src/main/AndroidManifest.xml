@@ -159,9 +159,9 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:parentActivityName=".feature.history.PaymentsHistoryActivity" />
 
-        <activity android:name="com.electricdreams.numo.feature.accounting.AccountMappingActivity"
+        <activity android:name="com.electricdreams.numo.feature.accounting.AccountingSetupActivity"
             android:exported="false"
-            android:label="@string/accounting_accounts"
+            android:label="@string/accounting_setup_title"
             android:theme="@style/Theme.Numo.Settings"
             android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
@@ -169,7 +169,7 @@
 
         <activity android:name="com.electricdreams.numo.feature.accounting.LeftOutSalesActivity"
             android:exported="false"
-            android:label="@string/accounting_left_out_title"
+            android:label="@string/accounting_left_out_label"
             android:theme="@style/Theme.Numo.Settings"
             android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"

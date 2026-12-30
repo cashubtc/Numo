@@ -1,14 +1,16 @@
 package com.electricdreams.numo.feature.accounting
 
 import android.content.Context
-import android.text.format.DateFormat
 import com.electricdreams.numo.core.accounting.AccountMapping
 import com.electricdreams.numo.core.accounting.AccountingProgram
 import com.electricdreams.numo.core.accounting.FileDateFormat
+import com.electricdreams.numo.core.accounting.LedgerDay
 import com.electricdreams.numo.core.accounting.MappingField
+import com.electricdreams.numo.core.accounting.SavedExport
 import com.electricdreams.numo.core.prefs.PreferenceStore
+import com.electricdreams.numo.core.util.CurrencyManager
 
-/** What the merchant filled in for each accounting program, and the program used last. */
+/** What the merchant filled in and saved for each accounting program, and the one used last. */
 class AccountingSettings(private val context: Context) {
 
     private val prefs = PreferenceStore.app(context)
@@ -27,7 +29,8 @@ class AccountingSettings(private val context: Context) {
 
     fun dateFormat(program: AccountingProgram): FileDateFormat {
         val saved = prefs.getString(key(program, KEY_DATE_FORMAT))
-        return FileDateFormat.entries.firstOrNull { it.key == saved } ?: phoneDateFormat()
+        return FileDateFormat.entries.firstOrNull { it.key == saved }
+            ?: FileDateFormat.forCurrency(CurrencyManager.getInstance(context).getCurrentCurrency())
     }
 
     fun setDateFormat(program: AccountingProgram, format: FileDateFormat) =
@@ -40,9 +43,25 @@ class AccountingSettings(private val context: Context) {
             .associate { it.key to value(program, it) },
     )
 
-    private fun phoneDateFormat(): FileDateFormat {
-        val order = DateFormat.getDateFormatOrder(context)
-        return if (order.firstOrNull() == 'M') FileDateFormat.MONTH_FIRST else FileDateFormat.DAY_FIRST
+    fun savedExports(program: AccountingProgram): List<SavedExport> =
+        prefs.getString(key(program, KEY_SAVED_EXPORTS)).orEmpty().lines().mapNotNull(::parse)
+
+    fun addSavedExport(program: AccountingProgram, export: SavedExport) {
+        val lines = (savedExports(program) + export).joinToString("\n") {
+            "${it.firstDay.iso} ${it.lastDay.iso} ${it.currency} ${it.savedAt}"
+        }
+        prefs.putString(key(program, KEY_SAVED_EXPORTS), lines)
+    }
+
+    private fun parse(line: String): SavedExport? {
+        val parts = line.split(" ")
+        if (parts.size != 4) return null
+        return SavedExport(
+            firstDay = LedgerDay.parse(parts[0]) ?: return null,
+            lastDay = LedgerDay.parse(parts[1]) ?: return null,
+            currency = parts[2],
+            savedAt = parts[3].toLongOrNull() ?: return null,
+        )
     }
 
     private fun key(program: AccountingProgram, name: String) = "accounting_${program.key}_$name"
@@ -50,5 +69,6 @@ class AccountingSettings(private val context: Context) {
     private companion object {
         const val KEY_PROGRAM = "accounting_program"
         const val KEY_DATE_FORMAT = "date_format"
+        const val KEY_SAVED_EXPORTS = "saved_exports"
     }
 }

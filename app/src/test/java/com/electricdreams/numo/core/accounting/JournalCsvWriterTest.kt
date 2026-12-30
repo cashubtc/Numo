@@ -17,8 +17,8 @@ class JournalCsvWriterTest {
     private val ledger = Ledger(
         currency = "GBP",
         entries = listOf(
-            DailyEntry(
-                LedgerDay(2026, 3, 4), "GBP",
+            JournalEntry(
+                LedgerDay(2026, 3, 1), LedgerDay(2026, 3, 31), "GBP",
                 listOf(
                     LedgerLine(BitcoinReceived, 1_207), LedgerLine(CardClearing, 600),
                     LedgerLine(Sales(20), -1_000), LedgerLine(SalesWithoutVatDetails, -500),
@@ -26,8 +26,8 @@ class JournalCsvWriterTest {
                     LedgerLine(Rounding, -7),
                 ),
             ),
-            DailyEntry(
-                LedgerDay(2026, 3, 5), "GBP",
+            JournalEntry(
+                LedgerDay(2026, 4, 1), LedgerDay(2026, 4, 5), "GBP",
                 listOf(LedgerLine(BitcoinReceived, 500), LedgerLine(SalesWithoutVatDetails, -500)),
             ),
         ),
@@ -60,10 +60,14 @@ class JournalCsvWriterTest {
             listOf("*Narration", "*Date", "Description", "*AccountCode", "*TaxRate", "*Amount"),
             rows[0],
         )
-        assertEquals(listOf("Numo 2026-03-04", "04/03/2026", "line", "620", "No VAT", "12.07"), rows[1])
+        assertEquals(
+            listOf("Numo 2026-03-01 to 2026-03-31", "31/03/2026", "line", "620", "No VAT", "12.07"),
+            rows[1],
+        )
         assertEquals(listOf("", "", "line", "200", "20% (VAT on Income)", "-12.00"), rows[3])
-        // Six lines for the first day, as Xero posts the VAT itself; then the next journal starts
-        assertEquals("Numo 2026-03-05", rows[7][0])
+        // Six lines for March, as Xero posts the VAT itself; then the next journal starts
+        assertEquals("Numo 2026-04-01 to 2026-04-05", rows[7][0])
+        assertEquals("05/04/2026", rows[7][1])
         assertEquals(9, rows.size)
     }
 
@@ -83,8 +87,8 @@ class JournalCsvWriterTest {
             listOf("Journal No.", "Journal Date", "Account Name", "Description", "Debits", "Credits"),
             rows[0],
         )
-        assertEquals(listOf("NUMO-20260304", "04/03/2026", "620", "line", "12.07", ""), rows[1])
-        assertEquals(listOf("NUMO-20260304", "04/03/2026", "VAT Control", "line", "", "2.00"), rows[5])
+        assertEquals(listOf("NUMO-20260331", "31/03/2026", "620", "line", "12.07", ""), rows[1])
+        assertEquals(listOf("NUMO-20260331", "31/03/2026", "VAT Control", "line", "", "2.00"), rows[5])
         fun total(column: Int) = rows.drop(1).mapNotNull { it[column].toBigDecimalOrNull() }
             .reduce(BigDecimal::add)
         assertEquals(total(4), total(5))
@@ -94,15 +98,22 @@ class JournalCsvWriterTest {
     fun `month can come first`() {
         val mapping = mapping(AccountingProgram.QUICKBOOKS, dates = FileDateFormat.MONTH_FIRST)
 
-        assertEquals("03/04/2026", rows(mapping)[1][1])
+        assertEquals("03/31/2026", rows(mapping)[1][1])
+    }
+
+    @Test
+    fun `the date order follows the shop's currency`() {
+        assertEquals(FileDateFormat.MONTH_FIRST, FileDateFormat.forCurrency("USD"))
+        assertEquals(FileDateFormat.DAY_FIRST, FileDateFormat.forCurrency("GBP"))
+        assertEquals(FileDateFormat.DAY_FIRST, FileDateFormat.forCurrency("EUR"))
     }
 
     @Test
     fun `yen have no decimals`() {
         val yen = ledger.copy(
             entries = listOf(
-                DailyEntry(
-                    LedgerDay(2026, 3, 4), "JPY",
+                JournalEntry(
+                    LedgerDay(2026, 3, 1), LedgerDay(2026, 3, 31), "JPY",
                     listOf(LedgerLine(BitcoinReceived, 10_900), LedgerLine(Tips, -10_900)),
                 ),
             ),

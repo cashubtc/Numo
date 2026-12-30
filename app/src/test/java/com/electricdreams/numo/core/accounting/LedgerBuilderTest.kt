@@ -263,18 +263,42 @@ class LedgerBuilderTest {
     @Test
     fun `days follow the shop's clock, also when the clocks change`() {
         // London moves from UTC to UTC+1 on 29 March 2026, so that day lasts 23 hours
-        val ledger = build(
-            fiatSale("before", 100, at = "2026-02-28 23:59"),
-            fiatSale("saturday", 200, at = "2026-03-28 23:59"),
-            fiatSale("sunday start", 300, at = "2026-03-29 00:00"),
-            fiatSale("sunday end", 400, at = "2026-03-29 22:59"),
-            fiatSale("monday", 500, at = "2026-03-29 23:00"),
-            fiatSale("april", 600, at = "2026-03-31 23:00"),
+        val sales = listOf(
+            fiatSale("saturday", 1, at = "2026-03-28 23:59"),
+            fiatSale("sunday start", 10, at = "2026-03-29 00:00"),
+            fiatSale("sunday end", 100, at = "2026-03-29 22:59"),
+            fiatSale("monday", 1_000, at = "2026-03-29 23:00"),
+        )
+        fun soldOn(day: Int): Long = LedgerDay(2026, 3, day)
+            .let { LedgerBuilder.build(sales, it..it, null, london) }.totalReceived
+
+        assertEquals(1L, soldOn(28))
+        assertEquals(110L, soldOn(29))
+        assertEquals(1_000L, soldOn(30))
+    }
+
+    @Test
+    fun `each month is one journal, dated on the last day asked for`() {
+        val ledger = LedgerBuilder.build(
+            listOf(
+                fiatSale("january", 1, at = "2026-01-20 12:00"),
+                fiatSale("february", 10, at = "2026-02-03 12:00"),
+                fiatSale("february too", 100, at = "2026-02-28 23:59"),
+                // Already April in London
+                fiatSale("april", 1_000, at = "2026-03-31 23:00"),
+            ),
+            LedgerDay(2026, 1, 15)..LedgerDay(2026, 4, 10), null, london,
         )
 
         assertEquals(
-            mapOf("2026-03-28" to 200L, "2026-03-29" to 700L, "2026-03-30" to 500L),
-            ledger.entries.associate { it.day.iso to it.amountOf(BitcoinReceived) },
+            listOf(
+                Triple("2026-01-15", "2026-01-31", 1L),
+                Triple("2026-02-01", "2026-02-28", 110L),
+                Triple("2026-04-01", "2026-04-10", 1_000L),
+            ),
+            ledger.entries.map {
+                Triple(it.firstDay.iso, it.lastDay.iso, it.amountOf(BitcoinReceived))
+            },
         )
     }
 

@@ -4,7 +4,7 @@ import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
 import java.util.Currency
 import java.util.TimeZone
 
-/** Turns saved sales into balanced daily entries. Withdrawals move money, so they aren't here. */
+/** Turns saved sales into balanced monthly journals. Withdrawals move money, so they aren't here. */
 object LedgerBuilder {
 
     /**
@@ -50,9 +50,15 @@ object LedgerBuilder {
         val exported = byCurrency[chosen].orEmpty()
         return Ledger(
             currency = chosen,
-            entries = exported.groupBy { it.day }.toSortedMap().map { (day, daySales) ->
-                entry(day, daySales.first().currency, daySales.flatMap { it.lines })
-            },
+            entries = exported.groupBy { it.day.copy(day = 1) }.toSortedMap()
+                .map { (monthStart, monthSales) ->
+                    journal(
+                        firstDay = maxOf(monthStart, days.start),
+                        lastDay = minOf(monthStart.endOfMonth(), days.endInclusive),
+                        currency = monthSales.first().currency,
+                        lines = monthSales.flatMap { it.lines },
+                    )
+                },
             saleCount = exported.size,
             leftOut = leftOut.sortedBy { it.millis },
             currencies = currencies,
@@ -67,7 +73,12 @@ object LedgerBuilder {
         .distinct()
         .sortedDescending()
 
-    private fun entry(day: LedgerDay, currency: String, lines: List<LedgerLine>): DailyEntry {
+    private fun journal(
+        firstDay: LedgerDay,
+        lastDay: LedgerDay,
+        currency: String,
+        lines: List<LedgerLine>,
+    ): JournalEntry {
         val step = smallestAmount(currency)
         val totals = lines.groupBy { it.account }
             .mapValues { (_, same) -> same.sumOf { it.amount }.roundTo(step) }
@@ -77,7 +88,7 @@ object LedgerBuilder {
             .filterValues { it != 0L }
             .map { (account, amount) -> LedgerLine(account, amount) }
             .sortedBy { order(it.account) }
-        return DailyEntry(day, currency, balanced)
+        return JournalEntry(firstDay, lastDay, currency, balanced)
     }
 
     /** In hundredths: 1 for most currencies, 100 for those without decimals, such as the yen. */

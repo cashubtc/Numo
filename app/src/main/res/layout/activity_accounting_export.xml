@@ -30,137 +30,131 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:paddingHorizontal="@dimen/settings_page_margin"
-                android:paddingBottom="@dimen/space_xl"
+                android:paddingBottom="@dimen/space_l"
                 android:visibility="invisible">
 
-                <com.google.android.material.button.MaterialButtonToggleGroup
-                    android:id="@+id/program_toggle"
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/period_button"
+                        style="@style/Widget.Numo.Button.FilterPill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="48dp"
+                        android:layout_marginEnd="@dimen/space_s"
+                        android:insetTop="6dp"
+                        android:insetBottom="6dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/currency_button"
+                        style="@style/Widget.Numo.Button.FilterPill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="48dp"
+                        android:layout_marginEnd="@dimen/space_s"
+                        android:insetTop="6dp"
+                        android:insetBottom="6dp" />
+
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/total"
+                    style="@style/Text.DisplayXL"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_l"
-                    app:selectionRequired="true"
-                    app:singleSelection="true">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/program_xero"
-                        style="@style/Widget.Numo.Button.Segmented"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:minHeight="48dp"
-                        android:text="@string/accounting_program_xero" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/program_quickbooks"
-                        style="@style/Widget.Numo.Button.Segmented"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:minHeight="48dp"
-                        android:text="@string/accounting_program_quickbooks" />
-
-                </com.google.android.material.button.MaterialButtonToggleGroup>
-
-                <com.electricdreams.numo.ui.components.SettingsRowView
-                    android:id="@+id/period_row"
-                    style="@style/Widget.Numo.SettingsRow"
-                    android:minHeight="@dimen/settings_row_height"
-                    android:layout_marginTop="@dimen/space_s"
-                    app:rowTitle="@string/accounting_period" />
-
-                <com.electricdreams.numo.ui.components.SettingsRowView
-                    android:id="@+id/currency_row"
-                    style="@style/Widget.Numo.SettingsRow"
-                    android:minHeight="@dimen/settings_row_height"
-                    app:rowTitle="@string/accounting_currency" />
-
-                <com.electricdreams.numo.ui.components.SettingsRowView
-                    android:id="@+id/accounts_row"
-                    style="@style/Widget.Numo.SettingsRow"
-                    android:minHeight="@dimen/settings_row_height"
-                    app:rowTitle="@string/accounting_accounts" />
+                    android:fontFeatureSettings="tnum" />
 
                 <TextView
-                    style="@style/Widget.Numo.SettingsSectionTitle"
-                    android:layout_marginTop="@dimen/settings_section_gap"
-                    android:text="@string/accounting_in_file" />
-
-                <com.electricdreams.numo.ui.components.SettingsRowView
-                    android:id="@+id/sales_row"
+                    android:id="@+id/sale_count"
+                    style="@style/Text.Body"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="@null"
-                    android:clickable="false"
-                    android:focusable="false"
-                    android:minHeight="@dimen/settings_item_height"
-                    app:rowTitle="@string/accounting_sales" />
+                    android:layout_marginTop="@dimen/space_2xs"
+                    android:textColor="@color/color_text_secondary" />
 
-                <com.electricdreams.numo.ui.components.SettingsRowView
-                    android:id="@+id/bitcoin_row"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@null"
-                    android:clickable="false"
-                    android:focusable="false"
-                    android:minHeight="@dimen/settings_item_height"
-                    app:rowTitle="@string/accounting_account_bitcoin" />
-
-                <com.electricdreams.numo.ui.components.SettingsRowView
-                    android:id="@+id/card_row"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@null"
-                    android:clickable="false"
-                    android:focusable="false"
-                    android:minHeight="@dimen/settings_item_height"
-                    app:rowTitle="@string/accounting_account_card" />
-
-                <com.electricdreams.numo.ui.components.SettingsRowView
-                    android:id="@+id/vat_row"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@null"
-                    android:clickable="false"
-                    android:focusable="false"
-                    android:minHeight="@dimen/settings_item_height"
-                    app:rowTitle="@string/accounting_vat_included" />
-
-                <com.electricdreams.numo.ui.components.SettingsRowView
-                    android:id="@+id/tips_row"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@null"
-                    android:clickable="false"
-                    android:focusable="false"
-                    android:minHeight="@dimen/settings_item_height"
-                    app:rowTitle="@string/accounting_tips_included" />
-
-                <com.electricdreams.numo.ui.components.SettingsRowView
-                    android:id="@+id/left_out_row"
-                    style="@style/Widget.Numo.SettingsRow"
-                    android:minHeight="@dimen/settings_row_height"
-                    app:rowTitle="@string/accounting_left_out" />
-
+                <!-- 48dp to tap, but no taller than its text to look at -->
                 <TextView
-                    android:id="@+id/note"
+                    android:id="@+id/left_out_link"
+                    style="@style/Text.Body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="-11dp"
+                    android:layout_marginBottom="-13dp"
+                    android:paddingVertical="13dp"
+                    android:textColor="@color/color_text_primary" />
+
+                <Space
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/space_l" />
+
+                <include
+                    android:id="@+id/bitcoin_line"
+                    layout="@layout/component_accounting_amount" />
+
+                <include
+                    android:id="@+id/card_line"
+                    layout="@layout/component_accounting_amount" />
+
+                <View
+                    android:id="@+id/in_total_rule"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/divider_height_thick"
+                    android:layout_marginVertical="@dimen/space_s"
+                    android:background="@color/color_divider" />
+
+                <include
+                    android:id="@+id/vat_line"
+                    layout="@layout/component_accounting_amount" />
+
+                <include
+                    android:id="@+id/tips_line"
+                    layout="@layout/component_accounting_amount" />
+
+                <View
+                    android:id="@+id/program_rule"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/divider_height_thick"
+                    android:layout_marginVertical="@dimen/space_s"
+                    android:background="@color/color_divider" />
+
+                <com.electricdreams.numo.ui.components.SettingsRowView
+                    android:id="@+id/program_row"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_l"
-                    android:textAppearance="@style/Text.SettingsBody" />
+                    android:minHeight="@dimen/settings_row_height" />
 
             </LinearLayout>
 
         </ScrollView>
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/save_button"
-            style="@style/Widget.Button.Primary.Green"
+        <LinearLayout
+            android:id="@+id/footer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="@dimen/settings_page_margin"
-            android:layout_marginVertical="@dimen/space_l"
-            android:enabled="false"
-            android:text="@string/accounting_save" />
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/settings_page_margin"
+            android:paddingTop="@dimen/space_s"
+            android:paddingBottom="@dimen/space_l"
+            android:visibility="invisible">
+
+            <TextView
+                android:id="@+id/note"
+                style="@style/Text.Body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_m"
+                android:textColor="@color/color_text_secondary" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/save_button"
+                style="@style/Widget.Button.Primary.Green"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/accounting_save" />
+
+        </LinearLayout>
 
     </LinearLayout>
 

@@ -15,6 +15,16 @@ enum class FileDateFormat(val key: String) {
         val (year, month, date) = day.iso.split("-")
         return if (this == DAY_FIRST) "$date/$month/$year" else "$month/$date/$year"
     }
+
+    companion object {
+        /**
+         * What accounting programs use where [currency] is spent. The phone's language says
+         * nothing about that: a British shop's phone is often set to American English, and a file
+         * with the days and months swapped still imports, into the wrong months.
+         */
+        fun forCurrency(currency: String): FileDateFormat =
+            if (currency.equals("USD", ignoreCase = true)) MONTH_FIRST else DAY_FIRST
+    }
 }
 
 /** One thing the merchant fills in: an account, or the name of a tax rate in Xero. */
@@ -54,11 +64,14 @@ class AccountMapping(
 
     fun account(account: LedgerAccount): String? = get(MappingField.Account(account))
 
-    /** What still has to be filled in before [ledger] can be written. */
-    fun missingFor(ledger: Ledger): Set<MappingField> = ledger.entries
+    /** Everything that has to be filled in before [ledger] can be written. */
+    fun neededFor(ledger: Ledger): Set<MappingField> = ledger.entries
         .flatMap { it.lines }
-        .flatMap { fieldsFor(it.account) }
-        .filterTo(linkedSetOf()) { get(it) == null }
+        .flatMapTo(linkedSetOf()) { fieldsFor(it.account) }
+
+    /** What is still empty of [neededFor]. */
+    fun missingFor(ledger: Ledger): Set<MappingField> =
+        neededFor(ledger).filterTo(linkedSetOf()) { get(it) == null }
 
     private fun fieldsFor(account: LedgerAccount): List<MappingField> = when (program) {
         AccountingProgram.QUICKBOOKS -> listOf(MappingField.Account(account))

@@ -2,37 +2,27 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:paddingVertical="@dimen/space_m"
+    android:background="@drawable/bg_row_ripple"
+    android:gravity="center_vertical"
+    android:minHeight="48dp"
+    android:orientation="horizontal"
     android:screenReaderFocusable="true">
 
-    <LinearLayout
-        android:layout_width="match_parent"
+    <TextView
+        android:id="@+id/time"
+        style="@style/Text.Body"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:baselineAligned="true"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/time"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:textAppearance="@style/Text.RowTitle" />
-
-        <TextView
-            android:id="@+id/amount"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_m"
-            android:textAppearance="@style/Text.RowTitle" />
-
-    </LinearLayout>
+        android:layout_weight="1"
+        android:textColor="@color/color_text_primary" />
 
     <TextView
-        android:id="@+id/reason"
-        android:layout_width="match_parent"
+        android:id="@+id/amount"
+        style="@style/Text.Body"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/settings_row_subtitle_gap"
-        android:textAppearance="@style/Text.SettingsCaption" />
+        android:layout_marginStart="@dimen/space_m"
+        android:fontFeatureSettings="tnum"
+        android:textColor="@color/color_text_primary" />
 
 </LinearLayout>
