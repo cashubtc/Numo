@@ -1,0 +1,96 @@
+package com.electricdreams.numo.core.accounting
+
+/** The accounting programs Numo writes files for. [maxRows] is what one import accepts. */
+enum class AccountingProgram(val key: String, val displayName: String, val maxRows: Int) {
+    XERO("xero", "Xero", 300),
+    QUICKBOOKS("quickbooks", "QuickBooks", 1_000),
+}
+
+/** The order of day and month in a file, which has to match the merchant's accounting program. */
+enum class FileDateFormat(val key: String) {
+    DAY_FIRST("dmy"),
+    MONTH_FIRST("mdy");
+
+    fun format(day: LedgerDay): String {
+        val (year, month, date) = day.iso.split("-")
+        return if (this == DAY_FIRST) "$date/$month/$year" else "$month/$date/$year"
+    }
+}
+
+/** One thing the merchant fills in: an account, or the name of a tax rate in Xero. */
+sealed interface MappingField {
+    val key: String
+
+    data class Account(val account: LedgerAccount) : MappingField {
+        override val key: String = "account_" + when (account) {
+            LedgerAccount.BitcoinReceived -> "bitcoin"
+            LedgerAccount.CardClearing -> "card"
+            is LedgerAccount.Sales -> "sales_${account.vatRate}"
+            LedgerAccount.SalesWithoutVatDetails -> "sales_other"
+            is LedgerAccount.OutputVat -> "vat_${account.vatRate}"
+            LedgerAccount.Tips -> "tips"
+            LedgerAccount.Rounding -> "rounding"
+        }
+    }
+
+    data class TaxRate(val vatRate: Int) : MappingField {
+        override val key: String = "tax_rate_$vatRate"
+    }
+
+    /** The rate for lines Numo can't state VAT for; Xero wants one on every line. */
+    data object NoTaxRate : MappingField {
+        override val key: String = "tax_rate_none"
+    }
+}
+
+/** What the merchant filled in for one program. Numo never guesses an account. */
+class AccountMapping(
+    val program: AccountingProgram,
+    val dateFormat: FileDateFormat,
+    private val values: Map<String, String>,
+) {
+    operator fun get(field: MappingField): String? =
+        values[field.key]?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun account(account: LedgerAccount): String? = get(MappingField.Account(account))
+
+    /** What still has to be filled in before [ledger] can be written. */
+    fun missingFor(ledger: Ledger): Set<MappingField> = ledger.entries
+        .flatMap { it.lines }
+        .flatMap { fieldsFor(it.account) }
+        .filterTo(linkedSetOf()) { get(it) == null }
+
+    private fun fieldsFor(account: LedgerAccount): List<MappingField> = when (program) {
+        AccountingProgram.QUICKBOOKS -> listOf(MappingField.Account(account))
+        AccountingProgram.XERO -> when (account) {
+            is LedgerAccount.Sales ->
+                listOf(MappingField.Account(account), MappingField.TaxRate(account.vatRate))
+            // Xero posts VAT itself, from the tax rate on the sales line
+            is LedgerAccount.OutputVat -> emptyList()
+            else -> listOf(MappingField.Account(account), MappingField.NoTaxRate)
+        }
+    }
+
+    companion object {
+        /** Everything to fill in for [program], for a shop that charges [vatRates]. */
+        fun allFields(program: AccountingProgram, vatRates: List<Int>): List<MappingField> =
+            buildList {
+                add(MappingField.Account(LedgerAccount.BitcoinReceived))
+                add(MappingField.Account(LedgerAccount.CardClearing))
+                add(MappingField.Account(LedgerAccount.SalesWithoutVatDetails))
+                add(MappingField.Account(LedgerAccount.Tips))
+                add(MappingField.Account(LedgerAccount.Rounding))
+                if (program == AccountingProgram.XERO) add(MappingField.NoTaxRate)
+                vatRates.forEach { rate ->
+                    add(MappingField.Account(LedgerAccount.Sales(rate)))
+                    add(
+                        if (program == AccountingProgram.XERO) {
+                            MappingField.TaxRate(rate)
+                        } else {
+                            MappingField.Account(LedgerAccount.OutputVat(rate))
+                        }
+                    )
+                }
+            }
+    }
+}
