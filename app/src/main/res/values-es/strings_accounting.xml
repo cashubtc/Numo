@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accounting_export_title">Exportar para contabilidad</string>
+    <string name="accounting_period">Período</string>
+    <string name="accounting_currency">Moneda</string>
+    <string name="accounting_accounts">Cuentas</string>
+    <string name="accounting_accounts_ready">Listas</string>
+    <plurals name="accounting_accounts_missing">
+        <item quantity="one">%d por completar</item>
+        <item quantity="many">%d por completar</item>
+        <item quantity="other">%d por completar</item>
+    </plurals>
+    <string name="accounting_in_file">Esta exportación</string>
+    <string name="accounting_sales">Ventas</string>
+    <string name="accounting_vat_included">IVA incluido</string>
+    <string name="accounting_tips_included">Propinas incluidas</string>
+    <string name="accounting_left_out">Excluidas</string>
+    <string name="accounting_left_out_title">Ventas excluidas</string>
+    <string name="accounting_save">Guardar archivo</string>
+    <string name="accounting_fill_in">Completar cuentas</string>
+    <string name="accounting_saved">Archivo guardado</string>
+    <string name="accounting_save_failed">No se pudo guardar el archivo</string>
+    <string name="accounting_note_xero">Después de importar, marca cada borrador de Xero como «Tax inclusive» antes de contabilizarlo.</string>
+    <string name="accounting_note_quickbooks_vat">Este archivo no puede indicar a QuickBooks qué código de IVA corresponde. Añade los códigos en QuickBooks después de importar o este IVA faltará en tu declaración.</string>
+    <string name="accounting_note_once">Solo se incluyen las ventas que siguen guardadas en este teléfono. Importa cada período una sola vez.</string>
+    <string name="accounting_too_long">Este período necesita %1$d líneas y %2$s acepta %3$d a la vez. Elige un período más corto.</string>
+    <string name="accounting_accounts_title">Cuentas de %1$s</string>
+    <string name="accounting_accounts_intro_xero">Escribe los códigos de cuenta y los nombres de los tipos de impuesto tal como aparecen en Xero. Si tienes dudas, pregunta a tu contable.</string>
+    <string name="accounting_accounts_intro_quickbooks">Escribe los nombres de las cuentas tal como aparecen en QuickBooks. Para una subcuenta, escribe Cuenta principal:Subcuenta. Si tienes dudas, pregunta a tu contable.</string>
+    <string name="accounting_section_money">Dinero recibido</string>
+    <string name="accounting_section_sales">Ventas</string>
+    <string name="accounting_section_other">Otros</string>
+    <string name="accounting_dates">Fechas en el archivo</string>
+    <string name="accounting_dates_help">Debe coincidir con el formato de fecha de %1$s.</string>
+    <string name="accounting_field_needed">Necesario para este período</string>
+    <string name="accounting_account_bitcoin">Bitcoin recibido</string>
+    <string name="accounting_account_card">Pagos con tarjeta</string>
+    <string name="accounting_account_sales">Ventas con %1$d %% de IVA</string>
+    <string name="accounting_account_sales_other">Ventas sin datos de IVA</string>
+    <string name="accounting_account_sales_other_help">Importes escritos, artículos con precio en sats y artículos sin IVA</string>
+    <string name="accounting_account_vat">IVA al %1$d %%</string>
+    <string name="accounting_account_tips">Propinas</string>
+    <string name="accounting_account_rounding">Diferencias de redondeo</string>
+    <string name="accounting_tax_rate">Tipo de impuesto de Xero para %1$d %% de IVA</string>
+    <string name="accounting_tax_rate_none">Tipo de impuesto de Xero sin IVA</string>
+    <string name="accounting_left_out_no_price">No se guardó el precio de bitcoin de esta venta.</string>
+    <string name="accounting_left_out_unknown_currency">No se guardó la moneda del precio de bitcoin.</string>
+    <string name="accounting_left_out_no_card_amount">No se guardó el importe cobrado a la tarjeta.</string>
+    <string name="accounting_left_out_custom_unit">Pagada en una unidad propia del mint en lugar de sats.</string>
+    <string name="accounting_left_out_sats_item_with_vat">Un artículo con precio en sats tiene IVA activado, pero no se cobró.</string>
+    <string name="accounting_left_out_items_dont_match">Los artículos guardados no suman lo que se pagó.</string>
+    <string name="accounting_left_out_other_currency">Esta venta está en %1$s. Elige esa moneda para exportarla.</string>
+</resources>

@@ -35,6 +35,7 @@ import com.electricdreams.numo.databinding.ActivityHistoryBinding
 import com.google.android.material.appbar.AppBarLayout
 import com.electricdreams.numo.ui.components.EmptyStateHelper
 import com.electricdreams.numo.ui.util.TransactionTransitions
+import com.electricdreams.numo.feature.accounting.AccountingExportActivity
 import com.electricdreams.numo.feature.autowithdraw.AutoWithdrawManager
 import com.electricdreams.numo.feature.autowithdraw.WithdrawHistoryEntry
 import com.electricdreams.numo.feature.insights.SaleSummaries
@@ -492,6 +493,10 @@ class PaymentsHistoryActivity : AppCompatActivity(), HistoryFilterSheet.Host {
                 R.id.menu_export_activity -> {
                     val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                     csvExportLauncher.launch("numo_activity_export_$dateStr.csv")
+                    true
+                }
+                R.id.menu_export_accounting -> {
+                    startActivity(AccountingExportActivity.intent(this))
                     true
                 }
                 else -> false

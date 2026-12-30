@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accounting_export_title">Export for accounting</string>
+    <string name="accounting_program_xero" translatable="false">Xero</string>
+    <string name="accounting_program_quickbooks" translatable="false">QuickBooks</string>
+    <string name="accounting_period">Period</string>
+    <string name="accounting_currency">Currency</string>
+    <string name="accounting_accounts">Accounts</string>
+    <string name="accounting_accounts_ready">Ready</string>
+    <plurals name="accounting_accounts_missing">
+        <item quantity="one">%d to fill in</item>
+        <item quantity="other">%d to fill in</item>
+    </plurals>
+    <string name="accounting_in_file">This export</string>
+    <string name="accounting_sales">Sales</string>
+    <string name="accounting_vat_included">VAT included</string>
+    <string name="accounting_tips_included">Tips included</string>
+    <string name="accounting_left_out">Left out</string>
+    <string name="accounting_left_out_title">Left out sales</string>
+    <string name="accounting_save">Save file</string>
+    <string name="accounting_fill_in">Fill in accounts</string>
+    <string name="accounting_saved">File saved</string>
+    <string name="accounting_save_failed">Couldn\'t save the file</string>
+    <string name="accounting_note_xero">After importing, set each draft in Xero to Tax inclusive before you post it.</string>
+    <string name="accounting_note_quickbooks_vat">This file can\'t tell QuickBooks which VAT code applies. Add the codes in QuickBooks after importing, or your VAT return will be missing this VAT.</string>
+    <string name="accounting_note_once">Only sales still saved on this phone are included. Import each period only once.</string>
+    <string name="accounting_too_long">This period needs %1$d lines, and %2$s takes %3$d at a time. Choose a shorter period.</string>
+    <string name="accounting_accounts_title">%1$s accounts</string>
+    <string name="accounting_accounts_intro_xero">Enter account codes and tax rate names exactly as they appear in Xero. If you\'re not sure which to use, ask your accountant.</string>
+    <string name="accounting_accounts_intro_quickbooks">Enter account names exactly as they appear in QuickBooks. For a subaccount, type Parent account:Subaccount. If you\'re not sure which to use, ask your accountant.</string>
+    <string name="accounting_section_money">Money received</string>
+    <string name="accounting_section_sales">Sales</string>
+    <string name="accounting_section_other">Other</string>
+    <string name="accounting_dates">Dates in the file</string>
+    <string name="accounting_dates_help">Has to match the date format in %1$s.</string>
+    <string name="accounting_field_needed">Needed for this period</string>
+    <string name="accounting_account_bitcoin">Bitcoin received</string>
+    <string name="accounting_account_card">Card payments</string>
+    <string name="accounting_account_sales">Sales with %1$d%% VAT</string>
+    <string name="accounting_account_sales_other">Sales without VAT details</string>
+    <string name="accounting_account_sales_other_help">Typed amounts, items priced in sats and items with VAT off</string>
+    <string name="accounting_account_vat">VAT at %1$d%%</string>
+    <string name="accounting_account_tips">Tips</string>
+    <string name="accounting_account_rounding">Rounding differences</string>
+    <string name="accounting_tax_rate">Xero tax rate for %1$d%% VAT</string>
+    <string name="accounting_tax_rate_none">Xero tax rate for no VAT</string>
+    <string name="accounting_left_out_no_price">No bitcoin price was saved with this sale.</string>
+    <string name="accounting_left_out_unknown_currency">The currency of this sale\'s bitcoin price wasn\'t saved.</string>
+    <string name="accounting_left_out_no_card_amount">What the card was charged wasn\'t saved.</string>
+    <string name="accounting_left_out_custom_unit">Paid in a mint\'s own unit instead of sats.</string>
+    <string name="accounting_left_out_sats_item_with_vat">An item priced in sats has VAT on, but checkout didn\'t add any.</string>
+    <string name="accounting_left_out_items_dont_match">The saved items don\'t add up to what was paid.</string>
+    <string name="accounting_left_out_other_currency">This sale is in %1$s. Choose that currency to export it.</string>
+</resources>

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accounting_export_title">Export für Buchhaltung</string>
+    <string name="accounting_period">Zeitraum</string>
+    <string name="accounting_currency">Währung</string>
+    <string name="accounting_accounts">Konten</string>
+    <string name="accounting_accounts_ready">Fertig</string>
+    <plurals name="accounting_accounts_missing">
+        <item quantity="one">%d auszufüllen</item>
+        <item quantity="other">%d auszufüllen</item>
+    </plurals>
+    <string name="accounting_in_file">Dieser Export</string>
+    <string name="accounting_sales">Verkäufe</string>
+    <string name="accounting_vat_included">Enthaltene MwSt.</string>
+    <string name="accounting_tips_included">Enthaltenes Trinkgeld</string>
+    <string name="accounting_left_out">Ausgelassen</string>
+    <string name="accounting_left_out_title">Ausgelassene Verkäufe</string>
+    <string name="accounting_save">Datei speichern</string>
+    <string name="accounting_fill_in">Konten ausfüllen</string>
+    <string name="accounting_saved">Datei gespeichert</string>
+    <string name="accounting_save_failed">Datei konnte nicht gespeichert werden</string>
+    <string name="accounting_note_xero">Stelle nach dem Import jeden Entwurf in Xero auf „Tax inclusive“, bevor du ihn buchst.</string>
+    <string name="accounting_note_quickbooks_vat">Diese Datei kann QuickBooks nicht mitteilen, welcher MwSt.-Code gilt. Ergänze die Codes nach dem Import in QuickBooks, sonst fehlt diese MwSt. in deiner Voranmeldung.</string>
+    <string name="accounting_note_once">Nur Verkäufe, die noch auf diesem Telefon gespeichert sind, sind enthalten. Importiere jeden Zeitraum nur einmal.</string>
+    <string name="accounting_too_long">Dieser Zeitraum braucht %1$d Zeilen, %2$s nimmt aber nur %3$d auf einmal an. Wähle einen kürzeren Zeitraum.</string>
+    <string name="accounting_accounts_title">Konten in %1$s</string>
+    <string name="accounting_accounts_intro_xero">Gib Kontonummern und Namen der Steuersätze genau so ein, wie sie in Xero stehen. Wenn du unsicher bist, frag deine Steuerberatung.</string>
+    <string name="accounting_accounts_intro_quickbooks">Gib Kontonamen genau so ein, wie sie in QuickBooks stehen. Für ein Unterkonto schreibe Hauptkonto:Unterkonto. Wenn du unsicher bist, frag deine Steuerberatung.</string>
+    <string name="accounting_section_money">Erhaltenes Geld</string>
+    <string name="accounting_section_sales">Verkäufe</string>
+    <string name="accounting_section_other">Sonstiges</string>
+    <string name="accounting_dates">Datum in der Datei</string>
+    <string name="accounting_dates_help">Muss zum Datumsformat in %1$s passen.</string>
+    <string name="accounting_field_needed">Für diesen Zeitraum nötig</string>
+    <string name="accounting_account_bitcoin">Erhaltene Bitcoin</string>
+    <string name="accounting_account_card">Kartenzahlungen</string>
+    <string name="accounting_account_sales">Verkäufe mit %1$d %% MwSt.</string>
+    <string name="accounting_account_sales_other">Verkäufe ohne MwSt.-Angaben</string>
+    <string name="accounting_account_sales_other_help">Eingetippte Beträge, Artikel mit Preis in Sats und Artikel ohne MwSt.</string>
+    <string name="accounting_account_vat">MwSt. %1$d %%</string>
+    <string name="accounting_account_tips">Trinkgeld</string>
+    <string name="accounting_account_rounding">Rundungsdifferenzen</string>
+    <string name="accounting_tax_rate">Xero-Steuersatz für %1$d %% MwSt.</string>
+    <string name="accounting_tax_rate_none">Xero-Steuersatz ohne MwSt.</string>
+    <string name="accounting_left_out_no_price">Zu diesem Verkauf wurde kein Bitcoin-Preis gespeichert.</string>
+    <string name="accounting_left_out_unknown_currency">Die Währung des Bitcoin-Preises wurde nicht gespeichert.</string>
+    <string name="accounting_left_out_no_card_amount">Der Betrag der Kartenzahlung wurde nicht gespeichert.</string>
+    <string name="accounting_left_out_custom_unit">In einer eigenen Einheit der Mint statt in Sats bezahlt.</string>
+    <string name="accounting_left_out_sats_item_with_vat">Für einen Artikel mit Preis in Sats ist MwSt. aktiv, sie wurde aber nicht berechnet.</string>
+    <string name="accounting_left_out_items_dont_match">Die gespeicherten Artikel ergeben nicht den bezahlten Betrag.</string>
+    <string name="accounting_left_out_other_currency">Dieser Verkauf ist in %1$s. Wähle diese Währung, um ihn zu exportieren.</string>
+</resources>
