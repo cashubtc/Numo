@@ -43,7 +43,7 @@ enum class AccountingProgram(val key: String, val displayName: String, val maxRo
             .toLong() * step
 }
 
-/** The order of day and month in a file, which has to match the merchant's accounting program. */
+/** The order of day and month in a QuickBooks file, which has to match the merchant's company. */
 enum class FileDateFormat(val key: String) {
     DAY_FIRST("dmy"),
     MONTH_FIRST("mdy");

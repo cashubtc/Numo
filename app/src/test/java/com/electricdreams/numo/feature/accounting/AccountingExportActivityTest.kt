@@ -199,7 +199,7 @@ class AccountingExportActivityTest {
             val end = lastMonthDays().endInclusive
 
             assertEquals("*Narration,*Date,Description,*AccountCode,*TaxRate,*Amount", lines[0])
-            assertEquals(FileDateFormat.DAY_FIRST.format(end), lines[1].split(",")[1])
+            assertEquals(end.iso, lines[1].split(",")[1])
             assertEquals(
                 listOf(
                     "Bitcoin received,account_bitcoin,tax_rate_none,12.00",
@@ -303,7 +303,8 @@ class AccountingExportActivityTest {
 
     @Test
     fun `the date order comes from the shop's currency until one is chosen`() {
-        val key = "accounting_xero_date_format"
+        val key = "accounting_quickbooks_date_format"
+        settings.program = AccountingProgram.QUICKBOOKS
         PreferenceStore.app(context).remove(key)
         CurrencyManager.getInstance(context).setPreferredCurrency("GBP")
         setup { activity ->
@@ -315,7 +316,18 @@ class AccountingExportActivityTest {
             assertFalse(PreferenceStore.app(context).contains(key))
         }
         CurrencyManager.getInstance(context).setPreferredCurrency("USD")
-        assertEquals(FileDateFormat.MONTH_FIRST, settings.dateFormat(AccountingProgram.XERO))
+        assertEquals(FileDateFormat.MONTH_FIRST, settings.dateFormat(AccountingProgram.QUICKBOOKS))
+    }
+
+    @Test
+    fun `only QuickBooks asks how its dates look`() = setup { activity ->
+        assertFalse(activity.findViewById<View>(R.id.date_toggle).isShown)
+        assertFalse(activity.findViewById<View>(R.id.date_title).isShown)
+
+        activity.findViewById<View>(R.id.program_quickbooks).performClick()
+
+        assertTrue(activity.findViewById<View>(R.id.date_toggle).isShown)
+        assertTrue(activity.findViewById<View>(R.id.date_title).isShown)
     }
 
     @Test

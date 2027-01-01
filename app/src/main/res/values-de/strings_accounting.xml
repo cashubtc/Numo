@@ -48,7 +48,7 @@
     <string name="accounting_send_list">Liste an deine Steuerberatung senden</string>
     <string name="accounting_list_message">Numo braucht diese Konten in %1$s, um meine Verkäufe zu exportieren. Kannst du die leeren ausfüllen?</string>
     <string name="accounting_section_money">Erhaltenes Geld</string>
-    <string name="accounting_section_money_help_xero">Lege in Xero für beide ein neues Konto vom Typ „Current Asset“ an. Die Nummern 612 und 613 sind meist frei.</string>
+    <string name="accounting_section_money_help_xero">Lege in Xero für beide ein neues Konto vom Typ „Current Asset“ an. Die Nummern 613 und 614 sind meist frei.</string>
     <string name="accounting_section_tips_rounding">Trinkgeld und Rundung</string>
     <string name="accounting_field_bitcoin">Bitcoin</string>
     <string name="accounting_field_card">Karte</string>

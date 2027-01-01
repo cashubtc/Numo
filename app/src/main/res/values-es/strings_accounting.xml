@@ -51,7 +51,7 @@
     <string name="accounting_send_list">Enviar esta lista a tu contable</string>
     <string name="accounting_list_message">Numo necesita estas cuentas de %1$s para exportar mis ventas. ¿Puedes completar las vacías?</string>
     <string name="accounting_section_money">Dinero recibido</string>
-    <string name="accounting_section_money_help_xero">Crea en Xero una cuenta nueva de tipo «Current Asset» para cada uno. Los códigos 612 y 613 suelen estar libres.</string>
+    <string name="accounting_section_money_help_xero">Crea en Xero una cuenta nueva de tipo «Current Asset» para cada uno. Los códigos 613 y 614 suelen estar libres.</string>
     <string name="accounting_section_tips_rounding">Propinas y redondeo</string>
     <string name="accounting_field_bitcoin">Bitcoin</string>
     <string name="accounting_field_card">Tarjeta</string>

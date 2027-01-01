@@ -26,7 +26,8 @@ class JournalCsvWriter(
             // Rows without a narration and date belong to the journal above them
             listOf(
                 if (index == 0) "Numo ${entry.firstDay.iso} to ${entry.lastDay.iso}" else "",
-                if (index == 0) mapping.dateFormat.format(entry.lastDay) else "",
+                // Year first reads the same in every country's Xero. Days and months don't.
+                if (index == 0) entry.lastDay.iso else "",
                 describe(account),
                 accountOf(account),
                 requireNotNull(mapping[taxRate]) { "No tax rate for $taxRate" },

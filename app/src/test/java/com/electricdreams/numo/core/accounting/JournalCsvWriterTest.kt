@@ -62,13 +62,13 @@ class JournalCsvWriterTest {
             rows[0],
         )
         assertEquals(
-            listOf("Numo 2026-03-01 to 2026-03-31", "31/03/2026", "line", "620", "No VAT", "12.07"),
+            listOf("Numo 2026-03-01 to 2026-03-31", "2026-03-31", "line", "620", "No VAT", "12.07"),
             rows[1],
         )
         assertEquals(listOf("", "", "line", "200", "20% (VAT on Income)", "-10.00"), rows[3])
         // Six lines for March, as Xero posts the VAT itself; then the next journal starts
         assertEquals("Numo 2026-04-01 to 2026-04-05", rows[7][0])
-        assertEquals("05/04/2026", rows[7][1])
+        assertEquals("2026-04-05", rows[7][1])
         assertEquals(9, rows.size)
     }
 
@@ -138,6 +138,13 @@ class JournalCsvWriterTest {
         fun total(column: Int) = rows.drop(1).mapNotNull { it[column].toBigDecimalOrNull() }
             .reduce(BigDecimal::add)
         assertEquals(total(4), total(5))
+    }
+
+    @Test
+    fun `Xero dates are the same whichever order was chosen`() {
+        val mapping = mapping(AccountingProgram.XERO, dates = FileDateFormat.MONTH_FIRST)
+
+        assertEquals("2026-04-05", rows(mapping)[7][1])
     }
 
     @Test

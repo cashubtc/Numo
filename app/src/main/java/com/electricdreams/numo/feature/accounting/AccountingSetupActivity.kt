@@ -92,6 +92,10 @@ class AccountingSetupActivity : AppCompatActivity() {
 
     private fun render() {
         val program = settings.program
+        // Xero reads dates with the year first everywhere, so it has nothing to choose
+        val asksForDates = program == AccountingProgram.QUICKBOOKS
+        binding.dateTitle.isVisible = asksForDates
+        binding.dateToggle.isVisible = asksForDates
         binding.dateTitle.text = getString(R.string.accounting_dates_title, program.displayName)
         binding.dateToggle.check(
             if (settings.dateFormat(program) == FileDateFormat.DAY_FIRST) {

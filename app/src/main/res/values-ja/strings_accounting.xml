@@ -45,7 +45,7 @@
     <string name="accounting_send_list">このリストを会計士に送る</string>
     <string name="accounting_list_message">売上をエクスポートするため、Numo に %1$s の次の勘定科目が必要です。空欄を記入していただけますか。</string>
     <string name="accounting_section_money">受取</string>
-    <string name="accounting_section_money_help_xero">Xero でそれぞれに「Current Asset」の科目を新しく追加してください。コード 612 と 613 は通常空いています。</string>
+    <string name="accounting_section_money_help_xero">Xero でそれぞれに「Current Asset」の科目を新しく追加してください。コード 613 と 614 は通常空いています。</string>
     <string name="accounting_section_tips_rounding">チップと端数</string>
     <string name="accounting_field_bitcoin">ビットコイン</string>
     <string name="accounting_field_card">カード</string>
