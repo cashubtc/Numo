@@ -48,7 +48,7 @@
     <string name="accounting_left_out_by_card">%1$s(カード)</string>
     <string name="accounting_step_of">ステップ %1$d / %2$d</string>
     <string name="accounting_months_title">どの月ですか？</string>
-    <string name="accounting_months_intro">まだ保存していない月が選ばれています。</string>
+    <string name="accounting_months_intro">ファイルに入れる月を選んでください。</string>
     <string name="accounting_month_ready">%1$sから利用できます</string>
     <string name="accounting_month_saved">%2$sに %1$s 用に保存済み</string>
     <string name="accounting_months_saved_before">保存済みの月が選ばれています。二度インポートすると、売上が二重に計上されます。</string>
@@ -59,7 +59,7 @@
     <string name="accounting_file_intro">%1$sの合計をまとめた仕訳が 1 件です。個々の売上は含みません。行をタップすると科目を変更できます。</string>
     <string name="accounting_file_intro_each">月ごとに 1 件の仕訳です。合計のみで、個々の売上は含みません。行をタップすると科目を変更できます。</string>
     <string name="accounting_country">国</string>
-    <string name="accounting_country_help">Xero の標準の科目は国によって異なります</string>
+    <string name="accounting_country_help">Xero の税率名は国によって異なります</string>
     <string name="accounting_country_other">その他の国</string>
     <string name="accounting_booked_as">計上先</string>
     <string name="accounting_vat_on_sales">この売上の税</string>

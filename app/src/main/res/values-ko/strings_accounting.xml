@@ -48,7 +48,7 @@
     <string name="accounting_left_out_by_card">%1$s(카드)</string>
     <string name="accounting_step_of">%2$d단계 중 %1$d단계</string>
     <string name="accounting_months_title">어느 달인가요?</string>
-    <string name="accounting_months_intro">아직 저장하지 않은 달이 선택되어 있습니다.</string>
+    <string name="accounting_months_intro">파일에 넣을 달을 선택하세요.</string>
     <string name="accounting_month_ready">%1$s부터 가능</string>
     <string name="accounting_month_saved">%2$s에 %1$s용으로 저장함</string>
     <string name="accounting_months_saved_before">이미 저장한 달이 선택되어 있습니다. 두 번 가져오면 매출이 두 번 집계됩니다.</string>
@@ -59,7 +59,7 @@
     <string name="accounting_file_intro">%1$s 합계를 담은 분개 1건이며 개별 매출은 없습니다. 줄을 탭하면 계정을 바꿀 수 있습니다.</string>
     <string name="accounting_file_intro_each">월마다 분개 1건이며 합계만 있고 개별 매출은 없습니다. 줄을 탭하면 계정을 바꿀 수 있습니다.</string>
     <string name="accounting_country">국가</string>
-    <string name="accounting_country_help">Xero의 기본 계정은 국가에 따라 다릅니다</string>
+    <string name="accounting_country_help">Xero의 세율 이름은 국가에 따라 다릅니다</string>
     <string name="accounting_country_other">다른 국가</string>
     <string name="accounting_booked_as">기록 항목</string>
     <string name="accounting_vat_on_sales">이 매출의 부가세</string>

@@ -52,7 +52,7 @@
     <string name="accounting_left_out_by_card">%1$s con tarjeta</string>
     <string name="accounting_step_of">Paso %1$d de %2$d</string>
     <string name="accounting_months_title">¿Qué meses?</string>
-    <string name="accounting_months_intro">Están marcados los que aún no has guardado.</string>
+    <string name="accounting_months_intro">Marca los meses que irán en el archivo.</string>
     <string name="accounting_month_ready">Disponible el %1$s</string>
     <string name="accounting_month_saved">Guardado para %1$s el %2$s</string>
     <string name="accounting_months_saved_before">Has marcado un mes que ya guardaste. Si lo importas dos veces, sus ventas cuentan dos veces.</string>
@@ -63,7 +63,7 @@
     <string name="accounting_file_intro">Un asiento con los totales de %1$s, no ventas sueltas. Toca una línea para cambiar su cuenta.</string>
     <string name="accounting_file_intro_each">Un asiento por mes, con totales y no ventas sueltas. Toca una línea para cambiar su cuenta.</string>
     <string name="accounting_country">País</string>
-    <string name="accounting_country_help">Las cuentas habituales de Xero dependen de él</string>
+    <string name="accounting_country_help">De él dependen los nombres de impuestos en Xero</string>
     <string name="accounting_country_other">Otro país</string>
     <string name="accounting_booked_as">Contabilizado como</string>
     <string name="accounting_vat_on_sales">IVA de estas ventas</string>

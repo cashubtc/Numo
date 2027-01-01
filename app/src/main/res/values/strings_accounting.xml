@@ -50,7 +50,7 @@
     <string name="accounting_left_out_by_card">%1$s by card</string>
     <string name="accounting_step_of">Step %1$d of %2$d</string>
     <string name="accounting_months_title">Which months?</string>
-    <string name="accounting_months_intro">The ones you haven\'t saved yet are ticked.</string>
+    <string name="accounting_months_intro">Tick the months to put in the file.</string>
     <string name="accounting_month_ready">Ready on %1$s</string>
     <string name="accounting_month_saved">Saved for %1$s on %2$s</string>
     <string name="accounting_months_saved_before">You\'ve ticked a month you already saved. If you import it twice, its sales count twice.</string>
@@ -61,7 +61,7 @@
     <string name="accounting_file_intro">One journal with the totals for %1$s, not single sales. Tap a line to change its account.</string>
     <string name="accounting_file_intro_each">One journal for each month, with totals and not single sales. Tap a line to change its account.</string>
     <string name="accounting_country">Country</string>
-    <string name="accounting_country_help">Xero\'s usual accounts depend on it</string>
+    <string name="accounting_country_help">Xero\'s names for tax depend on it</string>
     <string name="accounting_country_other">Another country</string>
     <string name="accounting_booked_as">Booked as</string>
     <string name="accounting_vat_on_sales">VAT on these sales</string>

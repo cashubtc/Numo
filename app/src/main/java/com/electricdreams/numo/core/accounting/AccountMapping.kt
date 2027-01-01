@@ -72,8 +72,8 @@ sealed interface MappingField {
         override val key: String = "account_" + when (account) {
             LedgerAccount.BitcoinReceived -> "bitcoin"
             LedgerAccount.CardClearing -> "card"
-            is LedgerAccount.Sales -> "sales_${account.vatRate}"
-            LedgerAccount.SalesWithoutVatDetails -> "sales_other"
+            // One account for all sales: the tax rate on a line tells them apart
+            is LedgerAccount.Sales, LedgerAccount.SalesWithoutVatDetails -> "sales"
             is LedgerAccount.OutputVat -> "vat_${account.vatRate}"
             LedgerAccount.Tips -> "tips"
             LedgerAccount.Rounding -> "rounding"

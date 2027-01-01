@@ -38,8 +38,8 @@ class JournalCsvWriterTest {
     )
 
     private val accounts = mapOf(
-        "account_bitcoin" to "620", "account_card" to "Card, clearing", "account_sales_20" to "200",
-        "account_sales_other" to "Café \"övrigt\"", "account_vat_20" to "VAT Control",
+        "account_bitcoin" to "620", "account_card" to "Card, clearing",
+        "account_sales" to "Café \"övrigt\"", "account_vat_20" to "VAT Control",
         "account_tips" to " 825 ", "account_rounding" to "860",
         "tax_rate_20" to "20% (VAT on Income)", "tax_rate_none" to "No VAT",
     )
@@ -65,7 +65,7 @@ class JournalCsvWriterTest {
             listOf("Numo 2026-03-01 to 2026-03-31", "2026-03-31", "line", "620", "No VAT", "12.07"),
             rows[1],
         )
-        assertEquals(listOf("", "", "line", "200", "20% (VAT on Income)", "-10.00"), rows[3])
+        assertEquals(listOf("", "", "line", "Café \"övrigt\"", "20% (VAT on Income)", "-10.00"), rows[3])
         // Six lines for March, as Xero posts the VAT itself; then the next journal starts
         assertEquals("Numo 2026-04-01 to 2026-04-30", rows[7][0])
         assertEquals("2026-04-30", rows[7][1])

@@ -27,6 +27,7 @@ import com.electricdreams.numo.core.accounting.LedgerBuilder
 import com.electricdreams.numo.core.accounting.LedgerDay
 import com.electricdreams.numo.core.accounting.LedgerMonth
 import com.electricdreams.numo.core.accounting.MappingField
+import com.electricdreams.numo.core.accounting.StandardAccounts
 import com.electricdreams.numo.core.accounting.XeroCountry
 import com.electricdreams.numo.databinding.ActivityAccountingExportBinding
 import com.electricdreams.numo.databinding.ItemAccountingDetailBinding
@@ -58,7 +59,7 @@ class AccountingExportActivity : AppCompatActivity() {
 
     private var step = Step.MONTHS
     private var currency: String? = null
-    /** Null until the history was read: then the months that weren't saved yet are ticked. */
+    /** Null until the history was read, which decides what is ticked at first. */
     private var ticked: Set<LedgerMonth>? = null
     private var program = AccountingProgram.XERO
     private var savedFile: Uri? = null
@@ -108,8 +109,13 @@ class AccountingExportActivity : AppCompatActivity() {
         supportFragmentManager.setFragmentResultListener(AccountingLineSheet.REQUEST, this) { _, result ->
             val currency = currency ?: return@setFragmentResultListener
             val values = result.getStringArray(AccountingLineSheet.RESULT_VALUES).orEmpty()
-            result.getStringArray(AccountingLineSheet.RESULT_KEYS).orEmpty()
-                .zip(values).forEach { (key, value) -> settings.setValue(program, currency, key, value) }
+            val keys = result.getStringArray(AccountingLineSheet.RESULT_KEYS).orEmpty()
+            val mapping = settings.mapping(program, currency)
+            val fields = chosen()?.entries.orEmpty().flatMap(program::linesFor)
+                .flatMap { mapping.fieldsFor(it.account) }.associateBy { it.key }
+            keys.zip(values).forEach { (key, value) ->
+                fields[key]?.let { settings.setValue(program, currency, it, value) }
+            }
             renderStep()
         }
     }
@@ -144,13 +150,22 @@ class AccountingExportActivity : AppCompatActivity() {
             val loaded = withContext(ioDispatcher) { readBooks() }
             books = loaded
             currency = loaded.currency
-            val exportable = loaded.entries.map { it.month }.filter { it < thisMonth() }
-            val saved = loaded.currency?.let(settings::savedMonths).orEmpty().map { it.month }
-            ticked = ticked?.intersect(loaded.months.toSet()) ?: (exportable - saved.toSet()).toSet()
+            ticked = ticked?.intersect(loaded.months.toSet()) ?: newMonths(loaded)
             // The last of the ticked sales can have been deleted in the meantime
             if (chosen()?.saleCount == 0) step = Step.MONTHS
             showStep(step, animate = false)
         }
+    }
+
+    /**
+     * The months after the last one that was saved. The first time only the latest: a shop with
+     * older sales has most likely put those in its books some other way.
+     */
+    private fun newMonths(books: Ledger): Set<LedgerMonth> {
+        val finished = books.entries.map { it.month }.filter { it < thisMonth() }
+        val lastSaved = books.currency?.let(settings::savedMonths).orEmpty().maxOfOrNull { it.month }
+            ?: return setOfNotNull(finished.maxOrNull())
+        return finished.filterTo(mutableSetOf()) { it > lastSaved }
     }
 
     private fun readBooks(): Ledger =
@@ -402,7 +417,7 @@ class AccountingExportActivity : AppCompatActivity() {
             caption = if (isMissing) {
                 getString(R.string.accounting_line_missing)
             } else {
-                (listOf(accountName(mapping, account, currency)) + values.drop(1)).joinToString(", ")
+                values.joinToString(", ")
             },
             amount = AccountingText.amount(amount, currency),
             isMissing = isMissing,
@@ -413,19 +428,6 @@ class AccountingExportActivity : AppCompatActivity() {
         LedgerAccount.BitcoinReceived -> getString(R.string.accounting_field_bitcoin)
         LedgerAccount.CardClearing -> getString(R.string.accounting_field_card)
         else -> AccountingText.account(this, account)
-    }
-
-    /** A code in Xero with the name that goes with it, if it is one of the standard ones. */
-    private fun accountName(mapping: AccountMapping, account: LedgerAccount, currency: String): String {
-        val value = mapping.account(account).orEmpty()
-        if (mapping.program != AccountingProgram.XERO) return value
-        val isNew = account == LedgerAccount.BitcoinReceived || account == LedgerAccount.CardClearing
-        val name = when {
-            !isNew -> settings.xeroCountry(currency).nameOf(value)
-            isSuggested(mapping, account, currency) -> AccountingText.account(this, account)
-            else -> null
-        }
-        return listOfNotNull(value, name).joinToString(" ")
     }
 
     private fun isSuggested(mapping: AccountMapping, account: LedgerAccount, currency: String) =
@@ -575,26 +577,25 @@ class AccountingExportActivity : AppCompatActivity() {
         }
     }
 
-    /** The accounts in the file that no company has by itself. One the merchant chose exists. */
+    /** Numo's own accounts in the file, with their type. One the merchant chose exists already. */
     private fun newAccounts(ledger: Ledger, currency: String): List<Pair<String, String>> {
         val mapping = settings.mapping(program, currency)
-        val types = when (program) {
-            AccountingProgram.XERO -> mapOf(
-                LedgerAccount.BitcoinReceived to "Current Asset",
-                LedgerAccount.CardClearing to "Current Asset",
-            )
-            AccountingProgram.QUICKBOOKS -> mapOf(
-                LedgerAccount.BitcoinReceived to "Current assets",
-                LedgerAccount.CardClearing to "Current assets",
-                LedgerAccount.Tips to "Income",
-                LedgerAccount.Rounding to "Income",
-            )
-        }
-        val used = ledger.entries.flatMapTo(mutableSetOf()) { entry ->
-            program.linesFor(entry).map { it.account }
-        }
-        return types.filterKeys { it in used && isSuggested(mapping, it, currency) }
-            .map { (account, type) -> accountName(mapping, account, currency) to type }
+        val isXero = program == AccountingProgram.XERO
+        return ledger.entries.flatMap(program::linesFor).map { it.account }
+            .filter { it !is LedgerAccount.OutputVat && isSuggested(mapping, it, currency) }
+            .sortedBy(LedgerBuilder::order)
+            .distinctBy { mapping.account(it) }
+            .mapNotNull { account ->
+                // In the words of the program, so that they can be found there
+                val type = when (account) {
+                    LedgerAccount.BitcoinReceived, LedgerAccount.CardClearing ->
+                        if (isXero) "Current Asset" else "Current assets"
+                    LedgerAccount.Rounding -> return@mapNotNull null
+                    else -> if (isXero) "Revenue" else "Income"
+                }
+                val name = StandardAccounts.nameOf(account)
+                (if (isXero) "${mapping.account(account)}, $name" else "$name") to type
+            }
     }
 
     /** The import usually happens on a computer, so the steps go with the file. */

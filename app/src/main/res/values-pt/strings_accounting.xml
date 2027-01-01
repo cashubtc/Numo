@@ -52,7 +52,7 @@
     <string name="accounting_left_out_by_card">%1$s no cartão</string>
     <string name="accounting_step_of">Etapa %1$d de %2$d</string>
     <string name="accounting_months_title">Quais meses?</string>
-    <string name="accounting_months_intro">Os que você ainda não salvou estão marcados.</string>
+    <string name="accounting_months_intro">Marque os meses que vão no arquivo.</string>
     <string name="accounting_month_ready">Disponível em %1$s</string>
     <string name="accounting_month_saved">Salvo para o %1$s em %2$s</string>
     <string name="accounting_months_saved_before">Você marcou um mês que já salvou. Se importar duas vezes, as vendas dele contam em dobro.</string>
@@ -63,7 +63,7 @@
     <string name="accounting_file_intro">Um lançamento com os totais de %1$s, não vendas avulsas. Toque em uma linha para mudar a conta.</string>
     <string name="accounting_file_intro_each">Um lançamento por mês, com totais e não vendas avulsas. Toque em uma linha para mudar a conta.</string>
     <string name="accounting_country">País</string>
-    <string name="accounting_country_help">As contas padrão do Xero dependem dele</string>
+    <string name="accounting_country_help">Os nomes dos impostos no Xero dependem dele</string>
     <string name="accounting_country_other">Outro país</string>
     <string name="accounting_booked_as">Lançado como</string>
     <string name="accounting_vat_on_sales">IVA sobre estas vendas</string>

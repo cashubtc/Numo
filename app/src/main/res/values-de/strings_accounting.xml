@@ -50,7 +50,7 @@
     <string name="accounting_left_out_by_card">%1$s per Karte</string>
     <string name="accounting_step_of">Schritt %1$d von %2$d</string>
     <string name="accounting_months_title">Welche Monate?</string>
-    <string name="accounting_months_intro">Angekreuzt sind die, die du noch nicht gespeichert hast.</string>
+    <string name="accounting_months_intro">Kreuze die Monate an, die in die Datei sollen.</string>
     <string name="accounting_month_ready">Verfügbar ab %1$s</string>
     <string name="accounting_month_saved">Für %1$s gespeichert am %2$s</string>
     <string name="accounting_months_saved_before">Du hast einen Monat angekreuzt, den du schon gespeichert hast. Wenn du ihn zweimal importierst, zählen seine Verkäufe doppelt.</string>
@@ -61,7 +61,7 @@
     <string name="accounting_file_intro">Eine Buchung mit den Summen für %1$s, keine einzelnen Verkäufe. Tippe auf eine Zeile, um ihr Konto zu ändern.</string>
     <string name="accounting_file_intro_each">Eine Buchung pro Monat, mit Summen statt einzelner Verkäufe. Tippe auf eine Zeile, um ihr Konto zu ändern.</string>
     <string name="accounting_country">Land</string>
-    <string name="accounting_country_help">Bestimmt die üblichen Konten</string>
+    <string name="accounting_country_help">Bestimmt die Steuernamen in Xero</string>
     <string name="accounting_country_other">Anderes Land</string>
     <string name="accounting_booked_as">Gebucht als</string>
     <string name="accounting_vat_on_sales">MwSt. auf diese Verkäufe</string>

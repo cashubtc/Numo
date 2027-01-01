@@ -15,7 +15,9 @@ import androidx.core.view.children
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import com.electricdreams.numo.R
+import com.electricdreams.numo.core.accounting.AccountingProgram
 import com.electricdreams.numo.core.accounting.LedgerMonth
+import com.electricdreams.numo.core.accounting.XeroCountry
 import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
 import com.electricdreams.numo.core.data.model.PaymentHistoryJson
 import com.electricdreams.numo.core.model.CheckoutBasket
@@ -53,8 +55,8 @@ class AccountingExportActivityTest {
         PreferenceStore.app(context).run {
             listOf(
                 "saved_months", "xero_country_GBP", "date_format_GBP",
-                "xero_UNITED_KINGDOM_account_sales_20", "xero_UNITED_KINGDOM_account_sales_other",
-                "xero_UNITED_KINGDOM_account_bitcoin", "xero_OTHER_tax_rate_19",
+                "xero_account_sales", "xero_account_bitcoin", "xero_UNITED_KINGDOM_tax_rate_none",
+                "xero_OTHER_tax_rate_19",
             ).forEach { remove("accounting_$it") }
         }
         AccountingExportActivity.ioDispatcher = Dispatchers.Unconfined
@@ -92,11 +94,11 @@ class AccountingExportActivityTest {
             bitcoinPriceCurrency = currency, paymentType = PaymentHistoryEntry.TYPE_LIGHTNING,
         )
 
-    private fun basket(vatRate: Int = 20, currency: String = "GBP") = CheckoutBasket(
+    private fun basket(vatRate: Int = 20, currency: String = "GBP", net: Long = 1_000) = CheckoutBasket(
         items = listOf(
             CheckoutBasketItem(
                 itemId = "", uuid = "", name = "Tee", quantity = 1, priceType = "FIAT",
-                netPriceCents = 1_000, priceSats = 0, priceCurrency = currency,
+                netPriceCents = net, priceSats = 0, priceCurrency = currency,
                 vatEnabled = true, vatRate = vatRate,
             ),
         ),
@@ -185,23 +187,34 @@ class AccountingExportActivityTest {
             .children.map { it.text(R.id.text) }.toList()
 
     @Test
-    fun `months that weren't saved are ticked, and this month has to end first`() {
+    fun `the first time only the last month is ticked, and this month has to end first`() {
         save(sale("now", 100, monthsAgo = 0), sale("last", 1_000), sale("before", 2_000, monthsAgo = 2))
         open { activity ->
-            assertEquals(listOf(false, true, true), activity.ticks())
+            assertEquals(listOf(false, true, false), activity.ticks())
             val thisMonth = activity.monthRow(0)
             assertTrue(thisMonth.text(R.id.caption).startsWith("Ready on "))
             assertFalse(thisMonth.hasOnClickListeners())
-            assertEquals("£30.00", activity.text(R.id.total))
-            assertEquals("2 sales", activity.text(R.id.sale_count))
-
-            activity.monthRow(2).performClick()
             assertEquals("£10.00", activity.text(R.id.total))
             assertEquals("1 sale", activity.text(R.id.sale_count))
 
+            activity.monthRow(2).performClick()
+            assertEquals("£30.00", activity.text(R.id.total))
+            assertEquals("2 sales", activity.text(R.id.sale_count))
+
             activity.monthRow(1).performClick()
+            activity.monthRow(2).performClick()
             assertFalse(activity.findViewById<View>(R.id.next_button).isEnabled)
         }
+    }
+
+    @Test
+    fun `later every month since the last saved one is ticked`() {
+        save(*(1..4).map { sale("$it", 1_000, monthsAgo = it) }.toTypedArray())
+        val saved = SavedMonth(AccountingProgram.XERO, month(3), "GBP", savedAt = 1)
+        AccountingSettings(context).addSavedMonths(listOf(saved))
+
+        // The one before it was skipped on purpose, so it stays that way
+        open { activity -> assertEquals(listOf(true, true, false, false), activity.ticks()) }
     }
 
     @Test
@@ -229,7 +242,7 @@ class AccountingExportActivityTest {
     }
 
     @Test
-    fun `the file step shows every line with Xero's usual accounts`() = open { activity ->
+    fun `the file step shows every line and the account it goes to`() = open { activity ->
         assertTrue(activity.isShown(R.id.left_out_link))
         activity.choose(R.id.xero_button)
 
@@ -237,14 +250,14 @@ class AccountingExportActivityTest {
         val dated = AccountingText.day(context, month(1).lastDay)
         assertEquals(
             listOf(
-                "Country | Xero's usual accounts depend on it | United Kingdom",
+                "Country | Xero's names for tax depend on it | United Kingdom",
                 "Money received | £32.00",
-                "Bitcoin | 613 Bitcoin received, No VAT | £12.00",
-                "Card | 614 Card payments, No VAT | £20.00",
+                "Bitcoin | NUMOBTC, No VAT | £12.00",
+                "Card | NUMOCARD, No VAT | £20.00",
                 "Booked as | £32.00",
-                "Sales with 20% VAT | 200 Sales, 20% (VAT on Income) | £10.00",
+                "Sales with 20% VAT | NUMOSALES, 20% (VAT on Income) | £10.00",
                 "VAT on these sales | Xero adds this itself | £2.00",
-                "Sales without VAT details | 200 Sales, No VAT | £20.00",
+                "Sales without VAT details | NUMOSALES, No VAT | £20.00",
                 "Dated | $dated",
             ),
             activity.lines(),
@@ -263,10 +276,10 @@ class AccountingExportActivityTest {
         assertEquals(month(1).lastDay.iso, lines[1].split(",")[1])
         assertEquals(
             listOf(
-                "Bitcoin received,613,No VAT,12.00",
-                "Card payments,614,No VAT,20.00",
-                "Sales with 20% VAT,200,20% (VAT on Income),-10.00",
-                "Sales without VAT details,200,No VAT,-20.00",
+                "Bitcoin received,NUMOBTC,No VAT,12.00",
+                "Card payments,NUMOCARD,No VAT,20.00",
+                "Sales with 20% VAT,NUMOSALES,20% (VAT on Income),-10.00",
+                "Sales without VAT details,NUMOSALES,No VAT,-20.00",
             ),
             lines.drop(1).map { it.split(",").drop(2).joinToString(",") },
         )
@@ -285,13 +298,19 @@ class AccountingExportActivityTest {
         @Suppress("DEPRECATION")
         assertEquals(FILE, shared.getParcelableExtra(Intent.EXTRA_STREAM))
         val text = shared.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-        assertTrue(text.contains("\n   613 Bitcoin received, Current Asset\n   614 Card payments, Current Asset\n2. "))
+        assertTrue(
+            text.contains(
+                "\n   NUMOBTC, Numo bitcoin, Current Asset\n   NUMOCARD, Numo card, Current Asset" +
+                    "\n   NUMOSALES, Numo sales, Revenue\n2. "
+            )
+        )
     }
 
     @Test
     fun `several months are one journal each in one file`() {
         save(sale("last", 1_000), sale("before", 2_000, monthsAgo = 2))
         open { activity ->
+            activity.monthRow(1).performClick()
             activity.choose(R.id.xero_button)
             val lines = activity.lines()
             assertEquals("One journal for each month", lines[lines.size - 3])
@@ -346,13 +365,15 @@ class AccountingExportActivityTest {
             activity.line("Sales with 20% VAT").performClick()
             activity.sheet().run {
                 assertEquals("Account code", field(R.id.first).hint)
-                assertEquals("Numo suggests 200", field(R.id.first).helperText)
+                assertEquals("Numo suggests NUMOSALES", field(R.id.first).helperText)
                 assertEquals("20% (VAT on Income)", field(R.id.second).editText?.text.toString())
                 field(R.id.first).editText?.setText(" 201 ")
                 findViewById<View>(R.id.done_button).performClick()
             }
             ShadowLooper.idleMainLooper()
             assertTrue(activity.lines().contains("Sales with 20% VAT | 201, 20% (VAT on Income) | £10.00"))
+            // All sales go to one account, so that it has to be changed only once
+            assertTrue(activity.lines().contains("Sales without VAT details | 201, No VAT | £20.00"))
         }
         open { activity ->
             activity.choose(R.id.xero_button)
@@ -363,7 +384,7 @@ class AccountingExportActivityTest {
                 field(R.id.second).editText?.onEditorAction(EditorInfo.IME_ACTION_DONE)
             }
             ShadowLooper.idleMainLooper()
-            assertTrue(activity.lines().any { it.contains("200 Sales, 20%") })
+            assertTrue(activity.lines().any { it.contains("NUMOSALES, 20%") })
         }
     }
 
@@ -380,31 +401,44 @@ class AccountingExportActivityTest {
 
         val text = share(activity).getStringExtra(Intent.EXTRA_TEXT).orEmpty()
         assertFalse(text.contains("620"))
-        assertTrue(text.contains("614 Card payments, Current Asset"))
+        assertTrue(text.contains("NUMOCARD, Numo card, Current Asset"))
     }
 
     @Test
-    fun `another country has other accounts, and keeps what was changed in it`() = open { activity ->
+    fun `another country has other tax names, and the same accounts`() = open { activity ->
         activity.choose(R.id.xero_button)
         activity.line("Sales without VAT details").performClick()
         activity.sheet().run {
             assertTrue(text(R.id.help).startsWith("Typed amounts"))
-            field(R.id.first).editText?.setText("205")
+            field(R.id.second).editText?.setText("Zero Rated Income")
             findViewById<View>(R.id.done_button).performClick()
         }
         ShadowLooper.idleMainLooper()
 
         activity.line("Country").performClick()
-        pickInDialog(1)
+        pickInDialog(XeroCountry.UNITED_STATES.ordinal)
         val american = activity.lines()
-        assertTrue(american.contains("Sales without VAT details | 400 Sales, Tax Exempt | £20.00"))
+        assertTrue(american.contains("Sales without VAT details | NUMOSALES, Tax Exempt | £20.00"))
         // Xero has no standard name for a 20% rate there
         assertTrue(american.contains("Sales with 20% VAT | Tap to fill in | £10.00"))
         assertEquals("Fill in accounts", activity.text(R.id.save_button))
 
         activity.line("Country").performClick()
-        pickInDialog(0)
-        assertTrue(activity.lines().any { it.startsWith("Sales without VAT details | 205, No VAT") })
+        pickInDialog(XeroCountry.UNITED_KINGDOM.ordinal)
+        assertTrue(activity.lines().contains("Sales without VAT details | NUMOSALES, Zero Rated Income | £20.00"))
+    }
+
+    @Test
+    fun `a penny of rounding goes to sales, without an account of its own`() {
+        save(sale("odd", 1_005).copy(checkoutBasketJson = basket(net = 838)))
+        open { activity ->
+            activity.choose(R.id.xero_button)
+            assertTrue(activity.lines().contains("Rounding differences | NUMOSALES, No VAT | -£0.01"))
+
+            saveFile(activity)
+            val text = share(activity).getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+            assertEquals(1, Regex("NUMOSALES").findAll(text).count())
+        }
     }
 
     @Test
@@ -412,7 +446,7 @@ class AccountingExportActivityTest {
         save(sale("euros", 1_190, currency = "EUR").copy(checkoutBasketJson = basket(19, "EUR")))
         open { activity ->
             activity.choose(R.id.xero_button)
-            assertEquals("Country | Xero's usual accounts depend on it | Another country", activity.lines()[0])
+            assertEquals("Country | Xero's names for tax depend on it | Another country", activity.lines()[0])
 
             activity.tap(R.id.save_button)
             activity.sheet().run {
@@ -423,7 +457,7 @@ class AccountingExportActivityTest {
             ShadowLooper.idleMainLooper()
 
             assertEquals("Save file", activity.text(R.id.save_button))
-            assertTrue(saveFile(activity).contains(",200,19% MwSt.,-10.00"))
+            assertTrue(saveFile(activity).contains(",NUMOSALES,19% MwSt.,-10.00"))
         }
     }
 
@@ -444,7 +478,7 @@ class AccountingExportActivityTest {
 
         val file = saveFile(activity)
         assertTrue(file.startsWith("Journal No.,Journal Date,Account Name,"))
-        assertTrue(file.contains(",$monthFirst,Bitcoin received,Bitcoin received,12.00,"))
+        assertTrue(file.contains(",$monthFirst,Numo bitcoin,Bitcoin received,12.00,"))
         assertEquals(4, steps(activity).size)
         assertTrue(steps(activity).last().contains("VAT codes"))
     }
@@ -470,7 +504,6 @@ class AccountingExportActivityTest {
         ActivityScenario.launch(AccountingExportActivity::class.java).use { scenario ->
             ShadowLooper.idleMainLooper()
             scenario.onActivity {
-                it.monthRow(1).performClick()
                 it.choose(R.id.quickbooks_button)
             }
             scenario.recreate()
@@ -544,7 +577,7 @@ class AccountingExportActivityTest {
     fun `switching currency starts over with the months in it`() {
         save(
             sale("pounds", 1_000), sale("pounds too", 1_000),
-            sale("euros", 700, currency = "EUR"), sale("euros before", 300, monthsAgo = 2, currency = "EUR"),
+            sale("euros before", 300, monthsAgo = 2, currency = "EUR"),
         )
         open { activity ->
             assertEquals("£20.00", activity.text(R.id.total))
@@ -556,8 +589,9 @@ class AccountingExportActivityTest {
             )
             ShadowLooper.idleMainLooper()
 
-            assertEquals(listOf(true, true), activity.ticks())
-            assertEquals("€10.00", activity.text(R.id.total))
+            // Another currency has its own latest month
+            assertEquals(listOf(false, true), activity.ticks())
+            assertEquals("€3.00", activity.text(R.id.total))
         }
     }
 

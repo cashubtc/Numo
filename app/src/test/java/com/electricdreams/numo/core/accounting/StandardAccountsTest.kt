@@ -14,38 +14,28 @@ import org.junit.Test
 
 class StandardAccountsTest {
 
-    private fun xero(country: XeroCountry, account: LedgerAccount) =
-        StandardAccounts.forXero(country, MappingField.Account(account))
-
-    /** From the chart of accounts in each of Xero's demo companies, read on 1 January 2027. */
-    private val taken = mapOf(
-        XeroCountry.UNITED_KINGDOM to setOf("200", "260", "610", "611", "620", "630", "860"),
-        XeroCountry.UNITED_STATES to setOf("200", "260", "400", "460", "608", "612", "620", "624"),
-        XeroCountry.AUSTRALIA to setOf("200", "260", "610", "860"),
-        XeroCountry.NEW_ZEALAND to setOf("200", "260", "610", "611", "860"),
-        XeroCountry.OTHER to setOf("200", "260", "610", "620", "630", "860"),
-    )
+    private val accounts =
+        listOf(BitcoinReceived, CardClearing, Sales(20), SalesWithoutVatDetails, Tips, Rounding)
 
     @Test
-    fun `the accounts to add are free in every country, and the others exist`() {
-        XeroCountry.entries.forEach { country ->
-            val codes = taken.getValue(country)
-            listOf(BitcoinReceived, CardClearing).forEach {
-                assertTrue("$it in $country", xero(country, it) !in codes)
-            }
-            listOf(Sales(20), SalesWithoutVatDetails, Tips, Rounding).forEach {
-                assertTrue("$it in $country", xero(country, it) in codes)
-            }
+    fun `accounts are the same in every country, and fit in Xero`() {
+        accounts.forEach { account ->
+            val codes = XeroCountry.entries
+                .map { StandardAccounts.forXero(it, MappingField.Account(account)) }.distinct()
+
+            val code = codes.single().orEmpty()
+            assertTrue("$account is $code", code.startsWith("NUMO") && code.length <= 10)
         }
     }
 
     @Test
-    fun `sales in the US don't go to Accounts Payable`() {
-        // 200 is Sales everywhere else
-        assertEquals("200", xero(XeroCountry.UNITED_KINGDOM, SalesWithoutVatDetails))
-        assertEquals("400", xero(XeroCountry.UNITED_STATES, SalesWithoutVatDetails))
-        assertEquals("Sales", XeroCountry.UNITED_STATES.nameOf("400"))
-        assertNull(XeroCountry.UNITED_STATES.nameOf("200"))
+    fun `no two kinds of money share an account`() {
+        fun codes(of: (MappingField) -> String?) =
+            listOf(BitcoinReceived, CardClearing, Tips, SalesWithoutVatDetails)
+                .map { of(MappingField.Account(it)) }
+
+        assertEquals(4, codes { StandardAccounts.forXero(XeroCountry.OTHER, it) }.distinct().size)
+        assertEquals(4, codes { StandardAccounts.forQuickBooks("EUR", it) }.distinct().size)
     }
 
     @Test
@@ -53,10 +43,14 @@ class StandardAccountsTest {
         fun rate(country: XeroCountry, vat: Int) =
             StandardAccounts.forXero(country, MappingField.TaxRate(vat))
 
-        assertEquals("20% (VAT on Income)", rate(XeroCountry.UNITED_KINGDOM, 20))
+        assertEquals("GST on Income", rate(XeroCountry.AUSTRALIA, 10))
         assertEquals("15% GST on Income", rate(XeroCountry.NEW_ZEALAND, 15))
-        assertNull(rate(XeroCountry.UNITED_KINGDOM, 19))
+        assertEquals("20% (VAT on Income)", rate(XeroCountry.UNITED_KINGDOM, 20))
         assertNull(rate(XeroCountry.UNITED_STATES, 20))
+        assertNull(rate(XeroCountry.OTHER, 19))
+        XeroCountry.entries.forEach {
+            assertTrue(!StandardAccounts.forXero(it, MappingField.NoTaxRate).isNullOrEmpty())
+        }
     }
 
     @Test

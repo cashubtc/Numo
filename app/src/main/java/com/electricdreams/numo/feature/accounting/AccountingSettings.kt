@@ -4,6 +4,7 @@ import android.content.Context
 import com.electricdreams.numo.core.accounting.AccountMapping
 import com.electricdreams.numo.core.accounting.AccountingProgram
 import com.electricdreams.numo.core.accounting.FileDateFormat
+import com.electricdreams.numo.core.accounting.LedgerAccount
 import com.electricdreams.numo.core.accounting.LedgerMonth
 import com.electricdreams.numo.core.accounting.MappingField
 import com.electricdreams.numo.core.accounting.StandardAccounts
@@ -46,21 +47,24 @@ class AccountingSettings(context: Context) {
         prefs.putString("accounting_date_format_$currency", format.key)
 
     /** What Numo fills in until the merchant changes it. */
-    fun suggestion(program: AccountingProgram, currency: String, field: MappingField): String? =
-        when (program) {
-            AccountingProgram.XERO -> StandardAccounts.forXero(xeroCountry(currency), field)
-            AccountingProgram.QUICKBOOKS -> StandardAccounts.forQuickBooks(currency, field)
-        }
+    fun suggestion(program: AccountingProgram, currency: String, field: MappingField): String? = when {
+        // Pennies aren't worth an account of their own
+        field == ROUNDING -> value(program, currency, SALES)
+        program == AccountingProgram.XERO ->
+            StandardAccounts.forXero(xeroCountry(currency), field)
+        else -> StandardAccounts.forQuickBooks(currency, field)
+    }
 
     fun mapping(program: AccountingProgram, currency: String) =
-        AccountMapping(program, dateFormat(currency)) { field ->
-            prefs.getString(key(program, currency, field.key)).orEmpty().trim()
-                .ifEmpty { suggestion(program, currency, field) }
-        }
+        AccountMapping(program, dateFormat(currency)) { value(program, currency, it) }
+
+    private fun value(program: AccountingProgram, currency: String, field: MappingField): String? =
+        prefs.getString(key(program, currency, field)).orEmpty().trim()
+            .ifEmpty { suggestion(program, currency, field) }
 
     /** An empty [value] brings the suggestion back. */
-    fun setValue(program: AccountingProgram, currency: String, fieldKey: String, value: String) =
-        prefs.putString(key(program, currency, fieldKey), value.trim())
+    fun setValue(program: AccountingProgram, currency: String, field: MappingField, value: String) =
+        prefs.putString(key(program, currency, field), value.trim())
 
     fun savedMonths(currency: String): List<SavedMonth> = prefs.getString(KEY_SAVED_MONTHS)
         .orEmpty().lines().mapNotNull(::parse).filter { it.currency == currency }
@@ -82,16 +86,15 @@ class AccountingSettings(context: Context) {
         )
     }
 
-    /** Another country in Xero means other accounts, so what was changed stays with its country. */
-    private fun key(program: AccountingProgram, currency: String, name: String): String {
-        val books = when (program) {
-            AccountingProgram.XERO -> "xero_${xeroCountry(currency).name}"
-            AccountingProgram.QUICKBOOKS -> "quickbooks"
-        }
-        return "accounting_${books}_$name"
+    /** A tax rate has another name in another country, so a changed one stays with its country. */
+    private fun key(program: AccountingProgram, currency: String, field: MappingField): String {
+        val country = if (field is MappingField.Account) "" else "${xeroCountry(currency).name}_"
+        return "accounting_${program.key}_$country${field.key}"
     }
 
     private companion object {
         const val KEY_SAVED_MONTHS = "accounting_saved_months"
+        val SALES = MappingField.Account(LedgerAccount.SalesWithoutVatDetails)
+        val ROUNDING = MappingField.Account(LedgerAccount.Rounding)
     }
 }
