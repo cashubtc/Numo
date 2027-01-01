@@ -10,6 +10,7 @@
         <item quantity="other">%d Verkäufe ausgelassen</item>
     </plurals>
     <string name="accounting_left_out_label">Ausgelassene Verkäufe</string>
+    <string name="accounting_left_out_intro">Diese sind nicht in der Datei. Tippe auf einen, um ihn zu sehen.</string>
     <string name="accounting_account_bitcoin">Erhaltene Bitcoin</string>
     <string name="accounting_account_card">Kartenzahlungen</string>
     <string name="accounting_nothing">Nichts zu exportieren</string>

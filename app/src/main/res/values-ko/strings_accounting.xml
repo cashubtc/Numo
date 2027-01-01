@@ -8,6 +8,7 @@
         <item quantity="other">제외된 판매 %d건</item>
     </plurals>
     <string name="accounting_left_out_label">제외된 판매</string>
+    <string name="accounting_left_out_intro">파일에 포함되지 않습니다. 탭하면 볼 수 있습니다.</string>
     <string name="accounting_account_bitcoin">받은 비트코인</string>
     <string name="accounting_account_card">카드 결제</string>
     <string name="accounting_nothing">내보낼 판매가 없습니다</string>

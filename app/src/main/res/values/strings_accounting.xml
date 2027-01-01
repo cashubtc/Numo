@@ -10,6 +10,7 @@
         <item quantity="other">%d sales left out</item>
     </plurals>
     <string name="accounting_left_out_label">Sales left out</string>
+    <string name="accounting_left_out_intro">These aren\'t in the file. Tap one to see it.</string>
     <string name="accounting_account_bitcoin">Bitcoin received</string>
     <string name="accounting_account_card">Card payments</string>
     <string name="accounting_nothing">Nothing to export</string>

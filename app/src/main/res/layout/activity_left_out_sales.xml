@@ -10,12 +10,24 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <com.electricdreams.numo.ui.components.NumoTopBar
-            android:id="@+id/top_bar"
+        <!-- The same bar as the export it opens from -->
+        <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            app:topBarSettingsStyle="true" />
+            android:layout_height="64dp"
+            android:paddingHorizontal="@dimen/space_xs">
+
+            <ImageButton
+                android:id="@+id/close_button"
+                android:layout_width="@dimen/icon_size_large"
+                android:layout_height="@dimen/icon_size_large"
+                android:layout_gravity="center_vertical"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/common_close"
+                android:padding="@dimen/space_m"
+                android:src="@drawable/ic_close"
+                app:tint="@color/color_text_primary" />
+
+        </FrameLayout>
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/sales_list"

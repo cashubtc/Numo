@@ -551,10 +551,11 @@ class AccountingExportActivityTest {
                 )
                 list.layout(0, 0, 1000, 3000)
                 val rows = list.children.map {
-                    it.findViewById<TextView>(R.id.amount)?.text ?: (it as TextView).text
+                    (it.findViewById<TextView>(R.id.amount) ?: it.findViewById(R.id.title) ?: it as TextView).text
                 }.map { it.toString() }.toList()
                 assertEquals(
                     listOf(
+                        "2 sales left out",
                         "Enter by hand",
                         "Numo didn't save what they were worth in your currency.",
                         "500 sat",
@@ -566,12 +567,12 @@ class AccountingExportActivityTest {
                     rows,
                 )
 
-                list.getChildAt(2).performClick()
+                list.getChildAt(3).performClick()
                 assertEquals(
                     TransactionDetailActivity::class.java.name,
                     shadowOf(activity).nextStartedActivity.component?.className,
                 )
-                list.getChildAt(6).performClick()
+                list.getChildAt(7).performClick()
             }
             assertEquals(
                 "EUR",

@@ -8,6 +8,7 @@
         <item quantity="other">除外された売上 %d 件</item>
     </plurals>
     <string name="accounting_left_out_label">除外された売上</string>
+    <string name="accounting_left_out_intro">ファイルには含まれていません。タップすると詳細を確認できます。</string>
     <string name="accounting_account_bitcoin">ビットコイン受取</string>
     <string name="accounting_account_card">カード決済</string>
     <string name="accounting_nothing">エクスポートする売上がありません</string>

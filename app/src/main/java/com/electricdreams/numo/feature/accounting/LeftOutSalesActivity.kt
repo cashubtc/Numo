@@ -31,6 +31,7 @@ import kotlinx.coroutines.withContext
 class LeftOutSalesActivity : AppCompatActivity() {
 
     private sealed interface Row {
+        data class Title(val text: String) : Row
         data class Heading(val text: String) : Row
         data class Reason(val text: String) : Row
         data class Sale(val entry: PaymentHistoryEntry, val time: String, val amount: String) : Row
@@ -44,7 +45,7 @@ class LeftOutSalesActivity : AppCompatActivity() {
         binding = ActivityLeftOutSalesBinding.inflate(layoutInflater)
         setContentView(binding.root)
         applySettingsWindowInsets(this, binding.root)
-        binding.topBar.onNavClick { onBackPressedDispatcher.onBackPressed() }
+        binding.closeButton.setOnClickListener { finish() }
         binding.salesList.layoutManager = LinearLayoutManager(this)
     }
 
@@ -57,11 +58,9 @@ class LeftOutSalesActivity : AppCompatActivity() {
             val rows = withContext(AccountingExportActivity.ioDispatcher) { rows(months) }
             val count = rows.count { it is Row.Sale }
             if (count == 0) return@launch finish()
-            binding.topBar.setTitle(
-                resources.getQuantityString(R.plurals.accounting_left_out_count, count, count)
-            )
+            val title = resources.getQuantityString(R.plurals.accounting_left_out_count, count, count)
             val position = binding.salesList.layoutManager?.onSaveInstanceState()
-            binding.salesList.adapter = RowAdapter(rows)
+            binding.salesList.adapter = RowAdapter(listOf(Row.Title(title)) + rows)
             binding.salesList.layoutManager?.onRestoreInstanceState(position)
         }
     }
@@ -134,6 +133,7 @@ class LeftOutSalesActivity : AppCompatActivity() {
         override fun getItemCount(): Int = rows.size
 
         override fun getItemViewType(position: Int): Int = when (rows[position]) {
+            is Row.Title -> R.layout.item_left_out_title
             is Row.Heading -> R.layout.item_left_out_heading
             is Row.Reason -> R.layout.item_left_out_reason
             is Row.Sale -> R.layout.item_left_out_sale
@@ -146,6 +146,7 @@ class LeftOutSalesActivity : AppCompatActivity() {
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             val view = holder.itemView
             when (val row = rows[position]) {
+                is Row.Title -> view.findViewById<TextView>(R.id.title).text = row.text
                 is Row.Heading -> (view as TextView).text = row.text
                 is Row.Reason -> (view as TextView).text = row.text
                 is Row.Sale -> ItemLeftOutSaleBinding.bind(view).run {

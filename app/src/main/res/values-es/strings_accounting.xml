@@ -12,6 +12,7 @@
         <item quantity="other">%d ventas excluidas</item>
     </plurals>
     <string name="accounting_left_out_label">Ventas excluidas</string>
+    <string name="accounting_left_out_intro">No están en el archivo. Toca una para verla.</string>
     <string name="accounting_account_bitcoin">Bitcoin recibido</string>
     <string name="accounting_account_card">Pagos con tarjeta</string>
     <string name="accounting_nothing">Nada que exportar</string>
