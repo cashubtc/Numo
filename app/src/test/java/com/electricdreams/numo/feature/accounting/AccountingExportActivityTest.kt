@@ -4,29 +4,25 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.children
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import com.electricdreams.numo.R
-import com.electricdreams.numo.core.accounting.AccountMapping
-import com.electricdreams.numo.core.accounting.AccountingProgram
-import com.electricdreams.numo.core.accounting.FileDateFormat
-import com.electricdreams.numo.core.accounting.LedgerAccount
-import com.electricdreams.numo.core.accounting.LedgerDay
-import com.electricdreams.numo.core.accounting.MappingField
+import com.electricdreams.numo.core.accounting.LedgerMonth
 import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
 import com.electricdreams.numo.core.data.model.PaymentHistoryJson
 import com.electricdreams.numo.core.model.CheckoutBasket
 import com.electricdreams.numo.core.model.CheckoutBasketItem
 import com.electricdreams.numo.core.prefs.PreferenceStore
-import com.electricdreams.numo.core.util.CurrencyManager
 import com.electricdreams.numo.feature.history.TransactionDetailActivity
-import com.google.android.material.button.MaterialButtonToggleGroup
+import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.textfield.TextInputLayout
 import java.io.ByteArrayOutputStream
 import java.util.Calendar
@@ -42,25 +38,26 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 class AccountingExportActivityTest {
 
     private lateinit var context: Context
-    private lateinit var settings: AccountingSettings
 
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
-        AccountingExportActivity.ioDispatcher = Dispatchers.Unconfined
-        settings = AccountingSettings(context)
-        settings.program = AccountingProgram.XERO
-        AccountingProgram.entries.forEach { program ->
-            settings.setDateFormat(program, FileDateFormat.DAY_FIRST)
-            AccountMapping.allFields(program, listOf(20)).forEach { settings.setValue(program, it, "") }
-            PreferenceStore.app(context).remove("accounting_${program.key}_saved_exports")
+        // The app keeps one copy of its settings in memory, which outlives a test
+        PreferenceStore.app(context).run {
+            listOf(
+                "saved_months", "xero_country_GBP", "date_format_GBP",
+                "xero_UNITED_KINGDOM_account_sales_20", "xero_UNITED_KINGDOM_account_sales_other",
+                "xero_UNITED_KINGDOM_account_bitcoin", "xero_OTHER_tax_rate_19",
+            ).forEach { remove("accounting_$it") }
         }
+        AccountingExportActivity.ioDispatcher = Dispatchers.Unconfined
         save(
             sale("vat", 1_200).copy(checkoutBasketJson = basket()),
             sale("card", 2_000).copy(
@@ -79,38 +76,37 @@ class AccountingExportActivityTest {
         AccountingExportActivity.ioDispatcher = Dispatchers.IO
     }
 
-    /** Noon on the 10th of last month, inside the period the screen opens with. */
-    private fun lastMonth(): Date = Calendar.getInstance().apply {
+    /** Noon on the 10th, so many months before this one. */
+    private fun date(monthsAgo: Int): Date = Calendar.getInstance().apply {
         set(Calendar.DAY_OF_MONTH, 10)
-        add(Calendar.MONTH, -1)
+        add(Calendar.MONTH, -monthsAgo)
         set(Calendar.HOUR_OF_DAY, 12)
     }.time
 
-    private fun sale(id: String, pence: Long) = PaymentHistoryEntry(
-        id = id, token = "", amount = pence * 20, date = lastMonth(), rawEntryUnit = "GBP",
-        enteredAmount = pence, bitcoinPrice = 50_000.0, bitcoinPriceCurrency = "GBP",
-        paymentType = PaymentHistoryEntry.TYPE_LIGHTNING,
-    )
+    private fun month(monthsAgo: Int) = LedgerMonth.of(date(monthsAgo).time)
 
-    private fun basket() = CheckoutBasket(
+    private fun sale(id: String, hundredths: Long, monthsAgo: Int = 1, currency: String = "GBP") =
+        PaymentHistoryEntry(
+            id = id, token = "", amount = hundredths * 20, date = date(monthsAgo),
+            rawEntryUnit = currency, enteredAmount = hundredths, bitcoinPrice = 50_000.0,
+            bitcoinPriceCurrency = currency, paymentType = PaymentHistoryEntry.TYPE_LIGHTNING,
+        )
+
+    private fun basket(vatRate: Int = 20, currency: String = "GBP") = CheckoutBasket(
         items = listOf(
             CheckoutBasketItem(
                 itemId = "", uuid = "", name = "Tee", quantity = 1, priceType = "FIAT",
-                netPriceCents = 1_000, priceSats = 0, priceCurrency = "GBP",
-                vatEnabled = true, vatRate = 20,
+                netPriceCents = 1_000, priceSats = 0, priceCurrency = currency,
+                vatEnabled = true, vatRate = vatRate,
             ),
         ),
-        currency = "GBP", bitcoinPrice = 50_000.0, totalSatoshis = 24_000,
+        currency = currency, bitcoinPrice = 50_000.0, totalSatoshis = 24_000,
     ).toJson()
 
     private fun save(vararg sales: PaymentHistoryEntry) {
         context.getSharedPreferences("PaymentHistory", Context.MODE_PRIVATE).edit()
             .putString("history", PaymentHistoryJson.write(sales.toList())).commit()
     }
-
-    private fun fillIn(program: AccountingProgram) =
-        AccountMapping.allFields(program, listOf(20))
-            .forEach { settings.setValue(program, it, it.key) }
 
     private fun open(block: (AccountingExportActivity) -> Unit) {
         ActivityScenario.launch(AccountingExportActivity::class.java).use { scenario ->
@@ -119,227 +115,378 @@ class AccountingExportActivityTest {
         }
     }
 
-    /** Taps Save, chooses a file and returns what was written to it. */
-    private fun saveFile(activity: AccountingExportActivity): String {
-        activity.findViewById<View>(R.id.save_button).performClick()
-        val request = shadowOf(activity).nextStartedActivityForResult
-        assertEquals(Intent.ACTION_CREATE_DOCUMENT, request.intent.action)
-
-            val file = ByteArrayOutputStream()
-        shadowOf(context.contentResolver).registerOutputStream(FILE, file)
-        shadowOf(activity)
-            .receiveResult(request.intent, Activity.RESULT_OK, Intent().setData(FILE))
+    private fun Activity.tap(id: Int) {
+        findViewById<View>(id).performClick()
         ShadowLooper.idleMainLooper()
-        return file.toString("UTF-8")
     }
 
     private fun Activity.text(id: Int): String = findViewById<TextView>(id).text.toString()
 
-    private fun Activity.amount(line: Int): String =
-        findViewById<View>(line).findViewById<TextView>(R.id.amount).text.toString()
+    private fun View.text(id: Int): String = findViewById<TextView>(id)?.text?.toString().orEmpty()
 
-    private fun Activity.isShown(id: Int) = findViewById<View>(id).visibility == View.VISIBLE
+    private fun Activity.isShown(id: Int) = findViewById<View>(id).isShown
 
-    private fun lastMonthDays(): ClosedRange<LedgerDay> =
-        LedgerDay.of(lastMonth().time).let { it.copy(day = 1)..it.endOfMonth() }
+    private fun Activity.monthRow(index: Int): View =
+        findViewById<ViewGroup>(R.id.months).getChildAt(index).findViewById(R.id.row)
 
-    private fun setup(block: (AccountingSetupActivity) -> Unit) {
-        val intent = AccountingSetupActivity.intent(context, lastMonthDays(), null)
-        ActivityScenario.launch<AccountingSetupActivity>(intent).use { scenario ->
-            ShadowLooper.idleMainLooper()
-            scenario.onActivity(block)
-        }
+    private fun Activity.ticks(): List<Boolean> = findViewById<ViewGroup>(R.id.months).children
+        .map { it.findViewById<MaterialCheckBox>(R.id.check).isChecked }.toList()
+
+    /** Goes on to what is in the file. */
+    private fun AccountingExportActivity.choose(program: Int) {
+        tap(R.id.next_button)
+        tap(program)
     }
 
-    /** The field with [label] in the section with [title]. */
-    private fun Activity.field(title: String, label: String): TextInputLayout =
-        findViewById<ViewGroup>(R.id.sections).children
-            .first { it.findViewById<TextView>(R.id.title).text == title }
-            .let { listOf<TextInputLayout>(it.findViewById(R.id.first), it.findViewById(R.id.second)) }
-            .first { it.hint == label }
+    /** Every line of the file step as its title, caption and amount. */
+    private fun Activity.lines(): List<String> = findViewById<ViewGroup>(R.id.lines).children
+        .map { listOf(it.text(R.id.title), it.text(R.id.caption), it.text(R.id.amount)) }
+        .map { line -> line.filter { it.isNotEmpty() }.joinToString(" | ") }.toList()
 
-    @Test
-    fun `leads with the total and says what is left out`() = open { activity ->
-        assertEquals("£32.00", activity.text(R.id.total))
-        assertEquals("2 sales", activity.text(R.id.sale_count))
-        assertEquals("1 sale left out", activity.text(R.id.left_out_link))
-        assertEquals("£12.00", activity.amount(R.id.bitcoin_line))
-        assertEquals("£20.00", activity.amount(R.id.card_line))
-        assertEquals("£2.00", activity.amount(R.id.vat_line))
-        assertFalse(activity.isShown(R.id.tips_line))
-        assertFalse(activity.isShown(R.id.currency_button))
+    private fun Activity.line(title: String): View = findViewById<ViewGroup>(R.id.lines).children
+        .first { it.text(R.id.title) == title }.let { it.findViewById(R.id.row) ?: it }
+
+    private fun AccountingExportActivity.sheet(): View {
+        ShadowLooper.idleMainLooper()
+        return supportFragmentManager.fragments.filterIsInstance<AccountingLineSheet>().single()
+            .requireView()
     }
 
-    @Test
-    fun `amounts can't be tapped`() = open { activity ->
-        listOf(R.id.total, R.id.bitcoin_line, R.id.vat_line).forEach {
-            assertFalse(activity.findViewById<View>(it).isClickable)
-        }
+    private fun View.field(id: Int): TextInputLayout = findViewById(id)
+
+    private fun pickInDialog(index: Int) {
+        val list = (ShadowDialog.getLatestDialog() as AlertDialog).listView
+        list.performItemClick(null, index, index.toLong())
+        ShadowLooper.idleMainLooper()
     }
 
-    @Test
-    fun `asks for accounts before a file can be saved`() = open { activity ->
-        assertEquals("Fill in accounts", activity.text(R.id.save_button))
-        // Bitcoin, card, 20% sales and its tax rate, other sales and their tax rate
-        assertEquals("6 fields to fill in", activity.text(R.id.row_subtitle))
+    /** Taps Save, chooses a file and returns what was written to it. */
+    private fun saveFile(activity: AccountingExportActivity): String {
+        activity.tap(R.id.save_button)
+        val request = shadowOf(activity).nextStartedActivityForResult
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, request.intent.action)
 
-        activity.findViewById<View>(R.id.save_button).performClick()
-
-        assertEquals(
-            AccountingSetupActivity::class.java.name,
-            shadowOf(activity).nextStartedActivity.component?.className,
-        )
+        val file = ByteArrayOutputStream()
+        shadowOf(context.contentResolver).registerOutputStream(FILE, file)
+        shadowOf(activity).receiveResult(request.intent, Activity.RESULT_OK, Intent().setData(FILE))
+        ShadowLooper.idleMainLooper()
+        return file.toString("UTF-8")
     }
 
+    private fun share(activity: AccountingExportActivity): Intent {
+        activity.tap(R.id.share_button)
+        @Suppress("DEPRECATION")
+        return shadowOf(activity).nextStartedActivity.getParcelableExtra(Intent.EXTRA_INTENT)
+            ?: error("Nothing shared")
+    }
+
+    private fun steps(activity: AccountingExportActivity): List<String> =
+        activity.findViewById<ViewGroup>(R.id.todos)
+            .children.map { it.text(R.id.text) }.toList()
+
     @Test
-    fun `saves a file Xero can import and says what to do with it`() {
-        fillIn(AccountingProgram.XERO)
+    fun `months that weren't saved are ticked, and this month has to end first`() {
+        save(sale("now", 100, monthsAgo = 0), sale("last", 1_000), sale("before", 2_000, monthsAgo = 2))
         open { activity ->
-            val lines = saveFile(activity).trim().split("\r\n")
-            val end = lastMonthDays().endInclusive
+            assertEquals(listOf(false, true, true), activity.ticks())
+            val thisMonth = activity.monthRow(0)
+            assertTrue(thisMonth.text(R.id.caption).startsWith("Ready on "))
+            assertFalse(thisMonth.hasOnClickListeners())
+            assertEquals("£30.00", activity.text(R.id.total))
+            assertEquals("2 sales", activity.text(R.id.sale_count))
 
-            assertEquals("*Narration,*Date,Description,*AccountCode,*TaxRate,*Amount", lines[0])
-            assertEquals(end.iso, lines[1].split(",")[1])
-            assertEquals(
-                listOf(
-                    "Bitcoin received,account_bitcoin,tax_rate_none,12.00",
-                    "Card payments,account_card,tax_rate_none,20.00",
-                    "Sales with 20% VAT,account_sales_20,tax_rate_20,-10.00",
-                    "Sales without VAT details,account_sales_other,tax_rate_none,-20.00",
-                ),
-                lines.drop(1).map { it.split(",").drop(2).joinToString(",") },
-            )
+            activity.monthRow(2).performClick()
+            assertEquals("£10.00", activity.text(R.id.total))
+            assertEquals("1 sale", activity.text(R.id.sale_count))
 
-            val shared = shareFromSheet(activity)
-            assertEquals(FILE, shared.getParcelableExtra(Intent.EXTRA_STREAM))
-            val steps = shared.getStringExtra(Intent.EXTRA_TEXT).orEmpty().lines()
-            assertEquals(3, steps.size)
-            assertEquals("2. Open the draft and check that every line has an account.", steps[1])
-            assertEquals("3. Check that the total is £32.00, then post it.", steps[2])
+            activity.monthRow(1).performClick()
+            assertFalse(activity.findViewById<View>(R.id.next_button).isEnabled)
         }
     }
 
     @Test
-    fun `the steps for QuickBooks say that VAT codes don't come along`() {
-        settings.program = AccountingProgram.QUICKBOOKS
-        fillIn(AccountingProgram.QUICKBOOKS)
-        open { activity ->
-            assertTrue(saveFile(activity).startsWith("Journal No.,Journal Date,Account Name,"))
-            assertTrue(
-                shareFromSheet(activity).getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-                    .contains("VAT codes")
-            )
-        }
+    fun `a month is read aloud as a checkbox`() = open { activity ->
+        val row = activity.monthRow(0)
+        fun isChecked() = AccessibilityNodeInfoCompat.wrap(row.createAccessibilityNodeInfo())
+            .also {
+                assertEquals("android.widget.CheckBox", it.className)
+                assertTrue(it.isCheckable)
+            }.isChecked
+
+        assertTrue(ViewCompat.hasAccessibilityDelegate(row))
+        assertTrue(isChecked())
+        row.performClick()
+        assertFalse(isChecked())
     }
 
     @Test
-    fun `warns about days that were saved before`() {
-        fillIn(AccountingProgram.XERO)
-        open { activity ->
-            assertEquals("Save file", activity.text(R.id.save_button))
-            assertTrue(activity.text(R.id.note).startsWith("Only sales still saved"))
-
-            saveFile(activity)
-
-            assertEquals("Save again", activity.text(R.id.save_button))
-            assertTrue(activity.text(R.id.note).contains("counts their sales twice"))
-        }
-        // QuickBooks has its own books
-        settings.program = AccountingProgram.QUICKBOOKS
-        open { activity -> assertTrue(activity.text(R.id.note).startsWith("Only sales still saved")) }
-    }
-
-    @Test
-    fun `a period without sales says why nothing can be saved`() {
+    fun `without sales there is nothing to choose`() {
         save()
         open { activity ->
-            assertEquals("Nothing to export", activity.text(R.id.total))
-            assertFalse(activity.findViewById<View>(R.id.save_button).isEnabled)
-            assertEquals("Choose another period to save a file.", activity.text(R.id.note))
-            assertFalse(activity.isShown(R.id.row_subtitle))
+            assertEquals("Nothing to export", activity.text(R.id.months_intro))
+            assertFalse(activity.isShown(R.id.next_button))
         }
     }
 
     @Test
-    fun `accounts are saved per program while typing`() {
-        val bitcoin = MappingField.Account(LedgerAccount.BitcoinReceived)
-        setup { activity ->
-            activity.field("Money received", "Bitcoin").editText?.setText(" 620 ")
-            activity.findViewById<View>(R.id.program_quickbooks).performClick()
-            assertEquals(
-                "", activity.field("Money received", "Bitcoin").editText?.text.toString(),
-            )
-        }
+    fun `the file step shows every line with Xero's usual accounts`() = open { activity ->
+        assertTrue(activity.isShown(R.id.left_out_link))
+        activity.choose(R.id.xero_button)
 
-        assertEquals("620", settings.value(AccountingProgram.XERO, bitcoin))
-        assertEquals("", settings.value(AccountingProgram.QUICKBOOKS, bitcoin))
-    }
-
-    @Test
-    fun `next goes to the field beside before the one below`() = setup { activity ->
-        val code = activity.field("Sales with 20% VAT", "Account code").editText
-        code?.requestFocus()
-        code?.onEditorAction(EditorInfo.IME_ACTION_NEXT)
-
-        val taxRate = activity.field("Sales with 20% VAT", "Tax rate name").editText
-        assertTrue(taxRate?.isFocused == true)
-
-        // The Enter key of a physical keyboard
-        activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
-        activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
-        assertTrue(
-            activity.field("Sales without VAT details", "Account code").editText?.isFocused == true
+        val name = AccountingText.month(context, month(1))
+        val dated = AccountingText.day(context, month(1).lastDay)
+        assertEquals(
+            listOf(
+                "Country | Xero's usual accounts depend on it | United Kingdom",
+                "Money received | £32.00",
+                "Bitcoin | 613 Bitcoin received, No VAT | £12.00",
+                "Card | 614 Card payments, No VAT | £20.00",
+                "Booked as | £32.00",
+                "Sales with 20% VAT | 200 Sales, 20% (VAT on Income) | £10.00",
+                "VAT on these sales | Xero adds this itself | £2.00",
+                "Sales without VAT details | 200 Sales, No VAT | £20.00",
+                "Dated | $dated",
+            ),
+            activity.lines(),
         )
+        assertTrue(activity.text(R.id.file_intro).contains(name))
+        assertEquals("Save file", activity.text(R.id.save_button))
+        assertFalse(activity.line("VAT on these sales").hasOnClickListeners())
     }
 
     @Test
-    fun `only fields that can stay empty say so, and the help is always there`() = setup { activity ->
-        assertEquals(null, activity.field("Sales with 20% VAT", "Account code").helperText)
-        assertEquals("Not used in this period", activity.field("Tips and rounding", "Tips").helperText)
-        val other = activity.findViewById<ViewGroup>(R.id.sections).children
-            .first { it.findViewById<TextView>(R.id.title).text == "Sales without VAT details" }
-        assertTrue(other.findViewById<View>(R.id.help).isShown)
+    fun `saves a file Xero can import and says what to do with it`() = open { activity ->
+        activity.choose(R.id.xero_button)
+        val lines = saveFile(activity).trim().split("\r\n")
+
+        assertEquals("*Narration,*Date,Description,*AccountCode,*TaxRate,*Amount", lines[0])
+        assertEquals(month(1).lastDay.iso, lines[1].split(",")[1])
+        assertEquals(
+            listOf(
+                "Bitcoin received,613,No VAT,12.00",
+                "Card payments,614,No VAT,20.00",
+                "Sales with 20% VAT,200,20% (VAT on Income),-10.00",
+                "Sales without VAT details,200,No VAT,-20.00",
+            ),
+            lines.drop(1).map { it.split(",").drop(2).joinToString(",") },
+        )
+
+        assertTrue(activity.isShown(R.id.share_button))
+        assertEquals(
+            listOf(
+                "First time only: add these accounts under Chart of accounts.",
+                "Import the file in Xero, under Manual journals. Only do this once.",
+                "Open the draft and check that every line has an account.",
+                "Check that the total is £32.00, then post it.",
+            ),
+            steps(activity),
+        )
+        val shared = share(activity)
+        @Suppress("DEPRECATION")
+        assertEquals(FILE, shared.getParcelableExtra(Intent.EXTRA_STREAM))
+        val text = shared.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+        assertTrue(text.contains("\n   613 Bitcoin received, Current Asset\n   614 Card payments, Current Asset\n2. "))
     }
 
     @Test
-    fun `the date order comes from the shop's currency until one is chosen`() {
-        val key = "accounting_quickbooks_date_format"
-        settings.program = AccountingProgram.QUICKBOOKS
-        PreferenceStore.app(context).remove(key)
-        CurrencyManager.getInstance(context).setPreferredCurrency("GBP")
-        setup { activity ->
-            assertEquals(
-                R.id.date_day_first,
-                activity.findViewById<MaterialButtonToggleGroup>(R.id.date_toggle).checkedButtonId,
-            )
-            // Showing the guess doesn't turn it into a choice
-            assertFalse(PreferenceStore.app(context).contains(key))
+    fun `several months are one journal each in one file`() {
+        save(sale("last", 1_000), sale("before", 2_000, monthsAgo = 2))
+        open { activity ->
+            activity.choose(R.id.xero_button)
+            val lines = activity.lines()
+            assertEquals("One journal for each month", lines[lines.size - 3])
+            assertTrue(lines[lines.size - 2].startsWith(AccountingText.month(context, month(2)) + " | Dated "))
+            assertTrue(lines.last().endsWith("£10.00"))
+
+            val dates = saveFile(activity).trim().split("\r\n").map { it.split(",")[1] }.filter { it.startsWith("2") }
+            assertEquals(listOf(month(2).lastDay.iso, month(1).lastDay.iso), dates)
+            assertEquals("Check these totals, then post the drafts.", steps(activity).last())
+            val text = share(activity).getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+            assertTrue(text.endsWith("${AccountingText.month(context, month(2))}, £20.00\n   ${AccountingText.month(context, month(1))}, £10.00"))
         }
-        CurrencyManager.getInstance(context).setPreferredCurrency("USD")
-        assertEquals(FileDateFormat.MONTH_FIRST, settings.dateFormat(AccountingProgram.QUICKBOOKS))
     }
 
     @Test
-    fun `only QuickBooks asks how its dates look`() = setup { activity ->
-        assertFalse(activity.findViewById<View>(R.id.date_toggle).isShown)
-        assertFalse(activity.findViewById<View>(R.id.date_title).isShown)
+    fun `a saved month isn't ticked again, and ticking it warns`() {
+        open { activity ->
+            activity.choose(R.id.xero_button)
+            saveFile(activity)
+        }
+        open { activity ->
+            assertEquals(listOf(false), activity.ticks())
+            assertTrue(activity.monthRow(0).text(R.id.caption).startsWith("Saved for Xero on "))
+            assertFalse(activity.isShown(R.id.saved_before))
+            assertFalse(activity.findViewById<View>(R.id.next_button).isEnabled)
 
-        activity.findViewById<View>(R.id.program_quickbooks).performClick()
-
-        assertTrue(activity.findViewById<View>(R.id.date_toggle).isShown)
-        assertTrue(activity.findViewById<View>(R.id.date_title).isShown)
+            activity.monthRow(0).performClick()
+            assertTrue(activity.isShown(R.id.saved_before))
+            assertTrue(activity.findViewById<View>(R.id.next_button).isEnabled)
+        }
     }
 
     @Test
-    fun `the list for the accountant has every field and what is known`() = setup { activity ->
-        activity.field("Sales with 20% VAT", "Account code").editText?.setText("201")
-        activity.findViewById<View>(R.id.send_list).performClick()
+    fun `a file that can't be written isn't remembered as saved`() {
+        open { activity ->
+            activity.choose(R.id.xero_button)
+            activity.tap(R.id.save_button)
+            val request = shadowOf(activity).nextStartedActivityForResult
+            shadowOf(context.contentResolver).registerOutputStreamSupplier(FILE) { error("No space left") }
+            shadowOf(activity).receiveResult(request.intent, Activity.RESULT_OK, Intent().setData(FILE))
+            ShadowLooper.idleMainLooper()
 
-        val text = shadowOf(activity).nextStartedActivity
-            .getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?.getStringExtra(Intent.EXTRA_TEXT)
-            .orEmpty()
-        assertTrue(text.contains("Sales with 20% VAT\nAccount code: 201\nTax rate name:"))
-        assertTrue(text.contains("Tips:"))
+            assertTrue(activity.isShown(R.id.save_button))
+        }
+        open { activity -> assertEquals(listOf(true), activity.ticks()) }
+    }
+
+    @Test
+    fun `a changed account is kept, and an empty one goes back to the suggestion`() {
+        open { activity ->
+            activity.choose(R.id.xero_button)
+            activity.line("Sales with 20% VAT").performClick()
+            activity.sheet().run {
+                assertEquals("Account code", field(R.id.first).hint)
+                assertEquals("Numo suggests 200", field(R.id.first).helperText)
+                assertEquals("20% (VAT on Income)", field(R.id.second).editText?.text.toString())
+                field(R.id.first).editText?.setText(" 201 ")
+                findViewById<View>(R.id.done_button).performClick()
+            }
+            ShadowLooper.idleMainLooper()
+            assertTrue(activity.lines().contains("Sales with 20% VAT | 201, 20% (VAT on Income) | £10.00"))
+        }
+        open { activity ->
+            activity.choose(R.id.xero_button)
+            assertTrue(activity.lines().any { it.contains("201, 20%") })
+            activity.line("Sales with 20% VAT").performClick()
+            activity.sheet().run {
+                field(R.id.first).editText?.setText("")
+                field(R.id.second).editText?.onEditorAction(EditorInfo.IME_ACTION_DONE)
+            }
+            ShadowLooper.idleMainLooper()
+            assertTrue(activity.lines().any { it.contains("200 Sales, 20%") })
+        }
+    }
+
+    @Test
+    fun `an account the merchant already has isn't one to add`() = open { activity ->
+        activity.choose(R.id.xero_button)
+        activity.line("Bitcoin").performClick()
+        activity.sheet().run {
+            field(R.id.first).editText?.setText("620")
+            findViewById<View>(R.id.done_button).performClick()
+        }
+        ShadowLooper.idleMainLooper()
+        saveFile(activity)
+
+        val text = share(activity).getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+        assertFalse(text.contains("620"))
+        assertTrue(text.contains("614 Card payments, Current Asset"))
+    }
+
+    @Test
+    fun `another country has other accounts, and keeps what was changed in it`() = open { activity ->
+        activity.choose(R.id.xero_button)
+        activity.line("Sales without VAT details").performClick()
+        activity.sheet().run {
+            assertTrue(text(R.id.help).startsWith("Typed amounts"))
+            field(R.id.first).editText?.setText("205")
+            findViewById<View>(R.id.done_button).performClick()
+        }
+        ShadowLooper.idleMainLooper()
+
+        activity.line("Country").performClick()
+        pickInDialog(1)
+        val american = activity.lines()
+        assertTrue(american.contains("Sales without VAT details | 400 Sales, Tax Exempt | £20.00"))
+        // Xero has no standard name for a 20% rate there
+        assertTrue(american.contains("Sales with 20% VAT | Tap to fill in | £10.00"))
+        assertEquals("Fill in accounts", activity.text(R.id.save_button))
+
+        activity.line("Country").performClick()
+        pickInDialog(0)
+        assertTrue(activity.lines().any { it.startsWith("Sales without VAT details | 205, No VAT") })
+    }
+
+    @Test
+    fun `what has no suggestion has to be filled in before saving`() {
+        save(sale("euros", 1_190, currency = "EUR").copy(checkoutBasketJson = basket(19, "EUR")))
+        open { activity ->
+            activity.choose(R.id.xero_button)
+            assertEquals("Country | Xero's usual accounts depend on it | Another country", activity.lines()[0])
+
+            activity.tap(R.id.save_button)
+            activity.sheet().run {
+                assertEquals("Sales with 19% VAT", text(R.id.title))
+                field(R.id.second).editText?.setText("19% MwSt.")
+                findViewById<View>(R.id.done_button).performClick()
+            }
+            ShadowLooper.idleMainLooper()
+
+            assertEquals("Save file", activity.text(R.id.save_button))
+            assertTrue(saveFile(activity).contains(",200,19% MwSt.,-10.00"))
+        }
+    }
+
+    @Test
+    fun `QuickBooks gets its own accounts, dates and steps`() = open { activity ->
+        activity.choose(R.id.quickbooks_button)
+        val last = month(1).lastDay
+        val dayFirst = "%02d/%02d/%d".format(last.day, last.month, last.year)
+        val lines = activity.lines()
+        assertFalse(lines.any { it.startsWith("Country") || it.startsWith("VAT on these sales") })
+        assertTrue(lines.contains("VAT at 20% | VAT Control | £2.00"))
+        assertEquals("Dated | $dayFirst", lines.last())
+
+        activity.line("Dated").performClick()
+        pickInDialog(1)
+        val monthFirst = "%02d/%02d/%d".format(last.month, last.day, last.year)
+        assertEquals("Dated | $monthFirst", activity.lines().last())
+
+        val file = saveFile(activity)
+        assertTrue(file.startsWith("Journal No.,Journal Date,Account Name,"))
+        assertTrue(file.contains(",$monthFirst,Bitcoin received,Bitcoin received,12.00,"))
+        assertEquals(4, steps(activity).size)
+        assertTrue(steps(activity).last().contains("VAT codes"))
+    }
+
+    @Test
+    fun `back goes one step back, and leaves once the file is saved`() = open { activity ->
+        activity.choose(R.id.xero_button)
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertTrue(activity.isShown(R.id.xero_button))
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertTrue(activity.isShown(R.id.next_button))
+
+        activity.choose(R.id.xero_button)
+        saveFile(activity)
+        assertFalse(activity.isFinishing)
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertTrue(activity.isFinishing)
+    }
+
+    @Test
+    fun `comes back to the same step after Android closed it`() {
+        save(sale("last", 1_000), sale("before", 2_000, monthsAgo = 2))
+        ActivityScenario.launch(AccountingExportActivity::class.java).use { scenario ->
+            ShadowLooper.idleMainLooper()
+            scenario.onActivity {
+                it.monthRow(1).performClick()
+                it.choose(R.id.quickbooks_button)
+            }
+            scenario.recreate()
+            ShadowLooper.idleMainLooper()
+            scenario.onActivity {
+                assertTrue(it.isShown(R.id.save_button))
+                assertEquals("Money received | £10.00", it.lines().first())
+                saveFile(it)
+            }
+            scenario.recreate()
+            ShadowLooper.idleMainLooper()
+            scenario.onActivity {
+                assertTrue(it.isShown(R.id.share_button))
+                assertTrue(share(it).getStringExtra(Intent.EXTRA_TEXT).orEmpty().contains("QuickBooks").not())
+            }
+        }
     }
 
     @Test
@@ -350,11 +497,10 @@ class AccountingExportActivityTest {
                 rawEntryUnit = "sat", enteredAmount = 500, amount = 500, bitcoinPrice = null,
                 formattedAmount = "500 sat",
             ),
-            sale("euros", 700).copy(
-                rawEntryUnit = "EUR", bitcoinPriceCurrency = "EUR", formattedAmount = "€7.00",
-            ),
+            sale("euros", 700, currency = "EUR").copy(formattedAmount = "€7.00"),
+            sale("another month", 0, monthsAgo = 2).copy(bitcoinPrice = null, amount = 9),
         )
-        val intent = LeftOutSalesActivity.intent(context, lastMonthDays(), null)
+        val intent = LeftOutSalesActivity.intent(context, setOf(month(1)), null)
         ActivityScenario.launchActivityForResult<LeftOutSalesActivity>(intent).use { scenario ->
             ShadowLooper.idleMainLooper()
             scenario.onActivity { activity ->
@@ -369,7 +515,7 @@ class AccountingExportActivityTest {
                 }.map { it.toString() }.toList()
                 assertEquals(
                     listOf(
-                        "Enter by hand in Xero",
+                        "Enter by hand",
                         "Numo didn't save what they were worth in your currency.",
                         "500 sat",
                         "Export separately",
@@ -394,13 +540,25 @@ class AccountingExportActivityTest {
         }
     }
 
-    /** Taps Share on the sheet that follows saving, and returns what would be sent. */
-    private fun shareFromSheet(activity: AccountingExportActivity): Intent {
-        val sheet = activity.supportFragmentManager.fragments
-            .filterIsInstance<AccountingSavedSheet>().single()
-        sheet.requireView().findViewById<View>(R.id.share_button).performClick()
-        return shadowOf(activity).nextStartedActivity
-            .getParcelableExtra(Intent.EXTRA_INTENT) ?: error("Nothing shared")
+    @Test
+    fun `switching currency starts over with the months in it`() {
+        save(
+            sale("pounds", 1_000), sale("pounds too", 1_000),
+            sale("euros", 700, currency = "EUR"), sale("euros before", 300, monthsAgo = 2, currency = "EUR"),
+        )
+        open { activity ->
+            assertEquals("£20.00", activity.text(R.id.total))
+            activity.tap(R.id.left_out_link)
+            val request = shadowOf(activity).nextStartedActivityForResult
+            shadowOf(activity).receiveResult(
+                request.intent, Activity.RESULT_OK,
+                Intent().putExtra(LeftOutSalesActivity.RESULT_CURRENCY, "EUR"),
+            )
+            ShadowLooper.idleMainLooper()
+
+            assertEquals(listOf(true, true), activity.ticks())
+            assertEquals("€10.00", activity.text(R.id.total))
+        }
     }
 
     private companion object {

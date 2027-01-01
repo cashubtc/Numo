@@ -25,9 +25,9 @@ class JournalCsvWriter(
                 ?.let { MappingField.TaxRate(it.vatRate) } ?: MappingField.NoTaxRate
             // Rows without a narration and date belong to the journal above them
             listOf(
-                if (index == 0) "Numo ${entry.firstDay.iso} to ${entry.lastDay.iso}" else "",
+                if (index == 0) "Numo ${entry.month.firstDay.iso} to ${entry.month.lastDay.iso}" else "",
                 // Year first reads the same in every country's Xero. Days and months don't.
-                if (index == 0) entry.lastDay.iso else "",
+                if (index == 0) entry.month.lastDay.iso else "",
                 describe(account),
                 accountOf(account),
                 requireNotNull(mapping[taxRate]) { "No tax rate for $taxRate" },
@@ -37,9 +37,9 @@ class JournalCsvWriter(
 
     private fun quickBooksRows(entry: JournalEntry): List<List<String>> = entry.lines.map { line ->
         listOf(
-            // The same period always gets the same number, so QuickBooks can warn about a repeat
-            "NUMO-" + entry.lastDay.iso.replace("-", ""),
-            mapping.dateFormat.format(entry.lastDay),
+            // The same month always gets the same number, so QuickBooks can warn about a repeat
+            "NUMO-" + entry.month.lastDay.iso.replace("-", ""),
+            mapping.dateFormat.format(entry.month.lastDay),
             accountOf(line.account),
             describe(line.account),
             if (line.amount > 0) money(line.amount, entry.currency) else "",

@@ -19,22 +19,22 @@ class JournalCsvWriterTest {
         currency = "GBP",
         entries = listOf(
             JournalEntry(
-                LedgerDay(2026, 3, 1), LedgerDay(2026, 3, 31), "GBP",
+                LedgerMonth(2026, 3), "GBP",
                 listOf(
                     LedgerLine(BitcoinReceived, 1_207), LedgerLine(CardClearing, 600),
                     LedgerLine(Sales(20), -1_000), LedgerLine(SalesWithoutVatDetails, -500),
                     LedgerLine(OutputVat(20), -200), LedgerLine(Tips, -100),
                     LedgerLine(Rounding, -7),
                 ),
+                saleCount = 2,
             ),
             JournalEntry(
-                LedgerDay(2026, 4, 1), LedgerDay(2026, 4, 5), "GBP",
+                LedgerMonth(2026, 4), "GBP",
                 listOf(LedgerLine(BitcoinReceived, 500), LedgerLine(SalesWithoutVatDetails, -500)),
+                saleCount = 1,
             ),
         ),
-        saleCount = 3,
         leftOut = emptyList(),
-        currencies = listOf("GBP"),
     )
 
     private val accounts = mapOf(
@@ -48,7 +48,7 @@ class JournalCsvWriterTest {
         program: AccountingProgram,
         values: Map<String, String> = accounts,
         dates: FileDateFormat = FileDateFormat.DAY_FIRST,
-    ) = AccountMapping(program, dates, values)
+    ) = AccountMapping(program, dates) { values[it.key] }
 
     private fun rows(mapping: AccountMapping, ledger: Ledger = this.ledger) =
         JournalCsvWriter(mapping) { "line" }.rows(ledger)
@@ -67,8 +67,8 @@ class JournalCsvWriterTest {
         )
         assertEquals(listOf("", "", "line", "200", "20% (VAT on Income)", "-10.00"), rows[3])
         // Six lines for March, as Xero posts the VAT itself; then the next journal starts
-        assertEquals("Numo 2026-04-01 to 2026-04-05", rows[7][0])
-        assertEquals("2026-04-05", rows[7][1])
+        assertEquals("Numo 2026-04-01 to 2026-04-30", rows[7][0])
+        assertEquals("2026-04-30", rows[7][1])
         assertEquals(9, rows.size)
     }
 
@@ -82,11 +82,12 @@ class JournalCsvWriterTest {
             for (gross in 1L..2_500L) {
                 val vat = Math.round(gross * rate / (100.0 + rate))
                 val entry = JournalEntry(
-                    LedgerDay(2026, 3, 1), LedgerDay(2026, 3, 31), "GBP",
+                    LedgerMonth(2026, 3), "GBP",
                     listOf(
                         LedgerLine(BitcoinReceived, gross), LedgerLine(Sales(rate), vat - gross),
                         LedgerLine(OutputVat(rate), -vat),
                     ),
+                    saleCount = 1,
                 )
                 val lines = AccountingProgram.XERO.linesFor(entry)
                 val inBooks = lines.fold(BigDecimal.ZERO) { sum, line ->
@@ -105,11 +106,12 @@ class JournalCsvWriterTest {
     @Test
     fun `Xero needs a rounding account when a price can't be split into whole pennies`() {
         val entry = JournalEntry(
-            LedgerDay(2026, 3, 1), LedgerDay(2026, 3, 31), "GBP",
+            LedgerMonth(2026, 3), "GBP",
             listOf(
                 LedgerLine(BitcoinReceived, 1_005), LedgerLine(Sales(20), -837),
                 LedgerLine(OutputVat(20), -168),
             ),
+            saleCount = 1,
         )
         val sale = ledger.copy(entries = listOf(entry))
         val withoutRounding = accounts - "account_rounding"
@@ -144,7 +146,7 @@ class JournalCsvWriterTest {
     fun `Xero dates are the same whichever order was chosen`() {
         val mapping = mapping(AccountingProgram.XERO, dates = FileDateFormat.MONTH_FIRST)
 
-        assertEquals("2026-04-05", rows(mapping)[7][1])
+        assertEquals("2026-04-30", rows(mapping)[7][1])
     }
 
     @Test
@@ -166,8 +168,9 @@ class JournalCsvWriterTest {
         val yen = ledger.copy(
             entries = listOf(
                 JournalEntry(
-                    LedgerDay(2026, 3, 1), LedgerDay(2026, 3, 31), "JPY",
+                    LedgerMonth(2026, 3), "JPY",
                     listOf(LedgerLine(BitcoinReceived, 10_900), LedgerLine(Tips, -10_900)),
+                    saleCount = 1,
                 ),
             ),
         )

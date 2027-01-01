@@ -14,7 +14,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.electricdreams.numo.R
 import com.electricdreams.numo.core.accounting.LedgerBuilder
 import com.electricdreams.numo.core.accounting.LeftOutReason
-import com.electricdreams.numo.core.accounting.LedgerDay
+import com.electricdreams.numo.core.accounting.LedgerMonth
 import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
 import com.electricdreams.numo.core.model.Amount
 import com.electricdreams.numo.databinding.ActivityLeftOutSalesBinding
@@ -51,9 +51,10 @@ class LeftOutSalesActivity : AppCompatActivity() {
     // Again on the way back from a sale, which can be deleted there
     override fun onStart() {
         super.onStart()
-        val days = intent.extras?.getDays() ?: return finish()
+        val months = intent.getStringArrayListExtra(EXTRA_MONTHS).orEmpty()
+            .mapNotNullTo(mutableSetOf(), LedgerMonth::parse)
         lifecycleScope.launch {
-            val rows = withContext(AccountingExportActivity.ioDispatcher) { rows(days) }
+            val rows = withContext(AccountingExportActivity.ioDispatcher) { rows(months) }
             val count = rows.count { it is Row.Sale }
             if (count == 0) return@launch finish()
             binding.topBar.setTitle(
@@ -65,13 +66,13 @@ class LeftOutSalesActivity : AppCompatActivity() {
         }
     }
 
-    private fun rows(days: ClosedRange<LedgerDay>): List<Row> {
+    private fun rows(months: Set<LedgerMonth>): List<Row> {
         val sales = PaymentsHistoryActivity.getPaymentHistory(applicationContext)
         val byId = sales.associateBy { it.id }
         val timeFormat = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
         // Newest first, like Activity
-        val leftOut = LedgerBuilder.build(sales, days, intent.getStringExtra(EXTRA_CURRENCY))
-            .leftOut.reversed()
+        val leftOut = LedgerBuilder.build(sales, intent.getStringExtra(EXTRA_CURRENCY))
+            .only(months).leftOut.reversed()
         fun saleRows(ids: List<String>) = ids.mapNotNull(byId::get).map {
             Row.Sale(it, timeFormat.format(Date(it.date.time)), amountOf(it))
         }
@@ -79,8 +80,7 @@ class LeftOutSalesActivity : AppCompatActivity() {
         val (separately, byHand) = leftOut.partition { it.reason == LeftOutReason.OTHER_CURRENCY }
         return buildList {
             if (byHand.isNotEmpty()) {
-                val program = AccountingSettings(this@LeftOutSalesActivity).program.displayName
-                add(Row.Heading(getString(R.string.accounting_left_out_by_hand, program)))
+                add(Row.Heading(getString(R.string.accounting_left_out_by_hand)))
                 byHand.groupBy { reasonText(it.reason) }.forEach { (reason, group) ->
                     add(Row.Reason(getString(reason)))
                     addAll(saleRows(group.map { it.id }))
@@ -167,10 +167,11 @@ class LeftOutSalesActivity : AppCompatActivity() {
         /** The currency the merchant chose to export instead */
         const val RESULT_CURRENCY = "currency"
         private const val EXTRA_CURRENCY = "currency"
+        private const val EXTRA_MONTHS = "months"
 
-        fun intent(context: Context, days: ClosedRange<LedgerDay>, currency: String?): Intent =
+        fun intent(context: Context, months: Set<LedgerMonth>, currency: String?): Intent =
             Intent(context, LeftOutSalesActivity::class.java)
-                .putExtras(Bundle().apply { putDays(days) })
+                .putStringArrayListExtra(EXTRA_MONTHS, months.mapTo(ArrayList()) { it.iso })
                 .putExtra(EXTRA_CURRENCY, currency)
     }
 }

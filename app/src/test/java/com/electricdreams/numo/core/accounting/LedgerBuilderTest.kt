@@ -21,7 +21,6 @@ import org.junit.Test
 class LedgerBuilderTest {
 
     private val london: TimeZone = TimeZone.getTimeZone("Europe/London")
-    private val march = LedgerDay(2026, 3, 1)..LedgerDay(2026, 3, 31)
 
     /** 50,000.00 for one bitcoin makes 1,000 sats worth 0.50 */
     private val price = 50_000.0
@@ -88,7 +87,7 @@ class LedgerBuilderTest {
         )
 
     private fun build(vararg sales: PaymentHistoryEntry, currency: String? = null) =
-        LedgerBuilder.build(sales.toList(), march, currency, london)
+        LedgerBuilder.build(sales.toList(), currency, london)
 
     private fun Ledger.lines(): Map<LedgerAccount, Long> =
         entries.single().lines.associate { it.account to it.amount }
@@ -251,7 +250,6 @@ class LedgerBuilderTest {
 
         val pounds = build(*sales)
         assertEquals("GBP", pounds.currency)
-        assertEquals(listOf("GBP", "EUR"), pounds.currencies)
         assertEquals(2_000L, pounds.totalOf(BitcoinReceived))
         assertEquals("EUR", pounds.leftOut.single().currency)
 
@@ -261,45 +259,48 @@ class LedgerBuilderTest {
     }
 
     @Test
-    fun `days follow the shop's clock, also when the clocks change`() {
-        // London moves from UTC to UTC+1 on 29 March 2026, so that day lasts 23 hours
-        val sales = listOf(
-            fiatSale("saturday", 1, at = "2026-03-28 23:59"),
-            fiatSale("sunday start", 10, at = "2026-03-29 00:00"),
-            fiatSale("sunday end", 100, at = "2026-03-29 22:59"),
-            fiatSale("monday", 1_000, at = "2026-03-29 23:00"),
-        )
-        fun soldOn(day: Int): Long = LedgerDay(2026, 3, day)
-            .let { LedgerBuilder.build(sales, it..it, null, london) }.totalReceived
-
-        assertEquals(1L, soldOn(28))
-        assertEquals(110L, soldOn(29))
-        assertEquals(1_000L, soldOn(30))
-    }
-
-    @Test
-    fun `each month is one journal, dated on the last day asked for`() {
+    fun `each month is one journal, on the shop's clock`() {
         val ledger = LedgerBuilder.build(
             listOf(
-                fiatSale("january", 1, at = "2026-01-20 12:00"),
-                fiatSale("february", 10, at = "2026-02-03 12:00"),
-                fiatSale("february too", 100, at = "2026-02-28 23:59"),
-                // Already April in London
+                // Newest first, as the history is saved. London is an hour ahead from 29 March.
                 fiatSale("april", 1_000, at = "2026-03-31 23:00"),
+                fiatSale("march", 100, at = "2026-03-31 22:59"),
+                fiatSale("february", 10, at = "2026-02-28 23:59"),
+                fiatSale("february too", 1, at = "2026-02-03 12:00"),
             ),
-            LedgerDay(2026, 1, 15)..LedgerDay(2026, 4, 10), null, london,
+            null, london,
         )
 
         assertEquals(
-            listOf(
-                Triple("2026-01-15", "2026-01-31", 1L),
-                Triple("2026-02-01", "2026-02-28", 110L),
-                Triple("2026-04-01", "2026-04-10", 1_000L),
-            ),
-            ledger.entries.map {
-                Triple(it.firstDay.iso, it.lastDay.iso, it.amountOf(BitcoinReceived))
-            },
+            listOf("2026-02" to 11L, "2026-03" to 100L, "2026-04" to 1_000L),
+            ledger.entries.map { it.month.iso to it.totalReceived },
         )
+        assertEquals(listOf(2, 1, 1), ledger.entries.map { it.saleCount })
+    }
+
+    @Test
+    fun `chosen months keep their own sales and the ones left out of them`() {
+        val ledger = build(
+            fiatSale("february", 1, at = "2026-02-10 12:00"),
+            fiatSale("march", 10),
+            satsSale("no price", 1_000).copy(bitcoinPrice = null),
+            satsSale("no price in april", 1_000).copy(bitcoinPrice = null, date = utc("2026-04-10 12:00")),
+        )
+
+        assertEquals(listOf("2026-04", "2026-03", "2026-02"), ledger.months.map { it.iso })
+        val march = ledger.only(setOf(LedgerMonth(2026, 3)))
+        assertEquals(10L, march.totalReceived)
+        assertEquals(setOf("no price"), march.reasons().keys)
+        assertEquals("GBP", march.currency)
+    }
+
+    @Test
+    fun `months know their days, and read back`() {
+        assertEquals("2028-02-29", LedgerMonth(2028, 2).lastDay.iso)
+        assertEquals(LedgerMonth(2027, 1), LedgerMonth(2026, 12).next)
+        assertEquals(LedgerMonth(2026, 12), LedgerMonth.parse("2026-12"))
+        assertEquals(null, LedgerMonth.parse("2026-12-01"))
+        assertEquals(null, LedgerMonth.parse(""))
     }
 
     @Test

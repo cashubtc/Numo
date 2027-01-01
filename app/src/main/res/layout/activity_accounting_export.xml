@@ -10,151 +10,95 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <com.electricdreams.numo.ui.components.NumoTopBar
-            android:id="@+id/top_bar"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="64dp"
-            app:topBarSettingsStyle="true"
-            app:topBarTitle="@string/accounting_export_title" />
+            android:layout_height="64dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/space_xs"
+            android:paddingEnd="@dimen/space_xl">
 
-        <ScrollView
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:clipToPadding="false">
+            <ImageButton
+                android:id="@+id/close_button"
+                android:layout_width="@dimen/icon_size_large"
+                android:layout_height="@dimen/icon_size_large"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/common_close"
+                android:padding="@dimen/space_m"
+                android:src="@drawable/ic_close"
+                app:tint="@color/color_text_primary" />
 
             <LinearLayout
-                android:id="@+id/content"
-                android:layout_width="match_parent"
+                android:id="@+id/progress"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingHorizontal="@dimen/settings_page_margin"
-                android:paddingBottom="@dimen/space_l"
-                android:visibility="invisible">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/period_button"
-                        style="@style/Widget.Numo.Button.FilterPill"
-                        android:layout_width="wrap_content"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="@dimen/space_s"
-                        android:insetTop="6dp"
-                        android:insetBottom="6dp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/currency_button"
-                        style="@style/Widget.Numo.Button.FilterPill"
-                        android:layout_width="wrap_content"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="@dimen/space_s"
-                        android:insetTop="6dp"
-                        android:insetBottom="6dp" />
-
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/total"
-                    style="@style/Text.DisplayXL"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_l"
-                    android:fontFeatureSettings="tnum" />
-
-                <TextView
-                    android:id="@+id/sale_count"
-                    style="@style/Text.Body"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_2xs"
-                    android:textColor="@color/color_text_secondary" />
-
-                <!-- 48dp to tap, but no taller than its text to look at -->
-                <TextView
-                    android:id="@+id/left_out_link"
-                    style="@style/Text.Body"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="-11dp"
-                    android:layout_marginBottom="-13dp"
-                    android:paddingVertical="13dp"
-                    android:textColor="@color/color_text_primary" />
-
-                <Space
-                    android:layout_width="match_parent"
-                    android:layout_height="@dimen/space_l" />
-
-                <include
-                    android:id="@+id/bitcoin_line"
-                    layout="@layout/component_accounting_amount" />
-
-                <include
-                    android:id="@+id/card_line"
-                    layout="@layout/component_accounting_amount" />
+                android:layout_marginStart="@dimen/space_s"
+                android:layout_weight="1"
+                android:focusable="true"
+                android:orientation="horizontal">
 
                 <View
-                    android:id="@+id/in_total_rule"
-                    android:layout_width="match_parent"
-                    android:layout_height="@dimen/divider_height_thick"
-                    android:layout_marginVertical="@dimen/space_s"
-                    android:background="@color/color_divider" />
-
-                <include
-                    android:id="@+id/vat_line"
-                    layout="@layout/component_accounting_amount" />
-
-                <include
-                    android:id="@+id/tips_line"
-                    layout="@layout/component_accounting_amount" />
+                    android:id="@+id/progress_1"
+                    android:layout_width="0dp"
+                    android:layout_height="4dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_accounting_progress" />
 
                 <View
-                    android:id="@+id/program_rule"
-                    android:layout_width="match_parent"
-                    android:layout_height="@dimen/divider_height_thick"
-                    android:layout_marginVertical="@dimen/space_s"
-                    android:background="@color/color_divider" />
+                    android:id="@+id/progress_2"
+                    android:layout_width="0dp"
+                    android:layout_height="4dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_accounting_progress" />
 
-                <com.electricdreams.numo.ui.components.SettingsRowView
-                    android:id="@+id/program_row"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:minHeight="@dimen/settings_row_height" />
+                <View
+                    android:id="@+id/progress_3"
+                    android:layout_width="0dp"
+                    android:layout_height="4dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_accounting_progress" />
+
+                <View
+                    android:id="@+id/progress_4"
+                    android:layout_width="0dp"
+                    android:layout_height="4dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_accounting_progress" />
 
             </LinearLayout>
 
-        </ScrollView>
-
-        <LinearLayout
-            android:id="@+id/footer"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingHorizontal="@dimen/settings_page_margin"
-            android:paddingTop="@dimen/space_s"
-            android:paddingBottom="@dimen/space_l"
-            android:visibility="invisible">
-
-            <TextView
-                android:id="@+id/note"
-                style="@style/Text.Body"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="@dimen/space_m"
-                android:textColor="@color/color_text_secondary" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/save_button"
-                style="@style/Widget.Button.Primary.Green"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/accounting_save" />
-
         </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/steps"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <include
+                android:id="@+id/months_step"
+                layout="@layout/step_accounting_months"
+                android:visibility="gone" />
+
+            <include
+                android:id="@+id/program_step"
+                layout="@layout/step_accounting_program"
+                android:visibility="gone" />
+
+            <include
+                android:id="@+id/file_step"
+                layout="@layout/step_accounting_file"
+                android:visibility="gone" />
+
+            <include
+                android:id="@+id/finish_step"
+                layout="@layout/step_accounting_finish"
+                android:visibility="gone" />
+
+        </FrameLayout>
 
     </LinearLayout>
 

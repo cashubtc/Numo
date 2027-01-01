@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <View
+        android:id="@+id/rule"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/divider_height_thick"
+        android:background="@color/color_divider" />
+
+    <LinearLayout
+        android:id="@+id/row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_row_ripple"
+        android:gravity="center_vertical"
+        android:minHeight="@dimen/settings_row_height"
+        android:orientation="horizontal"
+        android:paddingVertical="6dp"
+        android:screenReaderFocusable="true">
+
+        <!-- The row is what gets tapped and read aloud -->
+        <com.google.android.material.checkbox.MaterialCheckBox
+            android:id="@+id/check"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-7dp"
+            android:layout_marginEnd="@dimen/space_s"
+            android:clickable="false"
+            android:focusable="false"
+            android:importantForAccessibility="no"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            app:buttonIconTint="@color/color_bg_white"
+            app:buttonTint="@color/accounting_checkbox" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/title"
+                style="@style/Text.RowTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/color_text_primary" />
+
+            <TextView
+                android:id="@+id/caption"
+                style="@style/Text.SettingsCaption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/color_text_secondary" />
+
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/amount"
+            style="@style/Text.Body"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_l"
+            android:fontFeatureSettings="tnum"
+            android:textColor="@color/color_text_primary" />
+
+    </LinearLayout>
+
+</LinearLayout>

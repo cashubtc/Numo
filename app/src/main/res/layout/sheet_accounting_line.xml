@@ -22,12 +22,12 @@
             app:tint="@color/color_text_secondary" />
 
         <TextView
+            android:id="@+id/title"
             style="@style/Text.Title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
-            android:accessibilityHeading="true"
-            android:text="@string/accounting_saved" />
+            android:accessibilityHeading="true" />
 
     </FrameLayout>
 
@@ -46,28 +46,31 @@
             android:orientation="vertical"
             android:padding="@dimen/margin_screen_horizontal">
 
-            <LinearLayout
-                android:id="@+id/steps"
+            <TextView
+                android:id="@+id/help"
+                style="@style/Text.SheetBody"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                android:layout_marginBottom="@dimen/space_l" />
+
+            <include
+                android:id="@+id/first"
+                layout="@layout/item_accounting_field" />
+
+            <include
+                android:id="@+id/second"
+                layout="@layout/item_accounting_field"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_m" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/share_button"
+                android:id="@+id/done_button"
                 style="@style/Widget.Button.Primary.Green"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_s"
-                android:text="@string/accounting_share" />
-
-            <TextView
-                style="@style/Text.SettingsCaption"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_s"
-                android:gravity="center"
-                android:text="@string/accounting_share_steps"
-                android:textColor="@color/color_text_secondary" />
+                android:layout_marginTop="@dimen/space_l"
+                android:text="@string/accounting_done" />
 
         </LinearLayout>
 

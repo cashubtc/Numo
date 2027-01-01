@@ -64,7 +64,7 @@ enum class FileDateFormat(val key: String) {
     }
 }
 
-/** One thing the merchant fills in: an account, or the name of a tax rate in Xero. */
+/** What a line needs in the program's file: an account, or the name of a tax rate in Xero. */
 sealed interface MappingField {
     val key: String
 
@@ -90,56 +90,27 @@ sealed interface MappingField {
     }
 }
 
-/** What the merchant filled in for one program. Numo never guesses an account. */
+/** Which account and tax rate each part of a sale goes to in one program. */
 class AccountMapping(
     val program: AccountingProgram,
     val dateFormat: FileDateFormat,
-    private val values: Map<String, String>,
+    private val value: (MappingField) -> String?,
 ) {
-    operator fun get(field: MappingField): String? =
-        values[field.key]?.trim()?.takeIf { it.isNotEmpty() }
+    operator fun get(field: MappingField): String? = value(field)?.trim()?.takeIf { it.isNotEmpty() }
 
     fun account(account: LedgerAccount): String? = get(MappingField.Account(account))
 
-    /** Everything that has to be filled in before [ledger] can be written. */
-    fun neededFor(ledger: Ledger): Set<MappingField> = ledger.entries
+    /** What a line for [account] has to have in this program's file. */
+    fun fieldsFor(account: LedgerAccount): List<MappingField> = when {
+        program == AccountingProgram.QUICKBOOKS -> listOf(MappingField.Account(account))
+        account is LedgerAccount.Sales ->
+            listOf(MappingField.Account(account), MappingField.TaxRate(account.vatRate))
+        else -> listOf(MappingField.Account(account), MappingField.NoTaxRate)
+    }
+
+    /** What is still empty and has to be filled in before [ledger] can be written. */
+    fun missingFor(ledger: Ledger): Set<MappingField> = ledger.entries
         .flatMap(program::linesFor)
-        .flatMapTo(linkedSetOf()) { fieldsFor(it.account) }
-
-    /** What is still empty of [neededFor]. */
-    fun missingFor(ledger: Ledger): Set<MappingField> =
-        neededFor(ledger).filterTo(linkedSetOf()) { get(it) == null }
-
-    private fun fieldsFor(account: LedgerAccount): List<MappingField> = when (program) {
-        AccountingProgram.QUICKBOOKS -> listOf(MappingField.Account(account))
-        AccountingProgram.XERO -> when (account) {
-            is LedgerAccount.Sales ->
-                listOf(MappingField.Account(account), MappingField.TaxRate(account.vatRate))
-            is LedgerAccount.OutputVat -> emptyList()
-            else -> listOf(MappingField.Account(account), MappingField.NoTaxRate)
-        }
-    }
-
-    companion object {
-        /** Everything to fill in for [program], for a shop that charges [vatRates]. */
-        fun allFields(program: AccountingProgram, vatRates: List<Int>): List<MappingField> =
-            buildList {
-                add(MappingField.Account(LedgerAccount.BitcoinReceived))
-                add(MappingField.Account(LedgerAccount.CardClearing))
-                add(MappingField.Account(LedgerAccount.SalesWithoutVatDetails))
-                add(MappingField.Account(LedgerAccount.Tips))
-                add(MappingField.Account(LedgerAccount.Rounding))
-                if (program == AccountingProgram.XERO) add(MappingField.NoTaxRate)
-                vatRates.forEach { rate ->
-                    add(MappingField.Account(LedgerAccount.Sales(rate)))
-                    add(
-                        if (program == AccountingProgram.XERO) {
-                            MappingField.TaxRate(rate)
-                        } else {
-                            MappingField.Account(LedgerAccount.OutputVat(rate))
-                        }
-                    )
-                }
-            }
-    }
+        .flatMap { fieldsFor(it.account) }
+        .filterTo(linkedSetOf()) { get(it) == null }
 }

@@ -5,34 +5,40 @@ import java.util.GregorianCalendar
 import java.util.Locale
 import java.util.TimeZone
 
-/** A calendar day on the merchant's clock. */
-data class LedgerDay(val year: Int, val month: Int, val day: Int) : Comparable<LedgerDay> {
+data class LedgerDay(val year: Int, val month: Int, val day: Int) {
 
     /** For example 2026-12-31 */
     val iso: String get() = String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
+}
 
-    override fun compareTo(other: LedgerDay): Int =
-        compareValuesBy(this, other, { it.year }, { it.month }, { it.day })
+/** A calendar month on the merchant's clock. */
+data class LedgerMonth(val year: Int, val month: Int) : Comparable<LedgerMonth> {
 
-    /** The last day of this day's month */
-    fun endOfMonth(): LedgerDay = GregorianCalendar(year, month - 1, 1).let {
-        copy(day = it.getActualMaximum(Calendar.DAY_OF_MONTH))
-    }
+    /** For example 2026-12 */
+    val iso: String get() = String.format(Locale.US, "%04d-%02d", year, month)
+
+    val firstDay: LedgerDay get() = LedgerDay(year, month, 1)
+
+    val lastDay: LedgerDay
+        get() = GregorianCalendar(year, month - 1, 1)
+            .let { LedgerDay(year, month, it.getActualMaximum(Calendar.DAY_OF_MONTH)) }
+
+    val next: LedgerMonth
+        get() = if (month == 12) LedgerMonth(year + 1, 1) else LedgerMonth(year, month + 1)
+
+    override fun compareTo(other: LedgerMonth): Int =
+        compareValuesBy(this, other, { it.year }, { it.month })
 
     companion object {
         /** Reads [iso] back; null for anything else. */
-        fun parse(iso: String): LedgerDay? {
+        fun parse(iso: String): LedgerMonth? {
             val parts = iso.split("-").map { it.toIntOrNull() ?: return null }
-            return if (parts.size == 3) LedgerDay(parts[0], parts[1], parts[2]) else null
+            return if (parts.size == 2) LedgerMonth(parts[0], parts[1]) else null
         }
 
-        fun of(millis: Long, timeZone: TimeZone = TimeZone.getDefault()): LedgerDay {
+        fun of(millis: Long, timeZone: TimeZone = TimeZone.getDefault()): LedgerMonth {
             val calendar = Calendar.getInstance(timeZone).apply { timeInMillis = millis }
-            return LedgerDay(
-                calendar.get(Calendar.YEAR),
-                calendar.get(Calendar.MONTH) + 1,
-                calendar.get(Calendar.DAY_OF_MONTH),
-            )
+            return LedgerMonth(calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH) + 1)
         }
     }
 }
@@ -57,24 +63,26 @@ sealed interface LedgerAccount {
 data class LedgerLine(val account: LedgerAccount, val amount: Long)
 
 /**
- * Everything sold in one calendar month, or the part of it that was asked for, in one currency.
- * One journal a month keeps the work in the accounting program to one draft: each has to be checked
- * by hand there. The lines always add up to zero.
+ * Everything sold in one calendar month, in one currency. One journal a month keeps the work in the
+ * accounting program to one draft: each has to be checked by hand there. The lines always add up to zero.
  */
 data class JournalEntry(
-    val firstDay: LedgerDay,
-    /** Also the date of the journal */
-    val lastDay: LedgerDay,
+    val month: LedgerMonth,
     val currency: String,
     val lines: List<LedgerLine>,
+    val saleCount: Int,
 ) {
 
     init {
-        check(lines.sumOf { it.amount } == 0L) { "Journal for ${lastDay.iso} doesn't balance" }
+        check(lines.sumOf { it.amount } == 0L) { "Journal for ${month.iso} doesn't balance" }
     }
 
     fun amountOf(account: LedgerAccount): Long =
         lines.filter { it.account == account }.sumOf { it.amount }
+
+    /** Everything customers paid, tips and VAT included */
+    val totalReceived: Long
+        get() = amountOf(LedgerAccount.BitcoinReceived) + amountOf(LedgerAccount.CardClearing)
 }
 
 /** Why a paid sale can't be booked. */
@@ -103,29 +111,31 @@ enum class LeftOutReason {
 
 data class LeftOutSale(
     val id: String,
+    val month: LedgerMonth,
     val millis: Long,
     val reason: LeftOutReason,
     /** Set for [LeftOutReason.OTHER_CURRENCY] */
     val currency: String? = null,
 )
 
-/** The books for a period: one journal per month, and every paid sale that isn't in them. */
+/** The books in one currency: a journal per month, and every paid sale that isn't in them. */
 data class Ledger(
     val currency: String?,
     val entries: List<JournalEntry>,
-    val saleCount: Int,
     val leftOut: List<LeftOutSale>,
-    /** Every currency with sales that can be booked in the period */
-    val currencies: List<String>,
 ) {
+    /** Every month with paid sales, the latest first */
+    val months: List<LedgerMonth>
+        get() = (entries.map { it.month } + leftOut.map { it.month }).distinct().sortedDescending()
+
+    val saleCount: Int get() = entries.sumOf { it.saleCount }
+
+    fun only(months: Set<LedgerMonth>): Ledger = copy(
+        entries = entries.filter { it.month in months },
+        leftOut = leftOut.filter { it.month in months },
+    )
+
     fun totalOf(account: LedgerAccount): Long = entries.sumOf { it.amountOf(account) }
 
-    /** Everything customers paid, tips and VAT included */
-    val totalReceived: Long
-        get() = totalOf(LedgerAccount.BitcoinReceived) + totalOf(LedgerAccount.CardClearing)
-
-    val totalVat: Long
-        get() = entries.sumOf { entry ->
-            entry.lines.filter { it.account is LedgerAccount.OutputVat }.sumOf { it.amount }
-        }
+    val totalReceived: Long get() = entries.sumOf { it.totalReceived }
 }
