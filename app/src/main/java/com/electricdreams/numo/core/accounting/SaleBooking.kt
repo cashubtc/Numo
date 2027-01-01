@@ -10,7 +10,11 @@ import java.math.RoundingMode
 import java.util.Locale
 import kotlin.math.abs
 
-/** One paid sale as ledger lines, or the reason it can't be booked. */
+/**
+ * One paid sale as ledger lines, or the reason it can't be booked. [LedgerAccount.Sales] still has
+ * its VAT here: [LedgerBuilder] takes it out of a whole month at once, because pennies rounded on
+ * every sale would add up.
+ */
 internal sealed interface SaleBooking {
     data class Booked(val currency: String, val lines: List<LedgerLine>) : SaleBooking
     data class LeftOut(val reason: LeftOutReason) : SaleBooking
@@ -96,30 +100,44 @@ internal sealed interface SaleBooking {
             }
 
             val (withVat, withoutVat) = fiatItems.partition { it.vatEnabled && it.vatRate > 0 }
-            val vatByRate = basket.getVatBreakdown()
-            val lines = withVat.groupBy { it.vatRate }.flatMap { (rate, items) ->
-                listOf(
-                    LedgerLine(LedgerAccount.Sales(rate), -items.sumOf { it.getNetTotalCents() }),
-                    LedgerLine(LedgerAccount.OutputVat(rate), -(vatByRate[rate] ?: 0L)),
-                )
-            }
-            val plain = withoutVat.sumOf { it.getNetTotalCents() }
-            val rest = value.beforeTip + lines.sumOf { it.amount } - plain
-
-            if (basket.getSatsItems().isNotEmpty()) {
-                // Fiat items have a fixed price, so items priced in sats made up the rest
-                if (rest < 0) return null
-                return lines + LedgerLine(LedgerAccount.SalesWithoutVatDetails, -(plain + rest))
-            }
-
+            val saved = fiatItems.sumOf { it.getGrossTotalCents() }
             // Checkout rounds the whole basket once, to a whole amount in currencies shown without
             // decimals. Its saved items round the price and the VAT of each piece down. Anything
             // beyond that isn't rounding.
             val basketRounding =
                 if (Amount.Currency.fromCode(value.currency).isZeroDecimal()) 100L else 1L
-            if (abs(rest) > 2L * basket.getTotalItemCount() + basketRounding) return null
-            return lines + LedgerLine(LedgerAccount.SalesWithoutVatDetails, -plain) +
-                LedgerLine(LedgerAccount.Rounding, -rest)
+            val mostRounding = 2L * basket.getTotalItemCount() + basketRounding
+
+            var inSats = 0L
+            if (basket.getSatsItems().isNotEmpty()) {
+                // A card can have been charged at a newer price than the basket's. Fiat items have
+                // a fixed price, so then the items priced in sats made up the rest.
+                inSats = basket.bitcoinPrice.usable()
+                    ?.let { toFiat(basket.getSatsDirectTotal(), it) }
+                    ?.takeIf { abs(value.beforeTip - saved - it) <= mostRounding }
+                    ?: (value.beforeTip - saved)
+                if (inSats < 0) return null
+            }
+            val rounding = value.beforeTip - saved - inSats
+            if (abs(rounding) > mostRounding) return null
+
+            val rates = withVat.groupBy { it.vatRate }
+            val plain = withoutVat.sumOf { it.getGrossTotalCents() } + inSats
+            if (rates.isEmpty()) {
+                return listOf(LedgerLine(LedgerAccount.SalesWithoutVatDetails, -(plain + rounding)))
+            }
+            // What the saved items lost was paid for them, VAT included. Every piece loses about as
+            // much whatever its price, so each rate gets its share by the number of pieces.
+            val pieces = withVat.sumOf { it.quantity }.toLong()
+            var counted = 0L
+            return rates.map { (rate, items) ->
+                val before = rounding * counted / pieces
+                counted += items.sumOf { it.quantity }
+                val share = rounding * counted / pieces - before
+                LedgerLine(
+                    LedgerAccount.Sales(rate), -(items.sumOf { it.getGrossTotalCents() } + share),
+                )
+            } + LedgerLine(LedgerAccount.SalesWithoutVatDetails, -plain)
         }
 
         private fun toFiat(sats: Long, price: Double): Long =

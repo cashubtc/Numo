@@ -1,7 +1,6 @@
 package com.electricdreams.numo.core.accounting
 
-import java.math.BigDecimal
-import java.math.RoundingMode
+import com.electricdreams.numo.core.accounting.LedgerBuilder.share
 
 /** The accounting programs Numo writes files for. [maxRows] is what one import accepts. */
 enum class AccountingProgram(val key: String, val displayName: String, val maxRows: Int) {
@@ -24,8 +23,8 @@ enum class AccountingProgram(val key: String, val displayName: String, val maxRo
                 is LedgerAccount.Sales -> {
                     val step = LedgerBuilder.smallestAmount(entry.currency)
                     val gross = line.amount + entry.amountOf(LedgerAccount.OutputVat(account.vatRate))
-                    val net = share(gross, 100, 100 + account.vatRate, step)
-                    vatAdded += share(net, account.vatRate, 100, step)
+                    val net = gross.share(100, 100 + account.vatRate, step)
+                    vatAdded += net.share(account.vatRate, 100, step)
                     line.copy(amount = net)
                 }
                 is LedgerAccount.OutputVat, LedgerAccount.Rounding -> null
@@ -35,12 +34,6 @@ enum class AccountingProgram(val key: String, val displayName: String, val maxRo
         val rounding = -(lines.sumOf { it.amount } + vatAdded)
         return if (rounding == 0L) lines else lines + LedgerLine(LedgerAccount.Rounding, rounding)
     }
-
-    /** [amount] * [part] / [whole], with halves rounded away from zero as Xero does. */
-    private fun share(amount: Long, part: Int, whole: Int, step: Long): Long =
-        BigDecimal.valueOf(amount).multiply(BigDecimal.valueOf(part.toLong()))
-            .divide(BigDecimal.valueOf(whole * step), 0, RoundingMode.HALF_UP)
-            .toLong() * step
 }
 
 /** The order of day and month in a QuickBooks file, which has to match the merchant's company. */

@@ -1,6 +1,8 @@
 package com.electricdreams.numo.core.accounting
 
 import com.electricdreams.numo.core.data.model.PaymentHistoryEntry
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.Currency
 import java.util.TimeZone
 
@@ -51,8 +53,16 @@ object LedgerBuilder {
     private fun journal(month: LedgerMonth, sales: List<BookedSale>): JournalEntry {
         val currency = sales.first().currency
         val step = smallestAmount(currency)
-        val totals = sales.flatMap { it.lines }.groupBy { it.account }
+        val paid = sales.flatMap { it.lines }.groupBy { it.account }
             .mapValues { (_, same) -> same.sumOf { it.amount }.roundTo(step) }
+        val totals = paid.flatMap { (account, amount) ->
+            if (account is LedgerAccount.Sales) {
+                val vat = amount.share(account.vatRate, 100 + account.vatRate, step)
+                listOf(account to amount - vat, LedgerAccount.OutputVat(account.vatRate) to vat)
+            } else {
+                listOf(account to amount)
+            }
+        }.toMap()
         // Rounding each line to what the currency can express can leave a difference
         val rounding = (totals[LedgerAccount.Rounding] ?: 0L) - totals.values.sum()
         val balanced = (totals + (LedgerAccount.Rounding to rounding))
@@ -67,6 +77,12 @@ object LedgerBuilder {
         val digits = runCatching { Currency.getInstance(currency).defaultFractionDigits }.getOrNull()
         return if (digits == 0) 100L else 1L
     }
+
+    /** This amount * [part] / [whole], with halves rounded away from zero as Xero does. */
+    internal fun Long.share(part: Int, whole: Int, step: Long): Long =
+        BigDecimal.valueOf(this).multiply(BigDecimal.valueOf(part.toLong()))
+            .divide(BigDecimal.valueOf(whole * step), 0, RoundingMode.HALF_UP)
+            .toLong() * step
 
     private fun Long.roundTo(step: Long): Long =
         if (step == 1L) this else Math.floorDiv(this + step / 2, step) * step

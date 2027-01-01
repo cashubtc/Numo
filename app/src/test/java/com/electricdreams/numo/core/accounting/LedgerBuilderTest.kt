@@ -172,15 +172,12 @@ class LedgerBuilderTest {
     }
 
     @Test
-    fun `cents lost by rounding each piece go to rounding`() {
+    fun `cents lost by rounding each piece are sales with VAT`() {
         // 10 pieces of 1.99 and 25% VAT cost 24.87 at checkout, and 24.80 piece by piece
         val sale = fiatSale("sale", 2_487, items = listOf(item(199, 25, quantity = 10)))
 
         assertEquals(
-            mapOf(
-                BitcoinReceived to 2_487L, Sales(25) to -1_990L, OutputVat(25) to -490L,
-                Rounding to -7L,
-            ),
+            mapOf(BitcoinReceived to 2_487L, Sales(25) to -1_990L, OutputVat(25) to -497L),
             build(sale).lines(),
         )
     }
