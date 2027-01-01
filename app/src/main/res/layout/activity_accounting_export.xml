@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.electricdreams.numo.ui.components.SettingsPageLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/space_xs"
+            android:paddingEnd="@dimen/space_xl">
+
+            <ImageButton
+                android:id="@+id/close_button"
+                android:layout_width="@dimen/icon_size_large"
+                android:layout_height="@dimen/icon_size_large"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/common_close"
+                android:padding="@dimen/space_m"
+                android:src="@drawable/ic_close"
+                app:tint="@color/color_text_primary" />
+
+            <LinearLayout
+                android:id="@+id/progress"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_s"
+                android:layout_weight="1"
+                android:focusable="true"
+                android:orientation="horizontal">
+
+                <View
+                    android:id="@+id/progress_1"
+                    android:layout_width="0dp"
+                    android:layout_height="4dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_accounting_progress" />
+
+                <View
+                    android:id="@+id/progress_2"
+                    android:layout_width="0dp"
+                    android:layout_height="4dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_accounting_progress" />
+
+                <View
+                    android:id="@+id/progress_3"
+                    android:layout_width="0dp"
+                    android:layout_height="4dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_accounting_progress" />
+
+                <View
+                    android:id="@+id/progress_4"
+                    android:layout_width="0dp"
+                    android:layout_height="4dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_accounting_progress" />
+
+            </LinearLayout>
+
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/steps"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <include
+                android:id="@+id/months_step"
+                layout="@layout/step_accounting_months"
+                android:visibility="gone" />
+
+            <include
+                android:id="@+id/program_step"
+                layout="@layout/step_accounting_program"
+                android:visibility="gone" />
+
+            <include
+                android:id="@+id/file_step"
+                layout="@layout/step_accounting_file"
+                android:visibility="gone" />
+
+            <include
+                android:id="@+id/finish_step"
+                layout="@layout/step_accounting_finish"
+                android:visibility="gone" />
+
+        </FrameLayout>
+
+    </LinearLayout>
+
+</com.electricdreams.numo.ui.components.SettingsPageLayout>

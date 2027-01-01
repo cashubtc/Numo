@@ -151,6 +151,22 @@
                 android:value=".ModernPOSActivity" />
         </activity>
 
+        <activity android:name="com.electricdreams.numo.feature.accounting.AccountingExportActivity"
+            android:exported="false"
+            android:label="@string/accounting_export_title"
+            android:theme="@style/Theme.Numo.Settings"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:parentActivityName=".feature.history.PaymentsHistoryActivity" />
+
+        <activity android:name="com.electricdreams.numo.feature.accounting.LeftOutSalesActivity"
+            android:exported="false"
+            android:label="@string/accounting_left_out_label"
+            android:theme="@style/Theme.Numo.Settings"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:parentActivityName=".feature.accounting.AccountingExportActivity" />
+
         <activity android:name="com.electricdreams.numo.feature.insights.InsightsActivity"
             android:exported="false"
             android:label="@string/insights_title"

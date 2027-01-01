@@ -5,4 +5,8 @@
         android:id="@+id/menu_export_activity"
         android:title="@string/history_menu_export_activity" />
 
+    <item
+        android:id="@+id/menu_export_accounting"
+        android:title="@string/accounting_export_title" />
+
 </menu>
