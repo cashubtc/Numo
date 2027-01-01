@@ -23,6 +23,7 @@
     <string name="accounting_step_xero_accounts_each">Open each draft and check that every line has an account.</string>
     <string name="accounting_step_xero_check">Check that the total is %1$s, then post it.</string>
     <string name="accounting_step_xero_post">Check these totals, then post the drafts.</string>
+    <string name="accounting_step_bank">When the money reaches your bank, match it to these accounts. Put the fee or price change on its own line.</string>
     <string name="accounting_step_quickbooks_import">Import the file as journal entries. Only do this once.</string>
     <string name="accounting_step_quickbooks_vat">Add the VAT codes in QuickBooks. The file can\'t include them, and without them your VAT return will miss this VAT.</string>
     <string name="accounting_share">Share file</string>

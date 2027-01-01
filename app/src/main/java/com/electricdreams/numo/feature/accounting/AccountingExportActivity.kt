@@ -529,7 +529,7 @@ class AccountingExportActivity : AppCompatActivity() {
 
     // region Step 4, what to do with it
 
-    /** [details] are accounts to add with their type, or months with their total. */
+    /** [details] are for example accounts to add with their type, or months with their total. */
     private class Todo(val text: String, val details: List<Pair<String, String>> = emptyList())
 
     private fun renderFinish(ledger: Ledger, currency: String) = with(binding.finishStep) {
@@ -558,6 +558,7 @@ class AccountingExportActivity : AppCompatActivity() {
                 entry.lines.any { it.account is LedgerAccount.OutputVat }
             }
             if (hasVat) add(Todo(getString(R.string.accounting_step_quickbooks_vat)))
+            add(bankTodo(ledger, currency))
             return@buildList
         }
         add(Todo(getString(R.string.accounting_step_xero_import)))
@@ -575,6 +576,21 @@ class AccountingExportActivity : AppCompatActivity() {
             add(Todo(getString(R.string.accounting_step_xero_accounts_each)))
             add(Todo(getString(R.string.accounting_step_xero_post), totals))
         }
+        add(bankTodo(ledger, currency))
+    }
+
+    /**
+     * The import leaves the money in accounts where it waits for the bank. Programs can't match it
+     * by themselves, as a payout has its fee taken off and sold bitcoin has another price.
+     */
+    private fun bankTodo(ledger: Ledger, currency: String): Todo {
+        val mapping = settings.mapping(program, currency)
+        return Todo(
+            getString(R.string.accounting_step_bank),
+            listOf(LedgerAccount.CardClearing, LedgerAccount.BitcoinReceived)
+                .filter { ledger.totalOf(it) != 0L }
+                .map { lineName(it) to mapping.account(it).orEmpty() },
+        )
     }
 
     /** Numo's own accounts in the file, with their type. One the merchant chose exists already. */

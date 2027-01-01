@@ -21,6 +21,7 @@
     <string name="accounting_step_xero_accounts_each">各下書きを開き、すべての行に科目があることを確認します。</string>
     <string name="accounting_step_xero_check">合計が %1$s であることを確認し、転記します。</string>
     <string name="accounting_step_xero_post">これらの合計を確認し、下書きを転記します。</string>
+    <string name="accounting_step_bank">入金があったら、これらの科目と照合します。手数料や価格の変動は別の行に入力してください。</string>
     <string name="accounting_step_quickbooks_import">ファイルを仕訳としてインポートします。一度だけ行ってください。</string>
     <string name="accounting_step_quickbooks_vat">QuickBooks で税コードを追加します。ファイルには含められないため、追加しないとこの税額が申告から漏れます。</string>
     <string name="accounting_share">ファイルを共有</string>

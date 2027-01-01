@@ -25,6 +25,7 @@
     <string name="accounting_step_xero_accounts_each">Abre cada borrador y comprueba que cada línea tiene una cuenta.</string>
     <string name="accounting_step_xero_check">Comprueba que el total es %1$s y contabilízalo.</string>
     <string name="accounting_step_xero_post">Comprueba estos totales y contabiliza los borradores.</string>
+    <string name="accounting_step_bank">Cuando el dinero llegue a tu banco, concílialo con estas cuentas. Pon la comisión o el cambio de precio en una línea aparte.</string>
     <string name="accounting_step_quickbooks_import">Importa el archivo como asientos contables. Hazlo una sola vez.</string>
     <string name="accounting_step_quickbooks_vat">Añade los códigos de IVA en QuickBooks. El archivo no puede incluirlos y, sin ellos, este IVA faltará en tu declaración.</string>
     <string name="accounting_share">Compartir archivo</string>

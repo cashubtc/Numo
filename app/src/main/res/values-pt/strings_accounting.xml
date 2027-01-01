@@ -25,6 +25,7 @@
     <string name="accounting_step_xero_accounts_each">Abra cada rascunho e confira se cada linha tem uma conta.</string>
     <string name="accounting_step_xero_check">Confira se o total é %1$s e faça o lançamento.</string>
     <string name="accounting_step_xero_post">Confira estes totais e lance os rascunhos.</string>
+    <string name="accounting_step_bank">Quando o dinheiro chegar ao seu banco, concilie-o com estas contas. Coloque a taxa ou a variação de preço em uma linha separada.</string>
     <string name="accounting_step_quickbooks_import">Importe o arquivo como lançamentos contábeis. Faça isso apenas uma vez.</string>
     <string name="accounting_step_quickbooks_vat">Adicione os códigos de IVA no QuickBooks. O arquivo não pode incluí-los e, sem eles, este IVA faltará na sua declaração.</string>
     <string name="accounting_share">Compartilhar arquivo</string>

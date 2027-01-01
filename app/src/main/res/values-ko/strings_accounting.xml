@@ -21,6 +21,7 @@
     <string name="accounting_step_xero_accounts_each">각 초안을 열고 모든 줄에 계정이 있는지 확인하세요.</string>
     <string name="accounting_step_xero_check">합계가 %1$s인지 확인한 후 전기하세요.</string>
     <string name="accounting_step_xero_post">아래 합계를 확인한 후 초안을 전기하세요.</string>
+    <string name="accounting_step_bank">돈이 은행에 들어오면 이 계정과 맞추세요. 수수료나 가격 변동은 별도의 줄에 입력하세요.</string>
     <string name="accounting_step_quickbooks_import">파일을 분개로 가져오세요. 한 번만 하세요.</string>
     <string name="accounting_step_quickbooks_vat">QuickBooks에서 부가세 코드를 추가하세요. 파일에는 넣을 수 없으며, 추가하지 않으면 이 부가세가 신고에서 누락됩니다.</string>
     <string name="accounting_share">파일 공유</string>

@@ -23,6 +23,7 @@
     <string name="accounting_step_xero_accounts_each">Öffne jeden Entwurf und prüfe, ob jede Zeile ein Konto hat.</string>
     <string name="accounting_step_xero_check">Prüfe, ob die Summe %1$s ist, und buche den Entwurf.</string>
     <string name="accounting_step_xero_post">Prüfe diese Summen und buche die Entwürfe.</string>
+    <string name="accounting_step_bank">Wenn das Geld auf deinem Bankkonto ankommt, ordne es diesen Konten zu. Trage die Gebühr oder Kursänderung in eine eigene Zeile ein.</string>
     <string name="accounting_step_quickbooks_import">Importiere die Datei als Journalbuchungen. Mach das nur einmal.</string>
     <string name="accounting_step_quickbooks_vat">Ergänze die MwSt.-Codes in QuickBooks. Die Datei kann sie nicht enthalten, und ohne sie fehlt diese MwSt. in deiner Voranmeldung.</string>
     <string name="accounting_share">Datei teilen</string>

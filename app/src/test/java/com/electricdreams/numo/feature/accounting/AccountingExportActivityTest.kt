@@ -291,6 +291,8 @@ class AccountingExportActivityTest {
                 "Import the file in Xero, under Manual journals. Only do this once.",
                 "Open the draft and check that every line has an account.",
                 "Check that the total is £32.00, then post it.",
+                "When the money reaches your bank, match it to these accounts. " +
+                    "Put the fee or price change on its own line.",
             ),
             steps(activity),
         )
@@ -304,6 +306,7 @@ class AccountingExportActivityTest {
                     "\n   NUMOSALES, Numo sales, Revenue\n2. "
             )
         )
+        assertTrue(text.endsWith("\n   Card, NUMOCARD\n   Bitcoin, NUMOBTC"))
     }
 
     @Test
@@ -319,9 +322,11 @@ class AccountingExportActivityTest {
 
             val dates = saveFile(activity).trim().split("\r\n").map { it.split(",")[1] }.filter { it.startsWith("2") }
             assertEquals(listOf(month(2).lastDay.iso, month(1).lastDay.iso), dates)
-            assertEquals("Check these totals, then post the drafts.", steps(activity).last())
+            assertEquals("Check these totals, then post the drafts.", steps(activity)[3])
             val text = share(activity).getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-            assertTrue(text.endsWith("${AccountingText.month(context, month(2))}, £20.00\n   ${AccountingText.month(context, month(1))}, £10.00"))
+            assertTrue(text.contains("${AccountingText.month(context, month(2))}, £20.00\n   ${AccountingText.month(context, month(1))}, £10.00\n5. "))
+            // No card sales, so no card account to match
+            assertTrue(text.endsWith("own line.\n   Bitcoin, NUMOBTC"))
         }
     }
 
@@ -400,7 +405,8 @@ class AccountingExportActivityTest {
         saveFile(activity)
 
         val text = share(activity).getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-        assertFalse(text.contains("620"))
+        assertFalse(text.contains("620, Numo bitcoin"))
+        assertTrue(text.endsWith("\n   Bitcoin, 620"))
         assertTrue(text.contains("NUMOCARD, Numo card, Current Asset"))
     }
 
@@ -479,8 +485,9 @@ class AccountingExportActivityTest {
         val file = saveFile(activity)
         assertTrue(file.startsWith("Journal No.,Journal Date,Account Name,"))
         assertTrue(file.contains(",$monthFirst,Numo bitcoin,Bitcoin received,12.00,"))
-        assertEquals(4, steps(activity).size)
-        assertTrue(steps(activity).last().contains("VAT codes"))
+        assertEquals(5, steps(activity).size)
+        assertTrue(steps(activity)[3].contains("VAT codes"))
+        assertTrue(share(activity).getStringExtra(Intent.EXTRA_TEXT).orEmpty().endsWith("\n   Card, Numo card\n   Bitcoin, Numo bitcoin"))
     }
 
     @Test
