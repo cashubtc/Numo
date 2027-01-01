@@ -19,20 +19,10 @@ class JournalCsvWriter(
     fun write(ledger: Ledger): String =
         rows(ledger).joinToString("") { row -> row.joinToString(",", transform = ::field) + "\r\n" }
 
-    /**
-     * Sales include their VAT here, and Xero takes it out again at the line's tax rate. That needs
-     * the draft set to "Tax inclusive". On "Tax exclusive" Xero adds VAT on top, the journal no
-     * longer balances and Xero won't post it, so the mistake can't reach the books unseen.
-     */
-    private fun xeroRows(entry: JournalEntry): List<List<String>> = entry.lines
-        .filter { it.account !is LedgerAccount.OutputVat }
-        .map { line ->
-            val sales = line.account as? LedgerAccount.Sales
-            val vat = sales?.let { entry.amountOf(LedgerAccount.OutputVat(it.vatRate)) } ?: 0L
-            val taxRate = sales?.let { MappingField.TaxRate(it.vatRate) } ?: MappingField.NoTaxRate
-            Triple(line.account, taxRate, line.amount + vat)
-        }
-        .mapIndexed { index, (account, taxRate, amount) ->
+    private fun xeroRows(entry: JournalEntry): List<List<String>> =
+        mapping.program.linesFor(entry).mapIndexed { index, (account, amount) ->
+            val taxRate = (account as? LedgerAccount.Sales)
+                ?.let { MappingField.TaxRate(it.vatRate) } ?: MappingField.NoTaxRate
             // Rows without a narration and date belong to the journal above them
             listOf(
                 if (index == 0) "Numo ${entry.firstDay.iso} to ${entry.lastDay.iso}" else "",

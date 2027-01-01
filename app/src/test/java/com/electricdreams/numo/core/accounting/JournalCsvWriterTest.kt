@@ -8,6 +8,7 @@ import com.electricdreams.numo.core.accounting.LedgerAccount.Sales
 import com.electricdreams.numo.core.accounting.LedgerAccount.SalesWithoutVatDetails
 import com.electricdreams.numo.core.accounting.LedgerAccount.Tips
 import java.math.BigDecimal
+import java.math.RoundingMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,7 +54,7 @@ class JournalCsvWriterTest {
         JournalCsvWriter(mapping) { "line" }.rows(ledger)
 
     @Test
-    fun `Xero sales include their VAT and carry the tax rate`() {
+    fun `Xero sales leave out their VAT and carry the tax rate`() {
         val rows = rows(mapping(AccountingProgram.XERO))
 
         assertEquals(
@@ -64,19 +65,64 @@ class JournalCsvWriterTest {
             listOf("Numo 2026-03-01 to 2026-03-31", "31/03/2026", "line", "620", "No VAT", "12.07"),
             rows[1],
         )
-        assertEquals(listOf("", "", "line", "200", "20% (VAT on Income)", "-12.00"), rows[3])
+        assertEquals(listOf("", "", "line", "200", "20% (VAT on Income)", "-10.00"), rows[3])
         // Six lines for March, as Xero posts the VAT itself; then the next journal starts
         assertEquals("Numo 2026-04-01 to 2026-04-05", rows[7][0])
         assertEquals("05/04/2026", rows[7][1])
         assertEquals(9, rows.size)
     }
 
-    @Test
-    fun `every Xero journal adds up to zero`() {
-        val amounts = rows(mapping(AccountingProgram.XERO)).drop(1).map { BigDecimal(it[5]) }
+    /** As seen in a Xero demo company: each line's VAT comes on top, with half pennies rounded up. */
+    private fun vatXeroAdds(amount: BigDecimal, rate: Int): BigDecimal =
+        amount.multiply(BigDecimal(rate)).divide(BigDecimal(100)).setScale(2, RoundingMode.HALF_UP)
 
-        assertEquals(0, amounts.take(6).reduce(BigDecimal::add).signum())
-        assertEquals(0, amounts.drop(6).reduce(BigDecimal::add).signum())
+    @Test
+    fun `a Xero journal balances once Xero has added the VAT, whatever the price`() {
+        for (rate in listOf(5, 7, 19, 20, 21)) {
+            for (gross in 1L..2_500L) {
+                val vat = Math.round(gross * rate / (100.0 + rate))
+                val entry = JournalEntry(
+                    LedgerDay(2026, 3, 1), LedgerDay(2026, 3, 31), "GBP",
+                    listOf(
+                        LedgerLine(BitcoinReceived, gross), LedgerLine(Sales(rate), vat - gross),
+                        LedgerLine(OutputVat(rate), -vat),
+                    ),
+                )
+                val lines = AccountingProgram.XERO.linesFor(entry)
+                val inBooks = lines.fold(BigDecimal.ZERO) { sum, line ->
+                    val amount = BigDecimal.valueOf(line.amount, 2)
+                    val added = if (line.account is Sales) vatXeroAdds(amount, rate) else BigDecimal.ZERO
+                    sum + amount + added
+                }
+
+                assertEquals("$gross at $rate%", 0, inBooks.signum())
+                val rounding = lines.filter { it.account == Rounding }.sumOf { it.amount }
+                assertTrue("$gross at $rate% is off by $rounding", rounding in -1L..1L)
+            }
+        }
+    }
+
+    @Test
+    fun `Xero needs a rounding account when a price can't be split into whole pennies`() {
+        val entry = JournalEntry(
+            LedgerDay(2026, 3, 1), LedgerDay(2026, 3, 31), "GBP",
+            listOf(
+                LedgerLine(BitcoinReceived, 1_005), LedgerLine(Sales(20), -837),
+                LedgerLine(OutputVat(20), -168),
+            ),
+        )
+        val sale = ledger.copy(entries = listOf(entry))
+        val withoutRounding = accounts - "account_rounding"
+
+        // 8.38 and the 1.68 Xero adds make 10.06
+        val rows = rows(mapping(AccountingProgram.XERO), sale)
+        assertEquals(listOf("10.05", "-8.38", "0.01"), rows.drop(1).map { it[5] })
+        assertEquals(listOf("860", "No VAT"), rows.last().subList(3, 5))
+        assertEquals(
+            listOf("account_rounding"),
+            mapping(AccountingProgram.XERO, withoutRounding).missingFor(sale).map { it.key },
+        )
+        assertTrue(mapping(AccountingProgram.QUICKBOOKS, withoutRounding).missingFor(sale).isEmpty())
     }
 
     @Test

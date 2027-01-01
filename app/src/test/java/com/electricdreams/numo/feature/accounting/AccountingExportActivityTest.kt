@@ -204,7 +204,7 @@ class AccountingExportActivityTest {
                 listOf(
                     "Bitcoin received,account_bitcoin,tax_rate_none,12.00",
                     "Card payments,account_card,tax_rate_none,20.00",
-                    "Sales with 20% VAT,account_sales_20,tax_rate_20,-12.00",
+                    "Sales with 20% VAT,account_sales_20,tax_rate_20,-10.00",
                     "Sales without VAT details,account_sales_other,tax_rate_none,-20.00",
                 ),
                 lines.drop(1).map { it.split(",").drop(2).joinToString(",") },
@@ -214,7 +214,7 @@ class AccountingExportActivityTest {
             assertEquals(FILE, shared.getParcelableExtra(Intent.EXTRA_STREAM))
             val steps = shared.getStringExtra(Intent.EXTRA_TEXT).orEmpty().lines()
             assertEquals(3, steps.size)
-            assertTrue(steps[1].contains("Tax inclusive"))
+            assertEquals("2. Open the draft and check that every line has an account.", steps[1])
             assertEquals("3. Check that the total is £32.00, then post it.", steps[2])
         }
     }

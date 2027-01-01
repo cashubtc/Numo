@@ -58,8 +58,8 @@ data class LedgerLine(val account: LedgerAccount, val amount: Long)
 
 /**
  * Everything sold in one calendar month, or the part of it that was asked for, in one currency.
- * One journal a month keeps the work in the accounting program to one draft: Xero and QuickBooks
- * both need something set by hand on each. The lines always add up to zero.
+ * One journal a month keeps the work in the accounting program to one draft: each has to be checked
+ * by hand there. The lines always add up to zero.
  */
 data class JournalEntry(
     val firstDay: LedgerDay,

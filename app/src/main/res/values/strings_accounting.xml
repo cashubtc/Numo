@@ -33,8 +33,8 @@
     <string name="accounting_saved">File saved</string>
     <string name="accounting_save_failed">Couldn\'t save the file</string>
     <string name="accounting_step_xero_import">Import the file in Xero, under Manual journals. Only do this once.</string>
-    <string name="accounting_step_xero_inclusive">Open the draft and set the amounts to Tax inclusive.</string>
-    <string name="accounting_step_xero_inclusive_each">Open each draft and set the amounts to Tax inclusive.</string>
+    <string name="accounting_step_xero_accounts">Open the draft and check that every line has an account.</string>
+    <string name="accounting_step_xero_accounts_each">Open each draft and check that every line has an account.</string>
     <string name="accounting_step_xero_check">Check that the total is %1$s, then post it.</string>
     <string name="accounting_step_xero_post">Check the amounts, then post the drafts.</string>
     <string name="accounting_step_quickbooks_numbers">In QuickBooks, turn off account numbers while you import. You can turn them on again afterwards.</string>
@@ -50,6 +50,7 @@
     <string name="accounting_send_list">Send this list to your accountant</string>
     <string name="accounting_list_message">Numo needs these %1$s accounts to export my sales. Could you fill in the empty ones?</string>
     <string name="accounting_section_money">Money received</string>
+    <string name="accounting_section_money_help_xero">Add a new Current Asset account in Xero for each. Codes 612 and 613 are usually free.</string>
     <string name="accounting_section_tips_rounding">Tips and rounding</string>
     <string name="accounting_field_bitcoin">Bitcoin</string>
     <string name="accounting_field_card">Card</string>

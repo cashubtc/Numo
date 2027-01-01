@@ -67,13 +67,13 @@ class AccountingSavedSheet : BottomSheetDialogFragment() {
         return if (journalTotal != null) {
             listOf(
                 getString(R.string.accounting_step_xero_import),
-                getString(R.string.accounting_step_xero_inclusive),
+                getString(R.string.accounting_step_xero_accounts),
                 getString(R.string.accounting_step_xero_check, journalTotal),
             )
         } else {
             listOf(
                 getString(R.string.accounting_step_xero_import),
-                getString(R.string.accounting_step_xero_inclusive_each),
+                getString(R.string.accounting_step_xero_accounts_each),
                 getString(R.string.accounting_step_xero_post),
             )
         }
@@ -121,7 +121,7 @@ class AccountingSavedSheet : BottomSheetDialogFragment() {
         ) {
             // What the accounting program shows as the journal's total: all of one side
             val journalTotal = ledger.entries.singleOrNull()?.let { entry ->
-                val debits = entry.lines.filter { it.amount > 0 }.sumOf { it.amount }
+                val debits = program.linesFor(entry).filter { it.amount > 0 }.sumOf { it.amount }
                 AccountingText.amount(debits, entry.currency)
             }
             AccountingSavedSheet().apply {

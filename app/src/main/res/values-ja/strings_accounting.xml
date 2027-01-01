@@ -28,8 +28,8 @@
     <string name="accounting_saved">ファイルを保存しました</string>
     <string name="accounting_save_failed">ファイルを保存できませんでした</string>
     <string name="accounting_step_xero_import">Xero の「Manual journals」でファイルをインポートします。一度だけ行ってください。</string>
-    <string name="accounting_step_xero_inclusive">下書きを開き、金額を「Tax inclusive」に設定します。</string>
-    <string name="accounting_step_xero_inclusive_each">下書きを開き、金額を「Tax inclusive」に設定します。</string>
+    <string name="accounting_step_xero_accounts">下書きを開き、すべての行に科目があることを確認します。</string>
+    <string name="accounting_step_xero_accounts_each">各下書きを開き、すべての行に科目があることを確認します。</string>
     <string name="accounting_step_xero_check">合計が %1$s であることを確認し、転記します。</string>
     <string name="accounting_step_xero_post">金額を確認し、下書きを転記します。</string>
     <string name="accounting_step_quickbooks_numbers">QuickBooks で、インポート中は勘定科目番号をオフにします。後でオンに戻せます。</string>
@@ -45,6 +45,7 @@
     <string name="accounting_send_list">このリストを会計士に送る</string>
     <string name="accounting_list_message">売上をエクスポートするため、Numo に %1$s の次の勘定科目が必要です。空欄を記入していただけますか。</string>
     <string name="accounting_section_money">受取</string>
+    <string name="accounting_section_money_help_xero">Xero でそれぞれに「Current Asset」の科目を新しく追加してください。コード 612 と 613 は通常空いています。</string>
     <string name="accounting_section_tips_rounding">チップと端数</string>
     <string name="accounting_field_bitcoin">ビットコイン</string>
     <string name="accounting_field_card">カード</string>

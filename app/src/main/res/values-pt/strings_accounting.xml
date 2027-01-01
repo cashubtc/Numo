@@ -34,8 +34,8 @@
     <string name="accounting_saved">Arquivo salvo</string>
     <string name="accounting_save_failed">Não foi possível salvar o arquivo</string>
     <string name="accounting_step_xero_import">Importe o arquivo no Xero, em “Manual journals”. Faça isso apenas uma vez.</string>
-    <string name="accounting_step_xero_inclusive">Abra o rascunho e defina os valores como “Tax inclusive”.</string>
-    <string name="accounting_step_xero_inclusive_each">Abra cada rascunho e defina os valores como “Tax inclusive”.</string>
+    <string name="accounting_step_xero_accounts">Abra o rascunho e confira se cada linha tem uma conta.</string>
+    <string name="accounting_step_xero_accounts_each">Abra cada rascunho e confira se cada linha tem uma conta.</string>
     <string name="accounting_step_xero_check">Confira se o total é %1$s e faça o lançamento.</string>
     <string name="accounting_step_xero_post">Confira os valores e lance os rascunhos.</string>
     <string name="accounting_step_quickbooks_numbers">No QuickBooks, desative os números das contas durante a importação. Depois você pode ativá-los de novo.</string>
@@ -51,6 +51,7 @@
     <string name="accounting_send_list">Enviar esta lista ao seu contador</string>
     <string name="accounting_list_message">O Numo precisa destas contas do %1$s para exportar minhas vendas. Você pode preencher as vazias?</string>
     <string name="accounting_section_money">Dinheiro recebido</string>
+    <string name="accounting_section_money_help_xero">Crie no Xero uma conta nova do tipo “Current Asset” para cada um. Os códigos 612 e 613 costumam estar livres.</string>
     <string name="accounting_section_tips_rounding">Gorjetas e arredondamento</string>
     <string name="accounting_field_bitcoin">Bitcoin</string>
     <string name="accounting_field_card">Cartão</string>

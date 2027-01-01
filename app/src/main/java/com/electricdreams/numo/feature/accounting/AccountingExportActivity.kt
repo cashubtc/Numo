@@ -127,12 +127,8 @@ class AccountingExportActivity : AppCompatActivity() {
         val program = settings.program
         val sales = PaymentsHistoryActivity.getPaymentHistory(applicationContext)
         val ledger = LedgerBuilder.build(sales, days, currency)
-        // The header, and one row per line; Xero has fewer, as it posts the VAT itself
-        val rowCount = 1 + ledger.entries.sumOf { entry ->
-            entry.lines.count {
-                program == AccountingProgram.QUICKBOOKS || it.account !is LedgerAccount.OutputVat
-            }
-        }
+        // The header, and one row per line
+        val rowCount = 1 + ledger.entries.sumOf { program.linesFor(it).size }
         return Export(
             program = program,
             ledger = ledger,

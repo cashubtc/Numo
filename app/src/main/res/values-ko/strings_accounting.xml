@@ -28,8 +28,8 @@
     <string name="accounting_saved">파일이 저장되었습니다</string>
     <string name="accounting_save_failed">파일을 저장할 수 없습니다</string>
     <string name="accounting_step_xero_import">Xero의 \'Manual journals\'에서 파일을 가져오세요. 한 번만 하세요.</string>
-    <string name="accounting_step_xero_inclusive">초안을 열고 금액을 \'Tax inclusive\'로 설정하세요.</string>
-    <string name="accounting_step_xero_inclusive_each">초안을 열고 금액을 \'Tax inclusive\'로 설정하세요.</string>
+    <string name="accounting_step_xero_accounts">초안을 열고 모든 줄에 계정이 있는지 확인하세요.</string>
+    <string name="accounting_step_xero_accounts_each">각 초안을 열고 모든 줄에 계정이 있는지 확인하세요.</string>
     <string name="accounting_step_xero_check">합계가 %1$s인지 확인한 후 전기하세요.</string>
     <string name="accounting_step_xero_post">금액을 확인한 후 초안을 전기하세요.</string>
     <string name="accounting_step_quickbooks_numbers">QuickBooks에서 가져오는 동안 계정 번호를 끄세요. 나중에 다시 켤 수 있습니다.</string>
@@ -45,6 +45,7 @@
     <string name="accounting_send_list">이 목록을 회계사에게 보내기</string>
     <string name="accounting_list_message">판매를 내보내려면 Numo에 다음 %1$s 계정이 필요합니다. 빈 항목을 채워 주시겠어요?</string>
     <string name="accounting_section_money">받은 금액</string>
+    <string name="accounting_section_money_help_xero">Xero에서 각각 \'Current Asset\' 계정을 새로 추가하세요. 코드 612와 613은 보통 비어 있습니다.</string>
     <string name="accounting_section_tips_rounding">팁과 반올림</string>
     <string name="accounting_field_bitcoin">비트코인</string>
     <string name="accounting_field_card">카드</string>

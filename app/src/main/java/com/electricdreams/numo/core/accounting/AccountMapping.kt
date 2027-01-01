@@ -1,9 +1,46 @@
 package com.electricdreams.numo.core.accounting
 
+import java.math.BigDecimal
+import java.math.RoundingMode
+
 /** The accounting programs Numo writes files for. [maxRows] is what one import accepts. */
 enum class AccountingProgram(val key: String, val displayName: String, val maxRows: Int) {
     XERO("xero", "Xero", 300),
-    QUICKBOOKS("quickbooks", "QuickBooks", 1_000),
+    QUICKBOOKS("quickbooks", "QuickBooks", 1_000);
+
+    /** The lines of [entry] as the file for this program has them. */
+    fun linesFor(entry: JournalEntry): List<LedgerLine> =
+        if (this == XERO) xeroLines(entry) else entry.lines
+
+    /**
+     * Xero works out the VAT itself, from the tax rate on a sales line, and adds it on top. An
+     * imported draft is always "Tax exclusive", so sales go in without VAT. Not every price can be
+     * split into whole pennies that add up again, so what is missing goes to the rounding line.
+     */
+    private fun xeroLines(entry: JournalEntry): List<LedgerLine> {
+        var vatAdded = 0L
+        val lines = entry.lines.mapNotNull { line ->
+            when (val account = line.account) {
+                is LedgerAccount.Sales -> {
+                    val step = LedgerBuilder.smallestAmount(entry.currency)
+                    val gross = line.amount + entry.amountOf(LedgerAccount.OutputVat(account.vatRate))
+                    val net = share(gross, 100, 100 + account.vatRate, step)
+                    vatAdded += share(net, account.vatRate, 100, step)
+                    line.copy(amount = net)
+                }
+                is LedgerAccount.OutputVat, LedgerAccount.Rounding -> null
+                else -> line
+            }
+        }
+        val rounding = -(lines.sumOf { it.amount } + vatAdded)
+        return if (rounding == 0L) lines else lines + LedgerLine(LedgerAccount.Rounding, rounding)
+    }
+
+    /** [amount] * [part] / [whole], with halves rounded away from zero as Xero does. */
+    private fun share(amount: Long, part: Int, whole: Int, step: Long): Long =
+        BigDecimal.valueOf(amount).multiply(BigDecimal.valueOf(part.toLong()))
+            .divide(BigDecimal.valueOf(whole * step), 0, RoundingMode.HALF_UP)
+            .toLong() * step
 }
 
 /** The order of day and month in a file, which has to match the merchant's accounting program. */
@@ -66,7 +103,7 @@ class AccountMapping(
 
     /** Everything that has to be filled in before [ledger] can be written. */
     fun neededFor(ledger: Ledger): Set<MappingField> = ledger.entries
-        .flatMap { it.lines }
+        .flatMap(program::linesFor)
         .flatMapTo(linkedSetOf()) { fieldsFor(it.account) }
 
     /** What is still empty of [neededFor]. */
@@ -78,7 +115,6 @@ class AccountMapping(
         AccountingProgram.XERO -> when (account) {
             is LedgerAccount.Sales ->
                 listOf(MappingField.Account(account), MappingField.TaxRate(account.vatRate))
-            // Xero posts VAT itself, from the tax rate on the sales line
             is LedgerAccount.OutputVat -> emptyList()
             else -> listOf(MappingField.Account(account), MappingField.NoTaxRate)
         }

@@ -31,8 +31,8 @@
     <string name="accounting_saved">Datei gespeichert</string>
     <string name="accounting_save_failed">Datei konnte nicht gespeichert werden</string>
     <string name="accounting_step_xero_import">Importiere die Datei in Xero unter „Manual journals“. Mach das nur einmal.</string>
-    <string name="accounting_step_xero_inclusive">Öffne den Entwurf und stelle die Beträge auf „Tax inclusive“.</string>
-    <string name="accounting_step_xero_inclusive_each">Öffne jeden Entwurf und stelle die Beträge auf „Tax inclusive“.</string>
+    <string name="accounting_step_xero_accounts">Öffne den Entwurf und prüfe, ob jede Zeile ein Konto hat.</string>
+    <string name="accounting_step_xero_accounts_each">Öffne jeden Entwurf und prüfe, ob jede Zeile ein Konto hat.</string>
     <string name="accounting_step_xero_check">Prüfe, ob die Summe %1$s ist, und buche den Entwurf.</string>
     <string name="accounting_step_xero_post">Prüfe die Beträge und buche die Entwürfe.</string>
     <string name="accounting_step_quickbooks_numbers">Schalte in QuickBooks für den Import die Kontonummern aus. Danach kannst du sie wieder einschalten.</string>
@@ -48,6 +48,7 @@
     <string name="accounting_send_list">Liste an deine Steuerberatung senden</string>
     <string name="accounting_list_message">Numo braucht diese Konten in %1$s, um meine Verkäufe zu exportieren. Kannst du die leeren ausfüllen?</string>
     <string name="accounting_section_money">Erhaltenes Geld</string>
+    <string name="accounting_section_money_help_xero">Lege in Xero für beide ein neues Konto vom Typ „Current Asset“ an. Die Nummern 612 und 613 sind meist frei.</string>
     <string name="accounting_section_tips_rounding">Trinkgeld und Rundung</string>
     <string name="accounting_field_bitcoin">Bitcoin</string>
     <string name="accounting_field_card">Karte</string>

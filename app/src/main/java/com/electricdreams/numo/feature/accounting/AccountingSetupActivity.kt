@@ -170,7 +170,8 @@ class AccountingSetupActivity : AppCompatActivity() {
 
         add(
             Section(
-                getString(R.string.accounting_section_money), null,
+                getString(R.string.accounting_section_money),
+                getString(R.string.accounting_section_money_help_xero).takeIf { isXero },
                 listOf(
                     account(R.string.accounting_field_bitcoin, LedgerAccount.BitcoinReceived),
                     account(R.string.accounting_field_card, LedgerAccount.CardClearing),
